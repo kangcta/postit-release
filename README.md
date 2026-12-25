@@ -4,7 +4,7 @@
 
 ## 내려받기
 
-**[포스트잇 2.5 내려받기](https://github.com/kangcta/postit-release/raw/main/Postit-2.5.exe)**
+**[포스트잇 2.6 내려받기](https://github.com/kangcta/postit-release/raw/main/Postit-2.6.exe)**
 
 1. 내려받은 파일을 두 번 누르세요. 파란 "PC 보호" 창이 뜨면 **추가 정보 → 실행**을 누르세요.
 2. 저장할 폴더를 확인하고 **시작하기**를 누르세요.

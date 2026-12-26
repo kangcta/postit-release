@@ -1,3 +1,3 @@
-2.6
-Postit-2.6.exe
-26e46805e469c1a597641c9bebdfbfd9c46a0c7ad17b2c1b78cd13dc7eed4c70
+2.7
+ThyncMemo-2.7.exe
+5a2eef3f0c5e3f0db5dcce39a03e694daf270bf79b194cc2029414cf876c3779

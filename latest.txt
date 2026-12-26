@@ -1,3 +1,3 @@
-2.22
-ThyncMemo-2.22.exe
-1032f1e14ee96ccaded8ad364596dfe40f1ba68b0fcebbafd2aafb697353541f
+2.23
+ThyncMemo-2.23.exe
+55ddbcc9f6698125fa443d42a09e04d4fcd5e88eb890e158aee301646d6aa5e9

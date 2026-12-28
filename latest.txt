@@ -1,3 +1,3 @@
-2.84
-ThyncMemo-2.84.exe
-73479947e9bffebbaf2f484ff504a1aea8963eff669cac331e03bc15e3c6febe
+2.85
+ThyncMemo-2.85.exe
+ce7f41db6907a8bd0cc00f5d2762c1315a016f96bb16d40667e3e357a69a3df4

@@ -2,7 +2,7 @@
 // 여기는 화면을 모른다. 바뀌면 onchange를 부른다.
 const Names = {
   color: '포스트잇 색상.json', born: '포스트잇 만든 시각.json', order: '포스트잇 카테고리.json', alarm: '싱크메모 알람.json', tasks: '싱크메모 구글할일.json',
-  lock: '싱크메모 잠금.json', trash: '휴지통', trashInfo: '휴지통/휴지통 정보.json', history: '.포스트잇 수정기록', links: '.싱크메모 링크', mark: '.싱크메모 폴더'
+  lock: '싱크메모 잠금.json', trash: '휴지통', trashInfo: '휴지통/휴지통 정보.json', history: '.포스트잇 수정기록', links: '.싱크메모 링크', prefs: '싱크메모 설정.json', mark: '.싱크메모 폴더'
 };
 const OURS = ['images', 'files', '포스트잇_이미지', '싱크메모_첨부파일'], SEP = ' › ';
 const catOf = n => n.includes('/') ? n.slice(0, n.lastIndexOf('/')) : '', leafOf = n => n.slice(n.lastIndexOf('/') + 1), join = (c, l) => c ? c + '/' + l : l;
@@ -14,6 +14,7 @@ const low = s => s.normalize('NFC').toLowerCase();
 class Store {
   notes = []; cats = []; colors = {}; bornMap = {}; alarms = {}; tasks = {}; trashInfo = {}; bin = [];
   files = new Map(); dirs = new Map(); texts = new Map(); pics = new Map();
+  prefs = {};
   waiting = new Map();   // 아직 저장 폴더에 못 적은 알람: ID → { was, now }
   onchange = () => { }; onstate = () => { }; token = null; ready = false;
   constructor(drive) { this.drive = drive; }
@@ -48,6 +49,7 @@ class Store {
     };
     walk(root, '');
     const [colors, born, order, alarms, tasks, info] = await Promise.all([Names.color, Names.born, Names.order, Names.alarm, Names.tasks, Names.trashInfo].map(p => this.map(p)));
+    this.prefs = await this.map(Names.prefs) ?? this.prefs;
     // 읽지 못한 것(undefined)은 앞서 읽은 것을 그대로 쓴다
     this.colors = colors ?? this.colors; this.bornMap = born ?? this.bornMap; this.alarms = alarms ?? this.alarms; this.tasks = tasks ?? this.tasks; this.trashInfo = info ?? this.trashInfo;
     const at = Array.isArray(order) ? order.map(low) : [];
@@ -205,7 +207,7 @@ class Store {
   async history(n) { const i = this.files.get(Names.history + '/' + n.name + '.json'); return i ? JSON.parse(await this.text(await this.drive.find(i.id) || i)) : []; }
 
   // 고치기를 마쳤을 때: 첫 줄을 고쳤으면 파일 이름도 따라 바꾼다
-  finish(n) { return this.run(async () => { await this._save(n); n.kept = false; await this._follow(n); }); }
+  finish(n) { return this.run(async () => { await this._save(n); n.kept = false; await this._follow(n); this.findCards(); }); }
   async _follow(n) {
     if (n.dead || !n.id || !n.follow) return;
     const t = Md.title(n.text); if (t && !Md.isTitle(leafOf(n.name), t)) await this._rename(n, join(catOf(n.name), t)); n.follow = false;
@@ -316,6 +318,9 @@ class Store {
   }
   catColorSet(cat, c) { return this.run(async () => { await this._color(cat + '/', c); this.notes.forEach(x => this.dress(x)); this.changed(); }); }
 
+  // 화면 설정: { 이름: { v: 값, t: 바꾼 시각 } }. 이름마다 늦게 바꾼 쪽이 이기고, 모르는 이름은 그대로 둔다
+  savePrefs(some) { return this.run(async () => { this.prefs = await this.edit(Names.prefs, d => { for (const [k, p] of Object.entries(some)) if (!d[k] || p.t > d[k].t) d[k] = p; }); }); }
+
   // ---- 링크 카드: 주소마다 파일 하나(.싱크메모 링크/주소의 SHA1.json). PC용이나 스크랩 단추가 적어 둔 것을 읽는다 ----
   cards = new Map(); oncards = () => { };
   async cardFile(url) { const b = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(url.replaceAll('%28', '(').replaceAll('%29', ')'))); return `${Names.links}/${[...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('')}.json`; }
@@ -328,16 +333,25 @@ class Store {
         try { const i = JSON.parse(await this.text(f)); if (i?.Title) { this.cards.set(u, i); any = true; } } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
       });
     } catch { } finally { this.finding = false; }   // 못 읽은 것은 다음에 맞출 때 다시 읽는다
-    if (any) { this.oncards(); this.nameScraps(); }
+    if (any) this.oncards(); this.nameScraps();   // 이미 아는 주소를 또 붙였을 수 있으니 늘 본다
   }
   saveCard(url, i) { this.cards.set(url, i); return this.run(async () => { await this.write(await this.cardFile(url), JSON.stringify({ Image: i.Image || null, Text: i.Text || '', Title: i.Title }), 'application/json'); }); }
-  // 주소만 넣은 스크랩은 제목 자리에 사이트 이름이 있다. 나중에 제목을 알게 되면 바꾼다. 고치는 중이면 두었다가 다음에 한다.
+  // 주소만 넣은 문서는 첫 줄이 사이트 이름이나 주소이다. 카드로 제목을 알게 되면 바꾼다. 사람이 적은 제목은 그대로 두고, 고치는 중이면 다음에 한다.
+  static named(text, cardOf) {
+    const ls = text.split('\n'), at = ls.findIndex(l => l.trim()); if (at < 0) return text;
+    const [, pre, first] = /^(#{1,6} +)?(.*)$/.exec(ls[at].trim()), bare = l => { const k = Md.lone(l), i = k && (!k.label || /^\s*https?:/i.test(k.label)) && cardOf(k.url); return i && i.Title && !/^https?:/i.test(i.Title) ? { t: i.Title, url: k.url } : null; };
+    const top = bare(first); if (top) { ls[at] = (pre || '') + Store.link(top.t, top.url); return ls.join('\n'); }
+    if (!pre) return text; const site = first.replace(/\\/g, '');
+    for (const u of Md.urls(text)) {
+      const i = cardOf(u); let host; try { host = new URL(u).hostname; } catch { } if (host !== site || !i?.Title || /^https?:/i.test(i.Title)) continue;
+      ls[at] = Md.write([{ kind: 'head', pre, segs: [{ t: i.Title }] }]); return ls.map(l => { const k = l.includes(u) && bare(l); return k && k.url === u ? Store.link(k.t, u) : l; }).join('\n');
+    }
+    return text;
+  }
   nameScraps() {
     for (const n of this.notes) {
-      const m = !n.locked && !n.todo && n.id && n.text === n.base && !this.busy(n) && /^# ([^\s/]+)\n[\s\S]*?^(https?:\/\/\S+)$/m.exec(n.text), i = m && this.cards.get(m[2]); let host; try { host = i && new URL(m[2]).hostname; } catch { }
-      if (!host || m[1].replace(/\\/g, '') !== host) continue;
-      n.text = n.text.replace(m[0].split('\n')[0], () => Md.write([{ kind: 'head', pre: '# ', segs: [{ t: i.Title }] }])).replace('\n' + m[2], () => '\n' + Store.link(i.Title, m[2]));
-      this.finish(n).catch(() => { });
+      if (n.locked || n.todo || !n.id || n.text !== n.base || this.busy(n) || !n.text.includes('://')) continue;
+      const t = Store.named(n.text, u => this.cards.get(u)); if (t !== n.text) { n.text = t; this.finish(n).catch(() => { }); }
     }
   }
   busy = () => false;

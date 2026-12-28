@@ -168,12 +168,12 @@ class Editor {
   }
 
   // ---- 서식 단추 ----
-  style(key, value = 1) {
+  style(key, value = 1) {   // value가 null이면 지운다
     const s = this.sel(); if (!s || s.one) return false; const us = this.all(), parts = [];
     for (let i = s.a[0]; i <= s.b[0]; i++) { if (/block|code/.test(us[i].kind)) continue; const n = this.len(us[i].segs); parts.push([i, i === s.a[0] ? s.a[1] : 0, i === s.b[0] ? s.b[1] : n]); }
     const on = parts.every(([i, x, y]) => this.cut(us[i].segs, x, y).every(g => g.x != null || !g.t.trim() || g[key] === value));
     for (const [i, x, y] of parts) {
-      const mid = this.cut(us[i].segs, x, y).map(g => { if (g.x != null) return g; const c = { ...g }; if (on) delete c[key]; else c[key] = value; return c; }), segs = [];
+      const mid = this.cut(us[i].segs, x, y).map(g => { if (g.x != null) return g; const c = { ...g }; if (on || value == null) delete c[key]; else c[key] = value; return c; }), segs = [];
       for (const g of [...this.cut(us[i].segs, 0, x), ...mid, ...this.cut(us[i].segs, y)]) Md.add(segs, g);
       this.replace(i, 1, [{ ...us[i], segs }]);
     }

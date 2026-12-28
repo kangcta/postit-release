@@ -189,7 +189,7 @@ const Md = (() => {
   function card(x) {
     const k = lone(x), i = k && look.cardOf(k.url); if (!i) return ''; let host = ''; try { host = new URL(k.url).hostname.replace(/^(www|m)\./, ''); } catch { return ''; }
     const pic = /^[A-Za-z0-9+/=]+$/.test(i.Image || '') ? `<img src="data:image/jpeg;base64,${i.Image}" alt="">` : '';
-    return `<a class="atom link1" contenteditable="false" data-x="${esc(x)}" href="${esc(k.url)}" target="_blank" rel="noopener noreferrer">${pic}<span><b>${esc(k.label || i.Title)}</b>${i.Text ? `<small>${esc(i.Text)}</small>` : ''}<small>${esc(host)}</small></span></a>`;
+    return `<a class="atom link1" contenteditable="false" data-x="${esc(x)}" href="${esc(k.url)}" target="_blank" rel="noopener noreferrer">${pic}<span><b>${esc(k.label && !/^\s*https?:/i.test(k.label) ? k.label : i.Title)}</b>${i.Text ? `<small>${esc(i.Text)}</small>` : ''}<small>${esc(host)}</small></span></a>`;
   }
   function atom(x) {
     let m;
@@ -270,6 +270,6 @@ const Md = (() => {
   const escFile = f => f.replace(/[%\s()#[\]]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
   const sameText = (a, b) => fixLinks(a, '') === fixLinks(b, '');
   const locked = t => /^```thync-lock$/m.test(t);
-  return { read, write, one, inline, html, render, row, cls, esc, norm, title, isTitle, sanitize, tags, brief, fixLinks, sameText, locked, table, escFile, style, add, safe, deep, urls, look };
+  return { read, write, one, inline, html, render, row, cls, esc, norm, title, isTitle, sanitize, tags, brief, fixLinks, sameText, locked, table, escFile, style, add, safe, deep, urls, lone, look };
 })();
 if (typeof module !== 'undefined') module.exports = Md;

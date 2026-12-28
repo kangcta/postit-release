@@ -9,10 +9,40 @@ const h = (tag, a = {}, ...kids) => {
 };
 const ib = (icon, tip, click, cls = '') => h('button', { className: 'ib ' + cls, title: tip, ariaLabel: tip, type: 'button', onclick: click, html: svg(icon) });
 
-// 이 기기에만 남기는 보기 설정. 메모 내용은 남기지 않는다.
-const SKey = 'thync-view', set = { dark: false, rows: false, sort: 0, raw: false, fold: false, days: true, quiet: false, email: '' };
+// 화면 설정(Prefs)은 저장 폴더의 "싱크메모 설정.json"에 PC용과 함께 두어 어느 기기에서나 같게 하고(docs-format.md), 이 브라우저에도 남겨 로그인하기 전부터 쓴다.
+// email, whose(누구의 설정인지), wait(드라이브에 아직 못 적은 것과 바꾼 시각)는 이 브라우저에만 둔다. 메모 내용은 남기지 않는다.
+const SKey = 'thync-view', Prefs = { dark: false, rows: false, sort: 0, raw: false, fold: false, days: true, quiet: false, noPreview: false, scrapCat: '' }, set = { ...Prefs, email: '', whose: '', wait: {} };
+const PrefName = { dark: 'dark', rows: 'titles', sort: 'sort', raw: 'mdEdit', fold: 'menuShut', days: 'daysFold', quiet: 'alarmQuiet', noPreview: 'noPreview', scrapCat: 'webScrapCat' }, turn = (k, v) => k === 'days' ? !v : v;   // 파일에는 PC용의 이름과 뜻으로 적는다
 try { Object.assign(set, JSON.parse(localStorage.getItem(SKey))); } catch { }
-const keep = () => { try { localStorage.setItem(SKey, JSON.stringify(set)); } catch { } };
+let last = { ...set }, prefTimer = 0;
+const hold = () => { try { localStorage.setItem(SKey, JSON.stringify(set)); } catch { } };
+const keep = () => {
+  if (store && !demo) for (const k in Prefs) if (set[k] !== last[k]) {   // 시계가 늦은 기기에서 바꾼 것도 이기게, 알고 있는 시각보다는 뒤로 적는다
+    const was = Date.parse(store.prefs[PrefName[k]]?.t) || 0; set.wait[k] = stamp(new Date(Math.max(Date.now(), was + 1000, (Date.parse(set.wait[k]) || 0) + 1000))); clearTimeout(prefTimer); prefTimer = setTimeout(pushPrefs, 1500);
+  }
+  last = { ...set }; hold();
+};
+async function pushPrefs() {
+  clearTimeout(prefTimer); const w = { ...set.wait }, keys = Object.keys(w); if (!store || demo || !keys.length || state === 'login') return;
+  try { await store.savePrefs(Object.fromEntries(keys.map(k => [PrefName[k], { v: turn(k, set[k]), t: w[k] }]))); for (const k of keys) if (set.wait[k] === w[k]) delete set.wait[k]; hold(); if (store && takePrefs(store)) { wear(); draw(); } } catch { }   // 못 적은 것은 wait에 남아 다음에 다시 적는다
+}
+// 드라이브의 설정을 이 화면에 맞춘다. 바뀐 것이 있으면 true
+function takePrefs(s) {
+  if (set.whose !== set.email) {   // 이 아이디로 처음: 다른 사람이 쓰던 설정은 버리고, 이 브라우저에서 바꿔 둔 설정은 드라이브에 없는 것만 올린다
+    if (set.whose) Object.assign(set, Prefs, { wait: {} }); else for (const k in Prefs) if (set[k] !== Prefs[k] && !s.prefs[PrefName[k]]) set.wait[k] ||= '2000-01-01T00:00:00Z';
+    set.whose = set.email; if (Object.keys(set.wait).length) prefTimer = setTimeout(pushPrefs, 1500);
+  }
+  let any = false;
+  for (const k in Prefs) {
+    const p = s.prefs[PrefName[k]]; if (!p || typeof p.v !== typeof Prefs[k] || k === 'sort' && ![0, 1, 2].includes(p.v) || set.wait[k] > p.t) continue;
+    delete set.wait[k]; const v = turn(k, p.v); if (v !== set[k]) { set[k] = v; any = true; }
+  }
+  last = { ...set }; hold(); return any;
+}
+function wear() {   // 다른 기기에서 바꾼 설정을 화면에 입힌다
+  theme(); document.querySelector('.shell')?.classList.toggle('fold', set.fold); const b = document.querySelector('.sun'); if (b) b.innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn');
+  if (set.quiet) hush(); if (open && !document.querySelector('.pane').contains(document.activeElement)) pane();
+}
 
 let store = null, demo = false, sel = '*', query = '', picks = [], day = null, month = new Date(), open = null, editor = null, state = '', finding = false, scrap = null, unlocked = null, saveTimer = 0, failed = false;
 const colorOf = c => COLORS.find(x => x[0] === c) || COLORS[0];
@@ -32,11 +62,11 @@ const askText = (t, p, v = '', type = 'text') => box(t, h('div', {}, p ? h('p', 
 let toastEl, toastT;
 function toast(text, act, go) { toastEl?.remove(); clearTimeout(toastT); toastEl = h('div', { className: 'toast', role: 'status' }, text, act ? h('button', { onclick: () => { toastEl.remove(); go(); } }, act) : null); document.body.append(toastEl); toastT = setTimeout(() => toastEl.remove(), act ? 7000 : 4000); }
 let menuEl; const shut = () => { menuEl?.remove(); menuEl = null; };
-function menu(e, items) {
+function menu(e, items, still) {
   shut(); e.preventDefault(); e.stopPropagation();
   menuEl = h('div', { className: 'menu', role: 'menu' }, items.filter(Boolean).map(i => i === '-' ? h('hr') : i instanceof Node ? i : h('button', { role: 'menuitem', onclick: () => { shut(); i[1](); } }, i[0])));
   document.body.append(menuEl); const r = e.type === 'contextmenu' ? { left: e.clientX, bottom: e.clientY } : e.currentTarget.getBoundingClientRect();
-  menuEl.style.left = Math.max(8, Math.min(r.left, innerWidth - menuEl.offsetWidth - 8)) + 'px'; menuEl.style.top = Math.max(8, Math.min(r.bottom + 4, innerHeight - menuEl.offsetHeight - 8)) + 'px'; menuEl.querySelector('button')?.focus();
+  menuEl.style.left = Math.max(8, Math.min(r.left, innerWidth - menuEl.offsetWidth - 8)) + 'px'; menuEl.style.top = Math.max(8, Math.min(r.bottom + 4, innerHeight - menuEl.offsetHeight - 8)) + 'px'; if (!still) menuEl.querySelector('button')?.focus();
 }
 document.addEventListener('pointerdown', e => { if (menuEl && !menuEl.contains(e.target)) shut(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
@@ -80,19 +110,19 @@ async function start() {
 }
 async function startDemo() { demo = true; const s = new Store(new DemoDrive(demoFiles())); await s.scan(); enter(s); }
 function enter(s) {
-  store = s; synced = Date.now(); s.onchange = () => { synced = Date.now(); draw(); ring(); }; s.onstate = t => toast(t); s.busy = n => n === open; Md.look.cardOf = u => s.cards.get(u);
+  store = s; synced = Date.now(); s.onchange = () => { synced = Date.now(); if (!demo && takePrefs(s)) wear(); draw(); ring(); }; if (!demo) { takePrefs(s); theme(); } s.onstate = t => toast(t); s.busy = n => n === open && document.querySelector('.pane').contains(document.activeElement); Md.look.cardOf = u => set.noPreview ? null : s.cards.get(u);
   s.oncards = () => { if (store !== s) return; draw(); if (open && !document.querySelector('.pane').contains(document.activeElement)) pane(); }; shell(); draw(); ring();
   if (scrap) { const x = scrap; scrap = null; scrapBox(x); } else if (location.hash === '#new') { history.replaceState(null, '', location.pathname); fresh(); }
 }
 async function signOut() {
   if (dirty() && !await sure('아직 저장하지 못한 글이 있어요', '로그아웃하면 그 글은 사라져요.', '그래도 로그아웃')) return;
-  Login.forget(); set.email = ''; keep(); for (const u of store.pics.values()) URL.revokeObjectURL(u); store = null; hello();
+  if (Object.keys(set.wait).length) await pushPrefs(); Login.forget(); set.email = ''; keep(); for (const u of store.pics.values()) URL.revokeObjectURL(u); store = null; hello();
 }
 
 // ---- 맞추기 ----
 async function sync(full) { if (!store || !store.ready) return; await work(() => full ? store.scan() : store.poll(), full ? '맞추는 중' : ''); if (state === '') synced = Date.now(); status(state); }
-setInterval(() => { if (store && !demo && document.visibilityState === 'visible' && state !== 'login') { if (failed && dirty()) work(() => flush()); else sync(); } }, 20000);
-document.addEventListener('visibilitychange', () => { if (!store || demo || state === 'login') return; if (document.visibilityState === 'hidden') { if (dirty()) work(() => flush()); } else sync(); });
+setInterval(() => { if (store && !demo && document.visibilityState === 'visible' && state !== 'login') { pushPrefs(); if (failed && dirty()) work(() => flush()); else sync(); } }, 20000);
+document.addEventListener('visibilitychange', () => { if (!store || demo || state === 'login') return; if (document.visibilityState === 'hidden') { pushPrefs(); if (dirty()) work(() => flush()); } else sync(); });
 addEventListener('beforeunload', e => { if (!demo && dirty()) e.preventDefault(); });
 async function flush() { clearTimeout(saveTimer); for (const n of [...store.notes]) if (n.text !== n.base && !store.readOnly(n)) await store.save(n); await store.saveAlarms(); }
 function edited(n, t) { n.text = t; status(''); clearTimeout(saveTimer); saveTimer = setTimeout(() => work(() => store.save(n)), 1500); }
@@ -129,7 +159,7 @@ function draw() { if (!store || !document.querySelector('.shell')) return; side(
 
 function side() {
   const el = document.querySelector('.side'), top = el.querySelector('.cats')?.scrollTop || 0, count = c => store.notes.filter(n => catOf(n.name) === c || c && topOf(catOf(n.name)) === c).length;
-  const cat = (key, icon, name, n, dot, cls = '') => h('button', { className: 'cat ' + cls + (sel === key ? ' on' : ''), onclick: () => pick(key), oncontextmenu: e => { if (key && !/^[?*]/.test(key)) catMenu(e, key); } }, icon, h('span', { className: 'n' }, name), dot ? h('span', { className: 'd', style: 'background:' + dot }) : null, h('span', { className: 'c' }, n || ''));
+  const own = key => key && !/^[?*]/.test(key), cat = (key, icon, name, n, dot, cls = '') => { const b = h('button', { className: 'cat ' + cls + (sel === key ? ' on' : ''), onclick: () => pick(key), oncontextmenu: e => { if (own(key)) catMenu(e, key); } }, icon, h('span', { className: 'n' }, name), dot ? h('span', { className: 'd', style: 'background:' + dot }) : null, h('span', { className: 'c' }, n || '')); return own(key) ? h('div', { className: 'catw' }, b, ib('More', shortOf(key) + ' 메뉴', e => catMenu(e, key))) : b; };
   const ic = (n, c) => h('span', { html: svg(n), style: c ? 'color:' + c : '' });
   const cats = h('div', { className: 'cats' }, cat('*', ic('Stack'), '전체', store.notes.length), cat('', ic('Tray'), '미분류', store.notes.filter(n => !catOf(n.name)).length, colorOf('gray')[4]),
     cat('?alarm', ic('Bell'), '알람', store.notes.filter(n => n.alarm).length), cat('?trash', ic('Trash'), '휴지통', store.bin.length),
@@ -180,7 +210,7 @@ function marks(n) {
   const stop = f => e => { e.stopPropagation(); f(); };
   return [n.locked ? h('span', { className: 'mk keep', title: '잠긴 문서', html: svg('LockClosed', 18) }) : null, n.todo && !n.alarm ? null : h('button', { className: 'mk' + (n.alarm ? ' keep ring' : ''), title: bellTip(n), ariaLabel: bellTip(n), onclick: stop(() => alarmBox(n)), html: svg(n.alarm ? 'BellOn' : 'Bell', 18) }),
     h('button', { className: 'mk' + (n.star ? ' keep star' : ''), title: n.star ? '고정 풀기' : '맨 위에 고정하기', ariaLabel: n.star ? '고정 풀기' : '맨 위에 고정하기', onclick: stop(() => work(() => store.star(n))), html: svg(n.star ? 'StarOn' : 'Star', 18) }),
-    h('button', { className: 'mk', title: '휴지통으로 보내기', ariaLabel: '휴지통으로 보내기', onclick: stop(() => toss(n)), html: svg('Trash', 18) })];
+    h('button', { className: 'mk', title: '휴지통으로 보내기', ariaLabel: '휴지통으로 보내기', onclick: stop(() => toss(n)), html: svg('Trash', 18) }), h('button', { className: 'mk', title: '더 보기', ariaLabel: '더 보기', onclick: e => noteMenu(e, n), html: svg('More', 18) })];
 }
 const act = n => ({ tabIndex: 0, role: 'button', ariaLabel: leafOf(n.name), onclick: e => e.target.closest('.v a[href],.v [data-file]') ? tap(e) : show(n), oncontextmenu: e => noteMenu(e, n), onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) show(n); } });
 const dateText = n => sel === '?alarm' ? '알람 ' + Alarm.short(n.alarm) : set.sort === 1 || day ? '작성 ' + when(n.born) : '수정 ' + when(n.edited);
@@ -303,8 +333,13 @@ function pane() {
   else {
     editor = new Editor(doc, { change: t => { edited(n, t); }, attach, open: tap }); editor.draw = pictures; doc.setAttribute('aria-label', '글'); doc.setAttribute('role', 'textbox'); doc.setAttribute('aria-multiline', 'true'); editor.set(n.text); body.append(doc); pictures(doc); const ed = editor;
     const t = (icon, tip, go, cls = '', k) => { const b = ib(icon, tip, go, cls); b.onpointerdown = e => e.preventDefault(); if (k) b.style.setProperty('--k', k); return b; }, need = r => { if (r === false) toast('먼저 꾸밀 글자를 골라 주세요.'); };
+    // 색을 고르는 단추: 누르면 색과 지우기가 나온다. 고른 글자가 풀리지 않게 초점은 글에 둔다.
+    const pens = (icon, tip, key, k, list) => t(icon, tip, e => {
+      const s = ed.sel(); if (!s || s.one) return need(false);
+      menu(e, list.map(([name, v = null, c]) => { const b = h('button', { role: 'menuitem', onclick: () => { shut(); ed.style(key, v); } }, h('i', { className: 'dot1' + (c ? '' : ' none1'), style: c ? 'background:' + c : '' }), name); b.onpointerdown = e => e.preventDefault(); return b; }), 1);
+    }, 'hl', k);
     const file = h('input', { type: 'file', multiple: true, hidden: true, onchange: e => { ed.files([...e.target.files]); e.target.value = ''; } });
-    body.before(h('div', { className: 'tools', role: 'toolbar', ariaLabel: '서식' }, t('Heading', '제목', () => ed.kind('head', '# ')), t('Bold', '굵게', () => need(ed.style('b'))), t('Strike', '취소선', () => need(ed.style('s'))), t('Marker', '노랑 형광펜', () => need(ed.style('m', 'yellow')), 'hl', '#FFE033'), t('Marker', '분홍 형광펜', () => need(ed.style('m', 'pink')), 'hl', '#FF96C2'), t('Ink', '빨강 글씨', () => need(ed.style('c', 'red')), 'hl', '#D32F2F'), t('Ink', '파랑 글씨', () => need(ed.style('c', 'blue')), 'hl', '#1565C0'),
+    body.before(h('div', { className: 'tools', role: 'toolbar', ariaLabel: '서식' }, t('Heading', '제목', () => ed.kind('head', '# ')), t('Bold', '굵게', () => need(ed.style('b'))), t('Strike', '취소선', () => need(ed.style('s'))), pens('Marker', '형광펜', 'm', '#FFE033', [['노랑 형광펜', 'yellow', '#FFE033'], ['분홍 형광펜', 'pink', '#FF96C2'], ['형광펜 지우기']]), pens('Ink', '글씨 색', 'c', '#D32F2F', [['빨강 글씨', 'red', '#D32F2F'], ['파랑 글씨', 'blue', '#1565C0'], ['글씨 색 지우기']]),
       t('Task', '할일 네모', () => ed.kind('task', '- [ ] ')), t('Bullets', '점 목록', () => ed.kind('bullet', '- ')), t('Clip', '그림이나 파일 붙이기', () => file.click()), file));
   }
   paint();
@@ -331,15 +366,15 @@ async function scrapBox(x) {
   const lab = (t, e) => h('label', {}, t, e);
   const info = x.card && title ? { Title: title, Text: x.card.text, Image: x.card.pic } : null, look = h('div', { className: 'v', style: 'pointer-events:none' }), hint = h('p', { className: 'tip' });
   if (info) look.innerHTML = Md.render(Store.link(title, url), 1, u => u === Store.link('x', url).slice(4, -1) ? info : null);
-  const tell = () => { hint.hidden = !!f.title.value.trim(); }; hint.append('주소만 넣으면 사이트 이름으로 저장돼요. 스크랩 단추를 쓰면 제목과 그림이 바로 들어와요. ', h('button', { type: 'button', onclick: howTo }, '스크랩 단추 만들기')); f.url.addEventListener('input', tell); f.title.addEventListener('input', tell); tell();
+  const tell = () => { hint.hidden = !!f.title.value.trim(); }; hint.append('주소만 넣으면 우선 사이트 이름으로 저장되고, 켜져 있는 PC용 싱크메모가 제목을 찾으면 바뀌어요. 스크랩 단추를 쓰면 제목과 그림이 바로 들어와요. ', h('button', { type: 'button', onclick: howTo }, '스크랩 단추 만들기')); f.url.addEventListener('input', tell); f.title.addEventListener('input', tell); tell();
   const md = await box('스크랩', h('div', {}, info ? look : null, lab('주소', f.url), lab('제목', f.title), hint, lab('내용', f.text), pics.length ? h('p', {}, `그림 ${pics.length}장을 함께 저장해요.`) : null, lab('카테고리', f.cat), lab('태그', f.tags), chips),
     [['그만두기', null], ['저장', () => {
       const u = f.url.value.trim(), t = f.title.value.trim().replace(/\s+/g, ' '), b = f.text.value.trim(); if (!u && !t && !b && !pics.length) { toast('저장할 내용이 없어요.'); return; }
       if (u && !/^https?:\/\/\S+$/i.test(u)) { toast('주소는 https:// 로 시작해야 해요.'); return; }
-      const safeT = Md.write([{ kind: 'head', pre: '# ', segs: [{ t: t || (u ? new URL(u).hostname : b.split('\n')[0].slice(0, 40)) || '스크랩' }] }]);
+      const known = u && store.cards.get(Store.link('x', u).slice(4, -1)) || store.cards.get(u), T = t || (known && !/^https?:/i.test(known.Title) ? known.Title : ''), safeT = Md.write([{ kind: 'head', pre: '# ', segs: [{ t: T || (u ? new URL(u).hostname : b.split('\n')[0].slice(0, 40)) || '스크랩' }] }]);
       const tags = f.tags.value.split(/[\s,#]+/).map(k => k.replace(/[^\p{L}\p{M}\p{N}_/-]/gu, '')).filter(k => /\p{L}/u.test(k)).map(k => '#' + k).join(' ');
       const quote = b.split('\n').map(s => s.trim() ? Md.write([{ kind: 'quote', pre: '> ', segs: [{ t: s.trim() }] }]) : '>').join('\n');
-      return { head: safeT, quote: b ? quote : '', link: u ? Store.link(t, u) : '', url: u, tags, cat: f.cat.value };
+      return { head: safeT, quote: b ? quote : '', link: u ? Store.link(T, u) : '', url: u, tags, cat: f.cat.value };
     }, 1]]);
   if (!md) return;
   set.scrapCat = md.cat; keep(); let shots = [];
@@ -383,7 +418,7 @@ function howTo() {
 // ---- 옵션 ----
 function options() {
   const c = (k, t, go) => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: set[k], onchange: e => { set[k] = e.target.checked; keep(); go(); } }), t);
-  box('옵션', h('div', {}, c('dark', '블랙모드', () => { theme(); document.querySelector('.sun').innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); }), c('raw', '마크다운 문법으로 편집하기 (저장은 항상 .md로 됩니다.)', () => { if (open) pane(); }), c('quiet', '알람이 울릴 때 소리 내지 않기', () => { if (set.quiet) hush(); }),
+  box('옵션', h('div', {}, c('dark', '블랙모드', () => { theme(); document.querySelector('.sun').innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); }), c('raw', '마크다운 문법으로 편집하기 (저장은 항상 .md로 됩니다.)', () => { if (open) pane(); }), c('quiet', '알람이 울릴 때 소리 내지 않기', () => { if (set.quiet) hush(); }), c('noPreview', '링크 미리보기 카드 보이지 않기', () => { draw(); if (open) pane(); }), h('p', { style: 'font-size:13.5px;margin:6px 0 0' }, '설정은 구글드라이브에 저장돼서 다른 기기에서도 같아요.'),
     h('button', { className: 'btn', type: 'button', style: 'margin-top:10px', onclick: e => { e.currentTarget.closest('.veil').remove(); howTo(); } }, '스크랩 단추 만들기')), [['닫기', null, 1]]);
 }
 

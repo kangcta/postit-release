@@ -226,3 +226,9 @@ mark{color:inherit;border-radius:2px}mark.yellow{background:#FFE033}mark.pink{ba
 .tagpop{min-width:150px;padding:5px}.tagpop>button{min-height:0;padding:6px 12px 6px 9px;font-size:15px}.tagpop>.on{background:var(--pick);font-weight:700}
 /* 제작자 로고 */
 .maker{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}.maker img{display:block;height:36px;width:auto}.hello .maker{border:0}.hello .maker img{height:40px;width:auto;margin:auto}
+
+/* 카테고리와 태그 접기 */
+.lab{gap:0}.lab>button:first-child{flex:1;display:flex;align-items:center;justify-content:space-between;min-height:40px;text-align:left}.lab .ib{width:34px;height:34px}.lab>button:last-child{margin-right:0}.lab>button:only-child{padding-right:14px}.lab .foldl svg{width:14px;height:14px}
+.tip1{font-size:13px;color:var(--dim);margin:2px 10px 8px}
+.catw.par .cat{padding-right:40px}.catw>.ib.foldc{opacity:1}.catw>.foldc svg{width:14px;height:14px}.catw.par>.ib:last-child{right:36px}
+@media(hover:none),(pointer:coarse){.catw.par .cat{padding-right:82px}.catw.par>.ib:last-child{right:40px}.lab .ib{width:40px;height:40px}}

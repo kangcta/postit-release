@@ -11,13 +11,14 @@ const ib = (icon, tip, click, cls = '') => h('button', { className: 'ib ' + cls,
 
 // 화면 설정(Prefs)은 저장 폴더의 "싱크메모 설정.json"에 PC용과 함께 두어 어느 기기에서나 같게 하고(docs-format.md), 이 브라우저에도 남겨 로그인하기 전부터 쓴다.
 // email, whose(누구의 설정인지), wait(드라이브에 아직 못 적은 것과 바꾼 시각)는 이 브라우저에만 둔다. 메모 내용은 남기지 않는다.
-const SKey = 'thync-view', Prefs = { dark: false, rows: false, sort: 0, raw: false, fold: false, side: true, days: true, quiet: false, noPreview: false, scrapCat: '' }, set = { ...Prefs, email: '', whose: '', wait: {} };
-const PrefName = { dark: 'dark', rows: 'titles', sort: 'sort', raw: 'mdEdit', fold: 'menuShut', side: 'side', days: 'daysFold', quiet: 'alarmQuiet', noPreview: 'noPreview', scrapCat: 'webScrapCat' }, turn = (k, v) => k === 'days' ? !v : v;   // 파일에는 PC용의 이름과 뜻으로 적는다
+const SKey = 'thync-view', Prefs = { dark: false, rows: false, sort: 0, raw: false, fold: false, side: true, days: true, quiet: false, noPreview: false, scrapCat: '', tagsShut: false, catsHid: false, catsShut: [] }, set = { ...Prefs, email: '', whose: '', wait: {} };
+const PrefName = { dark: 'dark', rows: 'titles', sort: 'sort', raw: 'mdEdit', fold: 'menuShut', side: 'side', days: 'daysFold', quiet: 'alarmQuiet', noPreview: 'noPreview', scrapCat: 'webScrapCat', tagsShut: 'tagsShut', catsHid: 'catListShut', catsShut: 'catsShut' }, turn = (k, v) => k === 'days' ? !v : v;   // 파일에는 PC용의 이름과 뜻으로 적는다
 try { Object.assign(set, JSON.parse(localStorage.getItem(SKey))); } catch { }
+const alike = (a, b) => JSON.stringify(a) === JSON.stringify(b);   // catsShut은 배열이라 늘 새로 만들어 바꾼다
 let last = { ...set }, prefTimer = 0;
 const hold = () => { try { localStorage.setItem(SKey, JSON.stringify(set)); } catch { } };
 const keep = () => {
-  if (store && !demo) for (const k in Prefs) if (set[k] !== last[k]) {   // 시계가 늦은 기기에서 바꾼 것도 이기게, 알고 있는 시각보다는 뒤로 적는다
+  if (store && !demo) for (const k in Prefs) if (!alike(set[k], last[k])) {   // 시계가 늦은 기기에서 바꾼 것도 이기게, 알고 있는 시각보다는 뒤로 적는다
     const was = Date.parse(store.prefs[PrefName[k]]?.t) || 0; set.wait[k] = stamp(new Date(Math.max(Date.now(), was + 1000, (Date.parse(set.wait[k]) || 0) + 1000))); clearTimeout(prefTimer); prefTimer = setTimeout(pushPrefs, 1500);
   }
   last = { ...set }; hold();
@@ -29,13 +30,13 @@ async function pushPrefs() {
 // 드라이브의 설정을 이 화면에 맞춘다. 바뀐 것이 있으면 true
 function takePrefs(s) {
   if (set.whose !== set.email) {   // 이 아이디로 처음: 다른 사람이 쓰던 설정은 버리고, 이 브라우저에서 바꿔 둔 설정은 드라이브에 없는 것만 올린다
-    if (set.whose) Object.assign(set, Prefs, { wait: {} }); else for (const k in Prefs) if (set[k] !== Prefs[k] && !s.prefs[PrefName[k]]) set.wait[k] ||= '2000-01-01T00:00:00Z';
+    if (set.whose) Object.assign(set, Prefs, { wait: {} }); else for (const k in Prefs) if (!alike(set[k], Prefs[k]) && !s.prefs[PrefName[k]]) set.wait[k] ||= '2000-01-01T00:00:00Z';
     set.whose = set.email; if (Object.keys(set.wait).length) prefTimer = setTimeout(pushPrefs, 1500);
   }
   let any = false;
   for (const k in Prefs) {
-    const p = s.prefs[PrefName[k]]; if (!p || typeof p.v !== typeof Prefs[k] || k === 'sort' && ![0, 1, 2].includes(p.v) || set.wait[k] > p.t) continue;
-    delete set.wait[k]; const v = turn(k, p.v); if (v !== set[k]) { set[k] = v; any = true; }
+    const p = s.prefs[PrefName[k]]; if (!p || typeof p.v !== typeof Prefs[k] || Array.isArray(p.v) !== Array.isArray(Prefs[k]) || p.v === null || k === 'sort' && ![0, 1, 2].includes(p.v) || set.wait[k] > p.t) continue;
+    delete set.wait[k]; const v = turn(k, p.v); if (!alike(v, set[k])) { set[k] = v; any = true; }
   }
   last = { ...set }; hold(); return any;
 }
@@ -45,7 +46,7 @@ function wear() {   // 다른 기기에서 바꾼 설정을 화면에 입힌다
 }
 
 let tasks = null, todoView = null;   // Google Tasks (tasks.js). 구글에 등록한 할일용 ID가 없거나 연습 중이면 없다
-let store = null, demo = false, sel = '*', query = '', picks = [], day = null, month = new Date(), open = null, editor = null, state = '', finding = false, scrap = null, saveTimer = 0, failed = false;
+let store = null, demo = false, sel = '*', query = '', picks = [], day = null, month = new Date(), open = null, editor = null, state = '', finding = false, scrap = null, saveTimer = 0, failed = false; const TagKey = '?#';   // 왼쪽 메뉴에서 태그를 고르면 sel이 '?#태그'가 된다
 const colorOf = c => COLORS.find(x => x[0] === c) || COLORS[0];
 
 // ---- 작은 창, 메뉴, 알림 ----
@@ -124,7 +125,7 @@ function enter(s) {
 }
 async function signOut() {
   if (dirty() && !await sure('아직 저장하지 못한 글이 있어요', '로그아웃하면 그 글은 사라져요.', '그래도 로그아웃')) return;
-  if (Object.keys(set.wait).length) await pushPrefs(); todoView?.leave(); todoView = null; tasks?.clear(); tasks = null; Login.forget(); set.email = ''; keep(); for (const u of store.pics.values()) URL.revokeObjectURL(u); store = null; hello();
+  if (Object.keys(set.wait).length) await pushPrefs(); todoView?.leave(); todoView = null; tasks?.clear(); tasks = null; (Login.leave || Login.forget)(); set.email = ''; keep(); for (const u of store.pics.values()) URL.revokeObjectURL(u); store = null; hello();
 }
 
 // ---- 맞추기 ----
@@ -159,7 +160,7 @@ function sided() {
 function dark() { set.dark = !set.dark; keep(); theme(); const b = document.querySelector('.sun'); if (b) b.innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); }
 const theme = () => document.documentElement.classList.toggle('dark', set.dark);
 function pick(k) { sel = k; picks = []; document.querySelector('.shell').classList.remove('open'); draw(); document.querySelector('.list').scrollTop = 0; }
-const inCat = n => sel === '?tasks' ? n.todo : sel === '*' || sel[0] === '?' ? true : sel === '' ? !catOf(n.name) && !n.todo : catOf(n.name) === sel || topOf(catOf(n.name)) === sel;
+const inCat = n => sel.startsWith(TagKey) ? Md.tags(seen(n)).some(t => low(t) === low(sel.slice(2))) : sel === '?tasks' ? n.todo : sel === '*' || sel[0] === '?' ? true : sel === '' ? !catOf(n.name) && !n.todo : catOf(n.name) === sel || topOf(catOf(n.name)) === sel;
 const dayKey = t => { const d = new Date(t); return d.getFullYear() * 1e4 + d.getMonth() * 100 + d.getDate(); };
 const seen = n => n.locked ? leafOf(n.name) : n.text;
 
@@ -177,14 +178,19 @@ function shown() {
 }
 function draw() { if (!store || !document.querySelector('.shell')) return; side(); main(); head(); }
 
+// 태그마다 문서 수, 가나다순 (왼쪽 메뉴)
+function allTags() { const m = new Map(); for (const n of store.notes) for (const t of Md.tags(seen(n))) { const k = low(t); m.has(k) ? m.get(k)[1]++ : m.set(k, [t, 1]); } return [...m.values()].sort((a, b) => Names1.compare(a[0], b[0])); }
 function side() {
   const el = document.querySelector('.side'), top = el.querySelector('.cats')?.scrollTop || 0, count = c => store.notes.filter(n => catOf(n.name) === c || c && topOf(catOf(n.name)) === c).length;
-  const own = key => key && !/^[?*]/.test(key), cat = (key, icon, name, n, dot, cls = '') => { const b = h('button', { className: 'cat ' + cls + (sel === key ? ' on' : ''), onclick: () => pick(key), oncontextmenu: e => { if (own(key)) catMenu(e, key); } }, icon, h('span', { className: 'n' }, name), dot ? h('span', { className: 'd', style: 'background:' + dot }) : null, h('span', { className: 'c' }, n || '')); b.dataset.key = key; if (!own(key)) return b; b.draggable = true; b.drag = { cat: key }; return h('div', { className: 'catw' }, b, ib('More', shortOf(key) + ' 메뉴', e => catMenu(e, key))); };
+  const own = key => key && !/^[?*]/.test(key), cat = (key, icon, name, n, dot, cls = '') => { const b = h('button', { className: 'cat ' + cls + (sel === key ? ' on' : ''), onclick: () => pick(key), oncontextmenu: e => { if (own(key)) catMenu(e, key); } }, icon, h('span', { className: 'n' }, name), dot ? h('span', { className: 'd', style: 'background:' + dot }) : null, h('span', { className: 'c' }, n || '')); b.dataset.key = key; if (!own(key)) return b; b.draggable = true; b.drag = { cat: key }; const par = store.cats.some(c => topOf(c) === key), hid = set.catsShut.includes(key); return h('div', { className: 'catw' + (par ? ' par' : '') }, b, par ? ib(hid ? 'Right' : 'Down', hid ? '서브 카테고리 펼치기' : '접기', () => { set.catsShut = hid ? set.catsShut.filter(c => c !== key) : [...set.catsShut, key]; keep(); if (!hid && topOf(sel) === key) pick(key); else side(); }, 'foldc') : null, ib('More', shortOf(key) + ' 메뉴', e => catMenu(e, key))); };
+  const fold = (t, k, more) => h('div', { className: 'lab' }, h('button', { type: 'button', ariaExpanded: String(!set[k]), title: t + (set[k] ? ' 펼치기' : ' 접기'), onclick: () => { set[k] = !set[k]; keep(); side(); } }, h('span', {}, t), more ? null : h('span', { html: svg(set[k] ? 'Right' : 'Down', 14) })), more, more ? ib(set[k] ? 'Right' : 'Down', t + (set[k] ? ' 펼치기' : ' 접기'), () => { set[k] = !set[k]; keep(); side(); }, 'foldl') : null);
+  const tags = allTags(); if (sel.startsWith(TagKey) && !tags.some(([t]) => low(t) === low(sel.slice(2)))) { sel = '*'; picks = []; }
   const ic = (n, c) => h('span', { html: svg(n), style: c ? 'color:' + c : '' });
   const cats = h('div', { className: 'cats', role: 'group' }, cat('*', ic('Stack'), '전체', store.notes.length), cat('', ic('Tray'), '미분류', store.notes.filter(n => !catOf(n.name) && !n.todo).length, colorOf('gray')[4]),
     tasks ? cat('?tasks', ic('Task'), 'Google Tasks', store.notes.filter(n => n.todo).length) : null, cat('?alarm', ic('Bell'), '알람', store.notes.filter(n => n.alarm).length), cat('?trash', ic('Trash'), '휴지통', store.bin.length),
-    h('div', { className: 'lab' }, '카테고리', ib('Add', '카테고리 만들기', () => newCat(''))),
-    store.tree().map(c => { const k = store.catColor(c), e = store.icon(c); return cat(c, e ? h('span', { className: 'e' }, e) : ic('FolderOn', colorOf(k || 'yellow')[4]), shortOf(c), count(c), k ? colorOf(k)[4] : null, topOf(c) ? 'sub' : ''); }));
+    fold('카테고리', 'catsHid', ib('Add', '카테고리 만들기', () => newCat(''))),
+    set.catsHid ? null : store.tree().filter(c => !set.catsShut.includes(topOf(c))).map(c => { const k = store.catColor(c), e = store.icon(c); return cat(c, e ? h('span', { className: 'e' }, e) : ic('FolderOn', colorOf(k || 'yellow')[4]), shortOf(c), count(c), k ? colorOf(k)[4] : null, topOf(c) ? 'sub' : ''); }),
+    fold('태그', 'tagsShut'), set.tagsShut ? null : tags.length ? tags.map(([t, n]) => cat(TagKey + t, ic('TagOn', '#12AFC4'), t, n)) : h('p', { className: 'tip1' }, '본문에 #부가세 처럼 붙여 쓰면 여기에 모여요.'));
   el.replaceChildren(cats, days(), h('div', { className: 'sync', style: 'font-size:13px;color:var(--dim);padding:6px 4px 0' }, line())); cats.scrollTop = top;
 }
 function days() {
@@ -205,7 +211,7 @@ function unaim() { document.querySelectorAll('.aim,.aimTop,.aimEnd').forEach(x =
 // 놓을 곳을 정해 aim에 담는다. 놓을 수 없는 자리면 null
 function aimAt(e) {
   unaim(); const b = e.target.closest?.('.cat,.rail .bin1'); if (!b) return; const key = b.dataset.key;
-  if (!drag.cat) { if (key === '*' || key === '?alarm' || key === '?tasks' || drag.bin && key === '?trash' || drag.note?.todo && key !== '?trash') return; if (drag.note && key === catOf(drag.note.name)) return; b.classList.add('aim'); aim = { key }; return; }
+  if (!drag.cat) { if (key === '*' || key[0] === '?' && key !== '?trash' || drag.bin && key === '?trash' || drag.note?.todo && key !== '?trash') return; if (drag.note && key === catOf(drag.note.name)) return; b.classList.add('aim'); aim = { key }; return; }
   if (!key || /^[?*]/.test(key) || key === drag.cat || topOf(key) === drag.cat) return; const all = store.tree(), r = b.getBoundingClientRect(), y = (e.clientY - r.top) / r.height, whole = all.some(c => topOf(c) === drag.cat);
   if (!whole && !topOf(key) && key !== topOf(drag.cat) && y > .27 && y < .73) { b.classList.add('aim'); aim = { top: key, before: null }; return; }   // 줄 가운데는 그 안으로, 줄 사이는 그 자리로
   let after = y >= .5, top = topOf(key); if (after && !top && all.some(c => topOf(c) === key && c !== drag.cat)) { if (whole) return; top = key; } if (whole && top) return;
@@ -241,10 +247,10 @@ async function putBox(c) {   // 끌 수 없는 폰에서도 옮길 수 있게 �
   const whole = store.tree().some(x => topOf(x) === c), s = h('select', { ariaLabel: '옮길 곳' }, h('option', { value: '' }, topOf(c) ? '밖으로 꺼내기' : '맨 아래로'), whole ? [] : store.tree().filter(x => !topOf(x) && x !== c && x !== topOf(c)).map(x => h('option', { value: x }, `'${x}' 안으로`)));
   const to = await box(`'${shortOf(c)}' 옮기기`, h('div', {}, whole ? h('p', {}, '서브 카테고리가 있어서 다른 카테고리 안에는 넣을 수 없어요.') : null, s), [['취소', null], ['옮기기', () => s.value, 1]]); if (to == null) return; drag = { cat: c }; aim = { top: to, before: null }; dropped();
 }
-async function newCat(top) { const n = await askText(top ? '서브 카테고리 만들기' : '카테고리 만들기', top ? `'${top}' 안에 만들어요.` : ''); const s = n && Md.sanitize(n.replace(/›/g, ' ')); if (s) await work(() => store.addCat(s, top)); }
+async function newCat(top) { const n = await askText(top ? '서브 카테고리 만들기' : '카테고리 만들기', top ? `'${top}' 안에 만들어요.` : ''); const s = n && Md.sanitize(n.replace(/›/g, ' ')); if (s && await work(async () => { await store.addCat(s, top); return true; }) && (set.catsHid || set.catsShut.includes(top))) { set.catsHid = false; set.catsShut = set.catsShut.filter(c => c !== top); keep(); side(); } }
 function catMenu(e, c) {
   menu(e, [!topOf(c) && ['서브 카테고리 만들기', () => newCat(c)],
-    ['이름 바꾸기', async () => { const n = await askText('카테고리 이름 바꾸기', '', shortOf(c)), s = n && Md.sanitize(n.replace(/›/g, ' ')); if (s) await work(async () => { await store.renameCat(c, s); if (sel === c) pick(topOf(c) ? topOf(c) + SEP + s : s); }, '바꾸는 중'); }],
+    ['이름 바꾸기', async () => { const n = await askText('카테고리 이름 바꾸기', '', shortOf(c)), s = n && Md.sanitize(n.replace(/›/g, ' ')); if (s) await work(async () => { await store.renameCat(c, s); if (set.catsShut.includes(c)) { set.catsShut = set.catsShut.map(x => x === c ? s : x); keep(); side(); } if (sel === c) pick(topOf(c) ? topOf(c) + SEP + s : s); }, '바꾸는 중'); }],
     ['카테고리 옮기기', () => putBox(c)],
     ['아이콘 변경', () => emojiBox(`'${shortOf(c)}' 아이콘 변경`, f => work(() => store.catIcon(c, f?.name)), true, store.colors[c + '/*icon'])],
     ['카테고리 없애기', async () => { if (await sure(`'${shortOf(c)}' 카테고리를 없앨까요?`, '안에 있는 문서는 미분류로 옮겨져요.', '없애기')) { await work(() => store.dropCat(c), '옮기는 중'); if (sel === c) pick('*'); } }], '-',
@@ -253,14 +259,14 @@ function catMenu(e, c) {
 
 function main() {
   const el = document.querySelector('.main'), was = el.querySelector('.list')?.scrollTop || 0, input = el.querySelector('.find input'), focus = input && document.activeElement === input;
-  const trash = sel === '?trash', name = sel === '*' ? '전체' : sel === '' ? '미분류' : trash ? '휴지통' : sel === '?alarm' ? '알람' : sel === '?tasks' ? 'Google Tasks' : sel;
+  const trash = sel === '?trash', name = sel === '*' ? '전체' : sel === '' ? '미분류' : trash ? '휴지통' : sel === '?alarm' ? '알람' : sel === '?tasks' ? 'Google Tasks' : sel.startsWith(TagKey) ? '#' + sel.slice(2) : sel;
   const top = h('header', { className: 'top' }, ib('Bullets', '카테고리', () => document.querySelector('.shell').classList.add('open'), 'menuBtn'), ib(set.fold ? 'MenuOpen' : 'MenuShut', '왼쪽 메뉴 접기', () => { set.fold = !set.fold; keep(); document.querySelector('.shell').classList.toggle('fold', set.fold); main(); }, 'foldBtn'), h('h1', {}, name),
     trash ? store.bin.length ? h('button', { className: 'pill', onclick: async () => { if (await sure(`휴지통의 문서 ${store.bin.length}개를 모두 비울까요?`, '비운 문서는 구글드라이브의 휴지통에 30일 동안 남아 있어요.', '비우기')) work(() => store.purge(store.bin), '비우는 중'); } }, '비우기') : null
       : [ib('Sort', '정렬', e => menu(e, ['최근 수정순', '최근 작성순', '제목 가나다순'].map((t, i) => [(set.sort === i ? '✓ ' : '') + t, () => { set.sort = i; keep(); main(); }]))), ib(set.rows ? 'Grid' : 'Bullets', set.rows ? '미리보기로 보기' : '제목으로 보기', () => { set.rows = !set.rows; keep(); main(); })],
     h('button', { className: 'sideBtn', type: 'button', role: 'switch', onclick: () => { set.side = !set.side; keep(); if (!set.side && open) close(); sided(); }, html: svg('Side', 20) + '<i></i>' }));
   const tags = new Map(); if (!trash && sel !== '?alarm') for (const n of store.notes.filter(inCat)) for (const t of Md.tags(seen(n))) { const k = low(t); tags.has(k) ? tags.get(k)[1]++ : tags.set(k, [t, 1]); }
   const bar = h('div', { className: 'bar' }, sel === '?tasks' ? [h('button', { className: 'pill new2', onclick: newTodo }, '+ 할일 문서 만들기'), ...tasks.accounts.map(e => h('button', { className: 'pill', onclick: v => menu(v, [[TaskLogin.has(e) ? '다시 로그인' : '다시 연결', () => todo.signIn(e)], ['이 아이디 로그아웃', async () => { if (!tasks.ops.some(o => o.email === e) || await sure('아직 구글에 보내지 못한 할일이 있어요', '로그아웃하면 그 내용은 사라져요.', '그래도 로그아웃')) tasks?.signOut(e); }]]) }, e + (TaskLogin.has(e) ? '' : ' (연결 끊김)')))] : null, day ? h('button', { className: 'pill day', onclick: () => { day = null; draw(); } }, `${Math.floor(day / 100) % 100 + 1}월 ${day % 100}일 ×`) : null,
-    [...tags.values()].sort((a, b) => b[1] - a[1]).map(([t, n]) => { const on = picks.some(p => low(p) === low(t)); return h('button', { className: 'pill' + (on ? ' on' : ''), ariaPressed: String(on), onclick: () => { picks = on ? picks.filter(p => low(p) !== low(t)) : [...picks, t]; main(); } }, '#' + t + ' ' + n); }));
+    [...tags.values()].filter(t => !sel.startsWith(TagKey) || low(t[0]) !== low(sel.slice(2))).sort((a, b) => b[1] - a[1]).map(([t, n]) => { const on = picks.some(p => low(p) === low(t)); return h('button', { className: 'pill' + (on ? ' on' : ''), ariaPressed: String(on), onclick: () => { picks = on ? picks.filter(p => low(p) !== low(t)) : [...picks, t]; main(); } }, '#' + t + ' ' + n); }));
   const find = finding ? h('div', { className: 'find', html: svg('Search', 18) }) : null;
   if (find) { find.append(input || h('input', { type: 'search', placeholder: '제목, 내용, 태그 찾기', ariaLabel: '검색', value: query, oninput: e => { query = e.target.value; list(); } })); }
   const box1 = h('div', { className: 'list' });
@@ -434,7 +440,7 @@ setInterval(ring, 3000);
 
 // ---- 문서 칸 ----
 // 태그를 고른 채 만들면 그 태그를 붙이고, 날짜와 검색은 푼다. 그래야 새 문서가 목록에 보인다
-function fresh() { const c = sel === '*' || sel[0] === '?' ? '' : sel, n = store.create(c); if (picks.length) n.text = n.given = '\n\n#' + picks.join(' #'); day = null; query = ''; const q = document.querySelector('.find input'); if (q) q.value = ''; show(n); editor?.put([0, 0]); document.querySelector('textarea.raw')?.focus(); }
+function fresh() { const c = sel === '*' || sel[0] === '?' ? '' : sel, n = store.create(c); const with1 = [...sel.startsWith(TagKey) ? [sel.slice(2)] : [], ...picks]; if (with1.length) n.text = n.given = '\n\n#' + with1.join(' #'); day = null; query = ''; const q = document.querySelector('.find input'); if (q) q.value = ''; show(n); editor?.put([0, 0]); document.querySelector('textarea.raw')?.focus(); }
 async function newTodo() { const n = await todo.make(); if (n) { day = null; query = ''; show(n); } }
 function close(redraw = true) {
   todoView?.leave(); todoView = null; tasks?.look(null); const n = open; open = null; editor = null; clearTimeout(saveTimer); if (!n) return;
@@ -497,7 +503,7 @@ async function pictures(el) {
 async function tap(e) {   // 글 안의 링크, 태그, 그림, 파일
   const a = e.target.closest('a[href]'), t = e.target.closest('[data-tag]'), p = e.target.closest('.pic img'), f = e.target.closest('[data-file]');
   if (a) { if (getSelection().isCollapsed && e.isTrusted) { e.preventDefault(); window.open(a.href, '_blank', 'noopener'); } }
-  else if (t && !e.target.closest('[contenteditable=true]')) { picks = [t.dataset.tag]; draw(); }
+  else if (t && !e.target.closest('[contenteditable=true]')) pick(TagKey + t.dataset.tag);
   else if (p) box('그림', h('img', { className: 'view1', src: p.src, alt: '' }), [['닫기', null]], 1);
   else if (f) { e.preventDefault(); const b = await work(() => store.blobOf(f.dataset.file), '받는 중'); if (!b) return toast('파일을 찾지 못했어요.'); const u = URL.createObjectURL(new Blob([b])); h('a', { href: u, download: leafOf(f.dataset.file) }).click(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
 }

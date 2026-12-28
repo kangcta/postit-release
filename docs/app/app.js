@@ -142,7 +142,7 @@ function shell() {
   const root = h('div', { className: 'shell' + (set.fold ? ' fold' : '') + (set.side ? '' : ' noside') },
     h('nav', { className: 'rail', ariaLabel: '메뉴' },
       ib('PersonOn', demo ? '연습용' : set.email, e => menu(e, demo ? [['연습 끝내기', () => hello()]] : [h('div', { style: 'padding:8px 12px;font-size:13.5px' }, set.email), ['로그아웃', signOut]])),
-      ib('AddBold', '새 문서', fresh, 'new'), ib('Link', '스크랩', () => scrapBox({})), ib('Search', '검색', () => { finding = !finding; if (!finding) query = ''; draw(); document.querySelector('.find input')?.focus(); }),
+      ib('AddBold', '새 문서', fresh, 'new'), ib('Link', '스크랩', () => scrapBox({ clip: true })), ib('Search', '검색', () => { finding = !finding; if (!finding) query = ''; draw(); document.querySelector('.find input')?.focus(); }),
       ib('Bell', '알람', () => pick('?alarm'), 'wide'), ib('Import', '문서 불러오기 (싱크메모로 받은 파일이나 md, txt 파일. 이 창에 끌어다 놓아도 돼요)', importPick, 'wide'), ib('Trash', '휴지통', () => pick('?trash'), 'wide bin1'), h('div', { className: 'gap' }),
       ib(set.dark ? 'MoonOn' : 'SunOn', '블랙모드', dark, 'wide sun'), ib('Sync', '지금 바로 동기화', () => sync(true), 'wide'), ib('Gear', '옵션', options)),
     h('aside', { className: 'side', ariaLabel: '카테고리' }), h('main', { className: 'main' }), h('section', { className: 'pane empty', ariaLabel: '문서' }));
@@ -391,6 +391,24 @@ async function moveBox(n) {
   if (r) { await work(() => store.move(n, r === '\0' ? '' : r)); if (open === n) pane(); }
 }
 const catSelect = now => h('select', { ariaLabel: '카테고리' }, h('option', { value: '' }, '미분류'), store.tree().map(c => h('option', { value: c, selected: c === now }, topOf(c) ? '　' + shortOf(c) : c)));
+// 스크랩과 아카이브 창의 카테고리 칸. 맨 아래 "+ 새 카테고리"를 고르면 이름 칸이 나오고, 저장할 때 만든다
+function catPick(now, name) {
+  const New = '\0', s = catSelect(now), i = h('input', { ariaLabel: '새 카테고리 이름', placeholder: '새 카테고리 이름', maxLength: 60, autocomplete: 'off', value: name || '', style: 'margin-top:8px' });
+  const show = () => { i.hidden = s.value !== New; }; s.append(h('option', { value: New }, '+ 새 카테고리')); if (name) s.value = New; show(); s.onchange = () => { show(); if (!i.hidden) i.focus(); };
+  return {
+    el: h('div', {}, h('label', {}, '카테고리', s), i),
+    // 고른 것을 { cat, fresh: 새로 만들 이름 }으로. 이름이 없거나 못 쓰는 이름이면 알리고 null
+    get() {
+      if (s.value !== New) return { cat: s.value }; const n = Md.sanitize(i.value.replace(/›/g, ' ').trim()), had = store.tree().find(c => low(c) === low(n));
+      if (had) return { cat: had }; const why = !i.value.trim() || !n ? '새 카테고리의 이름을 적어 주세요.' : n === Names.trash || /^[.$]/.test(n) || OURS.includes(n) ? '이 이름은 싱크메모가 쓰고 있어요. 다른 이름을 적어 주세요.' : '';
+      if (why) { toast(why); i.focus(); return null; } return { cat: n, fresh: n };
+    }
+  };
+}
+async function catMake(name) {   // 만들었거나 이미 있으면 true
+  if (!name || !await work(async () => { if (!store.cats.some(c => low(c) === low(name))) await store.addCat(name, ''); return true; }, '카테고리를 만드는 중')) return !name;
+  if (set.catsHid) { set.catsHid = false; keep(); } side(); return true;
+}
 async function past(n) {
   let l = await work(() => store.history(n)); if (!l) return; if (n.key) l = await Promise.all(l.map(async o => Md.locked(o.Text) ? { ...o, Text: await Lock.open(o.Text, n.key) ?? o.Text } : o)); if (!l.length) return toast('아직 수정기록이 없어요.');
   const s = h('select', { ariaLabel: '언제의 내용' }, l.map((o, i) => h('option', { value: i }, new Date(o.Time).toLocaleString('ko-KR')))), v = h('div', { className: 'old' }), d = () => { v.innerHTML = Md.locked(l[s.value].Text) ? '다른 비밀번호로 잠근 내용이라 볼 수 없어요.' : Md.render(l[s.value].Text); }; s.onchange = d; d();
@@ -456,7 +474,28 @@ setInterval(ring, 3000);
 // ---- 문서 칸 ----
 // 태그를 고른 채 만들면 그 태그를 붙이고, 날짜와 검색은 푼다. 그래야 새 문서가 목록에 보인다
 if (CONFIG.app) window.appOpen = id => { const n = id && store?.notes.find(x => x.id === id); if (n) show(n); else if (!id && store) fresh(); else toast('메모를 찾지 못했어요. 지워졌을 수 있어요.'); };   // 폰의 위젯에서
-function fresh() { const c = sel === '*' || sel[0] === '?' ? '' : sel, n = store.create(c); const with1 = [...sel.startsWith(TagKey) ? [sel.slice(2)] : [], ...picks]; if (with1.length) n.text = n.given = '\n\n#' + with1.join(' #'); day = null; query = ''; const q = document.querySelector('.find input'); if (q) q.value = ''; show(n); editor?.put([0, 0]); document.querySelector('textarea.raw')?.focus(); }
+function fresh() { const c = sel === '*' || sel[0] === '?' ? '' : sel, n = store.create(c); const with1 = [...sel.startsWith(TagKey) ? [sel.slice(2)] : [], ...picks]; if (with1.length) n.text = n.given = '\n\n#' + with1.join(' #'); const url = window.copied?.() || '', add = url && withUrl(n, url); day = null; query = ''; const q = document.querySelector('.find input'); if (q) q.value = ''; show(n); editor?.put([add ? add.at : 0, 0]); document.querySelector('textarea.raw')?.focus(); if (add) add.go(); }
+// 폰 앱: 복사해 둔 인터넷 주소를 새 문서에 넣는다. 우선 사이트 이름을 제목으로 두고, 제목과 그림을 찾으면 바꾼다. "빼기"를 누르면 그 줄만 빠진다
+function withUrl(n, url) {
+  const host = Md.write([{ kind: 'head', pre: '# ', segs: [{ t: new URL(url).hostname }] }]), before = n.text, mine = store; let head = host, out = false; n.text = `${host}\n\n${url}\n\n${before}`; n.given = null;
+  const has = l => [...Md.urls(l)].some(u => u === url || u === Store.link('x', url).slice(4, -1));
+  const swap = t => {   // 보고 있으면 바뀐 줄만 바꿔, 치던 글과 커서를 건드리지 않는다
+    const old = n.text; n.text = t; if (open !== n || !store.notes.includes(n)) return; if (n.id) edited(n, t); const ta = document.querySelector('textarea.raw');
+    if (ta) { const p = ta.selectionStart + (ta.selectionStart > old.indexOf(url) ? t.length - old.length : 0); ta.value = t; ta.setSelectionRange(Math.max(0, p), Math.max(0, p)); }
+    else if (editor) { const a = old.split('\n'), b = t.split('\n'), s = editor.sel(); if (a.length === b.length && editor.all().length === a.length) b.forEach((l, i) => { if (l !== a[i]) editor.replace(i, 1, Md.read(l)); }); else editor.set(t); editor.last = t; if (s && document.activeElement === editor.root) editor.put(...a.length === b.length ? [s.a, s.b] : [[0, 0]]); }
+    const b = document.querySelector('.pane .head b'); if (b) b.textContent = leafOf(n.name); pictures(document.querySelector('.pane .doc') || document.querySelector('.pane')); list();
+  };
+  const drop = () => {
+    out = true; const l = n.text.split('\n').filter((x, i, all) => !has(x) && !(x === head && all.findIndex(y => y.trim()) === i)), t = l.join('\n').replace(/^\n+/, ''); if (!t.trim()) n.given = t; else if (before && t === before.trimStart()) n.given = t; swap(t);
+  };
+  const go = async () => {
+    toast('복사한 주소를 넣었어요.', '빼기', drop); if (set.noPreview) return; const i = await window.lookUp(url); if (!i?.Title || out || store !== mine) return;
+    const info = { Title: i.Title, Text: i.Text, Image: i.Image }, key = Store.link('x', url).slice(4, -1); store.cards.set(url, info); work(() => store.saveCard(key, info)); if (n.dead) return;
+    if (open !== n) { store.nameScraps(); draw(); return; }
+    const t = Store.named(n.text, u => u === url || u === key ? info : null); head = Md.write([{ kind: 'head', pre: '# ', segs: [{ t: i.Title }] }]); if (t !== n.text) swap(t);
+  };
+  return { at: 4, go };
+}
 async function newTodo() { const n = await todo.make(); if (n) { day = null; query = ''; show(n); } }
 function close(redraw = true) {
   todoView?.leave(); todoView = null; tasks?.look(null); const n = open; open = null; editor = null; clearTimeout(saveTimer); if (!n) return;
@@ -525,43 +564,63 @@ async function tap(e) {   // 글 안의 링크, 태그, 그림, 파일
 }
 
 // ---- 스크랩 ----
+// 복사해 둔 것이 인터넷 주소 하나일 때만 돌려준다. 다른 글이면 쓰지도 적어 두지도 않는다. 막혀 있거나 거절하면 ''
+let clipUsed = '';   // 방금 스크랩한 주소는 다음 스크랩에 또 넣지 않는다
+async function clipUrl() {
+  try {
+    let t; if (CONFIG.app) t = window.copied?.(true) || ''; else {
+      if ((await navigator.permissions.query({ name: 'clipboard-read' })).state === 'denied') return '';   // 이것을 모르는 브라우저는 누를 때마다 "붙여넣기" 단추를 띄우므로 읽지 않는다
+      t = await navigator.clipboard.readText();
+    }
+    t = t.trim(); if (t.length > 2000 || !/^https?:\/\/[^\s<>"\\]+$/i.test(t) || t === clipUsed) return ''; const u = new URL(t); return u.hostname.includes('.') && !u.username && !u.password ? t : '';
+  } catch { return ''; }
+}
 async function scrapBox(x) {
   if (x.archive) return archiveBox(x);
-  let { title = '', text = '', url = '', pics = [] } = x; text = Md.norm(text).trim();
+  let { title = '', text = '', url = '', pics = [] } = x; const whole = t => t.replace(/\ufffd/g, ''); title = whole(title); text = whole(Md.norm(text)).trim();   // 글자 중간에서 잘린 설명을 주는 사이트가 있다
   if (!url) { const m = /https?:\/\/[^\s<>"]+/.exec(text); if (m) { url = m[0]; text = text.replace(url, '').trim(); } }   // 안드로이드는 주소를 글 속에 넣어 보내기도 한다
   if (!title && url && text && !text.includes('\n') && text.length < 120) { title = text; text = ''; } if (title && text === title) text = '';
-  const f = { title: h('input', { value: title, maxLength: 200 }), url: h('input', { value: url, type: 'url', inputMode: 'url', placeholder: 'https://' }), text: h('textarea', { value: text }), cat: catSelect(store.cats.includes(set.scrapCat) ? set.scrapCat : store.cats.includes('스크랩') ? '스크랩' : ''), tags: h('input', { placeholder: '띄어쓰기로 여러 개', autocapitalize: 'off' }) };
+  const f = { title: h('input', { value: title, maxLength: 200 }), url: h('input', { value: url, type: 'url', inputMode: 'url', placeholder: 'https://' }), text: h('textarea', { value: text }), cat: catPick(store.cats.includes(set.scrapCat) ? set.scrapCat : store.cats.includes('스크랩') ? '스크랩' : '', x.newCat), tags: h('input', { value: x.tags || '', placeholder: '띄어쓰기로 여러 개', autocapitalize: 'off' }) };
   const count = new Map(); for (const n of store.notes) for (const t of Md.tags(seen(n))) count.set(t, (count.get(t) || 0) + 1);
   const chips = h('div', { className: 'chips' }, [...count].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t]) => h('button', { type: 'button', className: 'pill', onclick: () => { const l = f.tags.value.split(/[\s,#]+/).filter(Boolean); f.tags.value = (l.includes(t) ? l.filter(k => k !== t) : [...l, t]).join(' '); } }, '#' + t)));
   const lab = (t, e) => h('label', {}, t, e);
-  const info = x.card && title ? { Title: title, Text: x.card.text, Image: x.card.pic } : null, look = h('div', { className: 'v', style: 'pointer-events:none' }), hint = h('p', { className: 'tip' });
-  if (info) look.innerHTML = Md.render(Store.link(title, url), 1, u => u === Store.link('x', url).slice(4, -1) ? info : null);
+  let info = null, infoUrl = ''; const look = h('div', { className: 'v', style: 'pointer-events:none' }), hint = h('p', { className: 'tip' });
+  const card = (i, u) => { info = i; infoUrl = u; look.innerHTML = Md.render(Store.link(i.Title, u), 1, k => k === Store.link('x', u).slice(4, -1) ? i : null); look.hidden = false; };
+  look.hidden = true; if (x.card && title) card({ Title: title, Text: whole(x.card.text || ''), Image: x.card.pic }, url);
   const tell = () => { hint.hidden = !!f.title.value.trim(); }; hint.append('주소만 넣으면 우선 사이트 이름으로 저장되고, 켜져 있는 PC용 싱크메모가 제목을 찾으면 바뀌어요. ' + (CONFIG.app ? '다른 앱에서 "공유"로 보내면 제목과 그림이 바로 들어와요. ' : '스크랩 단추를 쓰면 제목과 그림이 바로 들어와요. '), h('button', { type: 'button', onclick: howTo }, HowTo)); f.url.addEventListener('input', tell); f.title.addEventListener('input', tell); tell();
-  const md = await box('스크랩', h('div', {}, info ? look : null, lab('주소', f.url), lab('제목', f.title), hint, lab('내용', f.text), pics.length ? h('p', {}, `그림 ${pics.length}장을 함께 저장해요.`) : null, lab('카테고리', f.cat), lab('태그', f.tags), chips),
+  // 폰 앱은 주소만 있어도 제목과 그림을 바로 찾는다
+  const find = async () => {
+    const u = f.url.value.trim(); if (!window.lookUp || set.noPreview || f.title.value.trim() || !/^https?:\/\/\S+$/i.test(u)) return;
+    const i = await window.lookUp(u); if (!i?.Title || !f.url.isConnected || f.url.value.trim() !== u || f.title.value.trim()) return; card({ Title: i.Title, Text: i.Text, Image: i.Image }, u); f.title.value = i.Title; tell();
+  };
+  f.url.addEventListener('change', find); if (x.clip && !url) clipUrl().then(u => { if (u && f.url.isConnected && !f.url.value.trim()) { f.url.value = u; tell(); find(); } });
+  const md = await box('스크랩', h('div', {}, look, lab('주소', f.url), lab('제목', f.title), hint, lab('내용', f.text), pics.length ? h('p', {}, `그림 ${pics.length}장을 함께 저장해요.`) : null, f.cat.el, lab('태그', f.tags), chips),
     [['그만두기', null], ['저장', () => {
       const u = f.url.value.trim(), t = f.title.value.trim().replace(/\s+/g, ' '), b = f.text.value.trim(); if (!u && !t && !b && !pics.length) { toast('저장할 내용이 없어요.'); return; }
       if (u && !/^https?:\/\/\S+$/i.test(u)) { toast('주소는 https:// 로 시작해야 해요.'); return; }
+      const c = f.cat.get(); if (!c) return;
       const known = u && store.cards.get(Store.link('x', u).slice(4, -1)) || store.cards.get(u), T = t || (known && !/^https?:/i.test(known.Title) ? known.Title : ''), safeT = Md.write([{ kind: 'head', pre: '# ', segs: [{ t: T || (u ? new URL(u).hostname : b.split('\n')[0].slice(0, 40)) || '스크랩' }] }]);
       const tags = f.tags.value.split(/[\s,#]+/).map(k => k.replace(/[^\p{L}\p{M}\p{N}_/-]/gu, '')).filter(k => /\p{L}/u.test(k)).map(k => '#' + k).join(' ');
       const quote = b.split('\n').map(s => s.trim() ? Md.write([{ kind: 'quote', pre: '> ', segs: [{ t: s.trim() }] }]) : '>').join('\n');
-      return { head: safeT, quote: b ? quote : '', link: u ? Store.link(T, u) : '', url: u, tags, cat: f.cat.value };
+      return { head: safeT, quote: b ? quote : '', link: u ? Store.link(T, u) : '', url: u, tags, ...c };
     }, 1]]);
   if (!md) return;
-  set.scrapCat = md.cat; keep(); let shots = [];
+  if (!await catMake(md.fresh)) return scrapBox({ ...x, title: f.title.value, url: f.url.value, text: f.text.value, tags: f.tags.value, newCat: md.fresh, clip: false });
+  clipUsed = md.url; set.scrapCat = md.cat; keep(); let shots = [];
   if (pics.length) { shots = await work(async () => { const r = []; for (const p of pics) r.push(Md.fixLinks(await store.attach(p), md.cat)); return r; }, '그림을 올리는 중'); if (!shots) return scrapBox(x); }
-  if (info && md.url === url) await work(() => store.saveCard(Store.link('x', url).slice(4, -1), info));
+  if (info && md.url === infoUrl) await work(() => store.saveCard(Store.link('x', infoUrl).slice(4, -1), info));
   const n = store.create(md.cat, [md.head, md.quote, ...shots, md.link, md.tags].filter(Boolean).join('\n\n')); sel = sel[0] === '?' ? '*' : sel; picks = []; query = ''; day = null;
   const ok = await work(async () => { await store.save(n); return true; }, '저장하는 중'); draw(); if (ok) toast('스크랩을 저장했어요.', '열기', () => show(n));
 }
 // 크롬 확장앱이 페이지를 통째로 담아 보낸 것: archive { at, parts: [마크다운], missed }. 본문의 pic:번호 자리에 올린 그림의 경로를 넣는다. 긴 글은 parts대로 문서를 나눈다.
 async function archiveBox(x) {
   const { url = '', pics = [], archive: a } = x, parts = (Array.isArray(a.parts) ? a.parts : []).map(p => Md.norm(String(p)).trim()).filter(Boolean); if (!parts.length) return toast('이 페이지에서 담을 글을 찾지 못했어요.');
-  const f = { title: h('input', { value: x.title || '', maxLength: 200 }), cat: catSelect(x.cat ?? (store.cats.includes(set.scrapCat) ? set.scrapCat : '')), tags: h('input', { value: x.tags || '', placeholder: '띄어쓰기로 여러 개', autocapitalize: 'off' }) }, lab = (t, e) => h('label', {}, t, e);
+  const f = { title: h('input', { value: x.title || '', maxLength: 200 }), cat: catPick(x.cat ?? (store.cats.includes(set.scrapCat) ? set.scrapCat : ''), x.newCat), tags: h('input', { value: x.tags || '', placeholder: '띄어쓰기로 여러 개', autocapitalize: 'off' }) }, lab = (t, e) => h('label', {}, t, e);
   const size = parts.join('').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\s/g, '').length, miss = +a.missed || 0;
-  const md = await box('아카이브', h('div', {}, h('p', {}, `본문 약 ${size.toLocaleString()}자, 그림 ${pics.length}장` + (miss ? ` (${miss}장은 못 가져옴)` : '') + (parts.length > 1 ? `. 글이 길어서 문서 ${parts.length}개로 나눠요.` : '')), lab('제목', f.title), lab('카테고리', f.cat), lab('태그', f.tags)),
-    [['그만두기', null], ['저장', () => ({ title: f.title.value.trim().replace(/\s+/g, ' ') || (/^https?:/i.test(url) ? new URL(url).hostname : '아카이브'), cat: f.cat.value, tags: f.tags.value.split(/[\s,#]+/).map(k => k.replace(/[^\p{L}\p{M}\p{N}_/-]/gu, '')).filter(k => /\p{L}/u.test(k)).map(k => '#' + k).join(' ') }), 1]]);
-  if (!md) return; set.scrapCat = md.cat; keep();
-  const again = { ...x, title: md.title, cat: md.cat, tags: f.tags.value, done: x.done || [] }, two = n => String(n).padStart(2, '0'), d = new Date(a.at), at = isNaN(d) ? new Date() : d;
+  const md = await box('아카이브', h('div', {}, h('p', {}, `본문 약 ${size.toLocaleString()}자, 그림 ${pics.length}장` + (miss ? ` (${miss}장은 못 가져옴)` : '') + (parts.length > 1 ? `. 글이 길어서 문서 ${parts.length}개로 나눠요.` : '')), lab('제목', f.title), f.cat.el, lab('태그', f.tags)),
+    [['그만두기', null], ['저장', () => { const c = f.cat.get(); return c ? { title: f.title.value.trim().replace(/\s+/g, ' ') || (/^https?:/i.test(url) ? new URL(url).hostname : '아카이브'), ...c, tags: f.tags.value.split(/[\s,#]+/).map(k => k.replace(/[^\p{L}\p{M}\p{N}_/-]/gu, '')).filter(k => /\p{L}/u.test(k)).map(k => '#' + k).join(' ') } : undefined; }, 1]]);
+  if (!md) return; if (!await catMake(md.fresh)) return scrapBox({ ...x, title: md.title, tags: f.tags.value, newCat: md.fresh }); set.scrapCat = md.cat; keep();
+  const again = { ...x, title: md.title, cat: md.cat, tags: f.tags.value, newCat: '', done: x.done || [] }, two = n => String(n).padStart(2, '0'), d = new Date(a.at), at = isNaN(d) ? new Date() : d;
   // 끊기면 이미 올린 그림은 두고 이어서 올린다
   if (pics.length && !await work(async () => { for (let i = again.done.length; i < pics.length; i++) { toast(`그림을 올리는 중이에요 (${i + 1}/${pics.length}). 창을 닫지 마세요.`); again.done.push(await store.attach(pics[i])); } return true; }, '그림을 올리는 중')) return scrapBox(again);
   const head = `> 보관한 날: ${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}` + (/^https?:/i.test(url) ? '\n> 원본: ' + Store.link(md.title, url) : ''), made = [];
@@ -599,7 +658,7 @@ function grab(app) {
 const bookmark = () => 'javascript:(' + encodeURIComponent(String(grab).replace(/^\s*\/\/.*$/gm, '').replace(/\n\s*/g, ' ')) + ')(' + encodeURIComponent(JSON.stringify(location.origin + location.pathname)) + ')';
 const HowTo = CONFIG.app ? '스크랩하는 방법' : '스크랩 단추 만들기';
 function howTo() {
-  if (CONFIG.app) return box(HowTo, h('div', { className: 'how' }, h('ol', {}, h('li', {}, '크롬이나 네이버, 유튜브에서 저장하고 싶은 것을 볼 때 ', h('b', {}, '공유'), '를 누르세요.'), h('li', {}, '나오는 앱 가운데 ', h('b', {}, '싱크메모'), '를 고르세요. 안 보이면 "더보기"를 눌러 찾으세요.'), h('li', {}, '제목과 그림이 담긴 스크랩 창이 뜨면 저장을 누르세요. 사진도 같은 방법으로 보낼 수 있어요.'))), [['닫기', null, 1]]);
+  if (CONFIG.app) return box(HowTo, h('div', { className: 'how' }, h('ol', {}, h('li', {}, '크롬이나 네이버, 유튜브에서 저장하고 싶은 것을 볼 때 ', h('b', {}, '공유'), '를 누르세요.'), h('li', {}, '나오는 앱 가운데 ', h('b', {}, '싱크메모'), '를 고르세요. 안 보이면 "더보기"를 눌러 찾으세요.'), h('li', {}, '제목과 그림이 담긴 스크랩 창이 뜨면 저장을 누르세요. 사진도 같은 방법으로 보낼 수 있어요.')), h('p', {}, '주소를 복사한 뒤 싱크메모에서 새 문서를 눌러도 돼요. 복사한 주소가 저절로 들어가요.')), [['닫기', null, 1]]);
   const bm = h('a', { className: 'btn mark1', onclick: e => { e.preventDefault(); toast('누르지 말고, 누른 채로 즐겨찾기 줄까지 끌어다 놓으세요.'); } }, '싱크메모에 스크랩'); if (!CONFIG.demo) bm.setAttribute('href', bookmark());
   const phone = matchMedia('(hover:none)').matches, p = [h('h3', {}, 'PC 크롬에서'), h('ol', {}, h('li', {}, h('b', {}, 'Ctrl + Shift + B'), '를 눌러 주소창 아래에 즐겨찾기 줄이 보이게 하세요.'), h('li', {}, '아래 노란 단추를 누른 채로 그 줄까지 끌어다 놓으세요. 처음 한 번만 하면 돼요.', h('br'), bm), h('li', {}, '저장하고 싶은 페이지를 보다가 그 즐겨찾기를 누르세요. 제목과 그림이 담긴 스크랩 창이 떠요. 글을 골라 두고 누르면 그 글도 담겨요.'))];
   const a = [h('h3', {}, '안드로이드 폰에서'), h('ol', {}, h('li', {}, '크롬에서 이 화면을 열고 점 세 개 메뉴의 "홈 화면에 추가"를 눌러 설치하세요.'), h('li', {}, '저장하고 싶은 페이지에서 "공유"를 누르고 싱크메모를 고르세요.'))];

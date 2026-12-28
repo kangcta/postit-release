@@ -6,7 +6,7 @@
 
 ## 내려받기
 
-**[싱크메모 2.82 내려받기](https://github.com/kangcta/postit-release/raw/main/ThyncMemo-2.82.exe)**
+**[싱크메모 2.83 내려받기](https://github.com/kangcta/postit-release/raw/main/ThyncMemo-2.83.exe)**
 
 1. 내려받은 파일을 두 번 누르세요. 파란 "PC 보호" 창이 뜨면 **추가 정보 → 실행**을 누르세요.
 2. 저장할 폴더를 확인하고 **시작하기**를 누르세요.

@@ -138,7 +138,7 @@ function lockBoxes({ h, svg, keep }) {
 
   // ---- 마스터 ----
   function setMaster(v, o) {   // o: { all, then(who), again: 잊어서 새로 정하는 것 }
-    twice(v, o.again ? '마스터 비밀번호를 새로 정하기' : '마스터 비밀번호를 정해 주세요', o.again ? '지금부터 잠그는 문서는 새 마스터로 열려요. 이미 잠근 문서는 그 문서의 비밀번호로 한 번 열면 새 마스터와 이어져요.' : '문서 비밀번호를 잊었을 때 어느 문서든 여는 비밀번호예요. 처음 한 번만 정하면 돼요.', 8, [Gone + '\n이 비밀번호를 아는 사람은 모든 문서를 열 수 있으니 직원에게는 알려 주지 마세요.'], '정하기', async pw => {
+    twice(v, o.again ? '마스터 비밀번호를 새로 정하기' : '마스터 비밀번호를 정해 주세요', o.again ? '지금부터 잠그는 문서는 새 마스터로 열려요. 이미 잠근 문서는 그 문서의 비밀번호로 한 번 열면 새 마스터와 이어져요.' : '문서 비밀번호를 잊었을 때 어느 문서든 여는 비밀번호예요. 처음 한 번만 정하면 돼요.', 8, [Gone + '\n이 비밀번호를 아는 사람은 모든 문서를 열 수 있으니 타인에게는 알려 주지 마세요.'], '정하기', async pw => {
       const m = await Lock.newMaster(pw, o.all[0]), who = await Lock.openMaster(m, pw); await keep.save(m); keep.trust(who, m); next(() => o.then({ mid: who.mid, n: who.n }));
     }, null, true);
   }

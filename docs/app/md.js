@@ -307,6 +307,6 @@ const Md = (() => {
   const escFile = f => f.replace(/[%\s()#[\]]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
   const sameText = (a, b) => fixLinks(a, '') === fixLinks(b, '');
   const locked = t => /^```thync-lock$/m.test(t);
-  return { onlyTags, read, write, one, inline, html, render, row, cls, esc, norm, title, isTitle, sanitize, tags, brief, fixLinks, sameText, locked, table, escFile, style, add, safe, deep, urls, lone, grid, toTable, tabs, spotAt, meets, inside, look };
+  return { onlyTags, read, write, one, inline, html, render, row, cls, esc, norm, title, isTitle, sanitize, tags, brief, fixLinks, sameText, locked, table, escFile, style, add, safe, deep, urls, lone, fileOf, grid, toTable, tabs, spotAt, meets, inside, look };
 })();
 if (typeof module !== 'undefined') module.exports = Md;

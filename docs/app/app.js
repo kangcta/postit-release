@@ -54,7 +54,7 @@ function box(title, body, acts, wide) {
   return new Promise(ok => {
     const was = document.activeElement, done = v => { veil.remove(); was?.focus?.(); ok(v); };
     const b = h('div', { className: 'box', role: 'dialog', ariaModal: 'true', ariaLabel: title }, h('h2', {}, title), body, h('div', { className: 'acts' }, acts.map(([t, v, main]) => h('button', { className: 'btn' + (main ? ' main1' : ''), type: 'button', onclick: async () => { const r = typeof v === 'function' ? await v(b) : v; if (r !== undefined) done(r); } }, t))));
-    if (wide) b.style.width = 'min(720px,100%)';
+    b.done = done; if (wide) b.style.width = 'min(720px,100%)';
     const veil = h('div', { className: 'veil', onpointerdown: e => { if (e.target === veil && !b.querySelector('textarea')) done(null); }, onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) { e.preventDefault(); b.querySelector('.main1')?.click(); } } }, b);
     document.body.append(veil); (b.querySelector('[data-first]') || b.querySelector('input,textarea,select') || b.querySelector('.main1') || b.querySelector('button')).focus();
   });
@@ -125,7 +125,7 @@ function enter(s) {
 }
 async function signOut() {
   if (dirty() && !await sure('아직 저장하지 못한 글이 있어요', '로그아웃하면 그 글은 사라져요.', '그래도 로그아웃')) return;
-  if (Object.keys(set.wait).length) await pushPrefs(); todoView?.leave(); todoView = null; tasks?.clear(); tasks = null; (Login.leave || Login.forget)(); set.email = ''; keep(); for (const u of store.pics.values()) URL.revokeObjectURL(u); store = null; hello();
+  if (Object.keys(set.wait).length) await pushPrefs(); todoView?.leave(); todoView = null; tasks?.clear(); tasks = null; (Login.leave || Login.forget)(); set.email = ''; keep(); for (const u of [...store.pics.values(), ...store.thumbs.values()]) if (u) URL.revokeObjectURL(u); store = null; hello();
 }
 
 // ---- 맞추기 ----
@@ -186,12 +186,13 @@ function sided() {
 }
 function dark() { set.dark = !set.dark; keep(); theme(); const b = document.querySelector('.sun'); if (b) b.innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); }
 const theme = () => document.documentElement.classList.toggle('dark', set.dark);
-function pick(k) { sel = k; chosen = null; picks = []; document.querySelector('.shell').classList.remove('open'); draw(); document.querySelector('.list').scrollTop = 0; }
+function pick(k) { if (k !== sel) lookKind = ''; sel = k; chosen = null; picks = []; document.querySelector('.shell').classList.remove('open'); draw(); document.querySelector('.list').scrollTop = 0; }
 const inCat = n => sel.startsWith(TagKey) ? Md.tags(seen(n)).some(t => low(t) === low(sel.slice(2))) : sel === '?tasks' ? n.todo : sel === '*' || sel[0] === '?' ? true : sel === '' ? !catOf(placeOf(n)) && !n.todo : catOf(placeOf(n)) === sel || topOf(catOf(placeOf(n))) === sel;
 const dayKey = t => { const d = new Date(t); return d.getFullYear() * 1e4 + d.getMonth() * 100 + d.getDate(); };
 const seen = n => n.locked ? leafOf(n.name) : n.text;
 
 const Names1 = new Intl.Collator('ko', { numeric: true }), nameless = n => /^메모 \d{4}-\d\d-\d\d \d{6}( \d+)?$/.test(leafOf(n.name));   // 2월이 10월보다 앞에 오고, 제목 없는 메모가 맨 앞이다
+const by = () => [(a, b) => a.edited < b.edited ? 1 : -1, (a, b) => a.born < b.born ? 1 : -1, (a, b) => { const [x, y] = [a, b].map(n => nameless(n) ? '' : leafOf(n.name)); return Names1.compare(x, y); }][set.sort];
 function shown() {
   let l = store.notes.filter(inCat); const q = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const has = t => q.every(w => t.toLowerCase().includes(w));
@@ -200,8 +201,7 @@ function shown() {
   if (sel === '?alarm') return l.filter(n => n.alarm).sort((a, b) => Alarm.at(a.alarm) - Alarm.at(b.alarm));
   if (picks.length) l = l.filter(n => { const t = Md.tags(seen(n)).map(low); return picks.every(p => t.includes(low(p))); });
   if (day) l = l.filter(n => dayKey(n.born) === day);
-  const by = [(a, b) => a.edited < b.edited ? 1 : -1, (a, b) => a.born < b.born ? 1 : -1, (a, b) => { const [x, y] = [a, b].map(n => nameless(n) ? '' : leafOf(n.name)); return Names1.compare(x, y); }][set.sort];
-  return l.sort((a, b) => (a.star || 1e9) - (b.star || 1e9) || by(a, b));
+  return l.sort((a, b) => (a.star || 1e9) - (b.star || 1e9) || by()(a, b));
 }
 function draw() { if (!store || !document.querySelector('.shell')) return; side(); main(); head(); }
 
@@ -214,7 +214,7 @@ function side() {
   const tags = allTags(); if (sel.startsWith(TagKey) && !tags.some(([t]) => low(t) === low(sel.slice(2)))) { sel = '*'; picks = []; }
   const ic = (n, c) => h('span', { html: svg(n), style: c ? 'color:' + c : '' });
   const cats = h('div', { className: 'cats', role: 'group' }, cat('*', ic('Stack'), '전체', store.notes.length), cat('', ic('Tray'), '미분류', store.notes.filter(n => !catOf(placeOf(n)) && !n.todo).length, colorOf('gray')[4]),
-    tasks ? cat('?tasks', ic('Task'), 'Google Tasks', store.notes.filter(n => n.todo).length) : null, cat('?alarm', ic('Bell'), '알람', store.notes.filter(n => n.alarm).length), cat('?trash', ic('Trash'), '휴지통', store.bin.length),
+    tasks ? cat('?tasks', ic('Task'), 'Google Tasks', store.notes.filter(n => n.todo).length) : null, cat('?look', ic('Picture'), '빠른보기'), cat('?alarm', ic('Bell'), '알람', store.notes.filter(n => n.alarm).length), cat('?trash', ic('Trash'), '휴지통', store.bin.length),
     fold('카테고리', 'catsHid', ib('Add', '카테고리 만들기', () => newCat(''))),
     set.catsHid ? null : store.tree().filter(c => !set.catsShut.includes(topOf(c))).map(c => { const k = store.catColor(c), e = store.icon(c); return cat(c, e ? h('span', { className: 'e' }, e) : ic('FolderOn', colorOf(k || 'yellow')[4]), shortOf(c), count(c), k ? colorOf(k)[4] : null, topOf(c) ? 'sub' : ''); }),
     fold('태그', 'tagsShut'), set.tagsShut ? null : tags.length ? tags.map(([t, n]) => cat(TagKey + t, ic('TagOn', '#12AFC4'), t, n)) : h('p', { className: 'tip1' }, '본문에 #부가세 처럼 붙여 쓰면 여기에 모여요.'));
@@ -287,26 +287,75 @@ function catMenu(e, c) {
 
 function main() {
   const el = document.querySelector('.main'), was = el.querySelector('.list')?.scrollTop || 0, input = el.querySelector('.find input'), focus = input && document.activeElement === input;
-  const trash = sel === '?trash', name = sel === '*' ? '전체' : sel === '' ? '미분류' : trash ? '휴지통' : sel === '?alarm' ? '알람' : sel === '?tasks' ? 'Google Tasks' : sel.startsWith(TagKey) ? '#' + sel.slice(2) : sel;
+  const trash = sel === '?trash', name = sel === '*' ? '전체' : sel === '' ? '미분류' : trash ? '휴지통' : sel === '?alarm' ? '알람' : sel === '?look' ? '빠른보기' : sel === '?tasks' ? 'Google Tasks' : sel.startsWith(TagKey) ? '#' + sel.slice(2) : sel;
   const top = chosen ? pickBar() : h('header', { className: 'top' }, ib('Bullets', '카테고리', () => document.querySelector('.shell').classList.add('open'), 'menuBtn'), ib(set.fold ? 'MenuOpen' : 'MenuShut', '왼쪽 메뉴 접기', () => { set.fold = !set.fold; keep(); document.querySelector('.shell').classList.toggle('fold', set.fold); main(); }, 'foldBtn'), h('h1', {}, name),
     trash ? store.bin.length ? h('button', { className: 'pill', onclick: async () => { if (await sure(`휴지통의 문서 ${store.bin.length}개를 모두 비울까요?`, '비운 문서는 구글드라이브의 휴지통에 30일 동안 남아 있어요.', '비우기')) work(() => store.purge(store.bin), '비우는 중'); } }, '비우기') : null
-      : [ib('Sort', '정렬', e => menu(e, ['최근 수정순', '최근 작성순', '제목 가나다순'].map((t, i) => [(set.sort === i ? '✓ ' : '') + t, () => { set.sort = i; keep(); main(); }]))), ib(set.rows ? 'Grid' : 'Bullets', set.rows ? '미리보기로 보기' : '제목으로 보기', () => { set.rows = !set.rows; keep(); main(); })],
+      : [ib('Sort', '정렬', e => menu(e, ['최근 수정순', '최근 작성순', '제목 가나다순'].map((t, i) => [(set.sort === i ? '✓ ' : '') + t, () => { set.sort = i; keep(); main(); }]))), sel === '?look' ? null : ib(set.rows ? 'Grid' : 'Bullets', set.rows ? '미리보기로 보기' : '제목으로 보기', () => { set.rows = !set.rows; keep(); main(); })],
     h('button', { className: 'sideBtn', type: 'button', role: 'switch', onclick: () => { set.side = !set.side; keep(); if (!set.side && open) close(); sided(); }, html: svg('Side', 20) + '<i></i>' }));
-  const tags = new Map(); if (!trash && sel !== '?alarm') for (const n of store.notes.filter(inCat)) for (const t of Md.tags(seen(n))) { const k = low(t); tags.has(k) ? tags.get(k)[1]++ : tags.set(k, [t, 1]); }
+  const tags = new Map(); if (!trash && sel !== '?alarm' && sel !== '?look') for (const n of store.notes.filter(inCat)) for (const t of Md.tags(seen(n))) { const k = low(t); tags.has(k) ? tags.get(k)[1]++ : tags.set(k, [t, 1]); }
   const bar = h('div', { className: 'bar' }, sel === '?tasks' ? [h('button', { className: 'pill new2', onclick: newTodo }, '+ 할일 문서 만들기'), ...tasks.accounts.map(e => h('button', { className: 'pill', onclick: v => menu(v, [[TaskLogin.has(e) ? '다시 로그인' : '다시 연결', () => todo.signIn(e)], ['이 아이디 로그아웃', async () => { if (!tasks.ops.some(o => o.email === e) || await sure('아직 구글에 보내지 못한 할일이 있어요', '로그아웃하면 그 내용은 사라져요.', '그래도 로그아웃')) tasks?.signOut(e); }]]) }, e + (TaskLogin.has(e) ? '' : ' (연결 끊김)')))] : null, day ? h('button', { className: 'pill day', onclick: () => { day = null; draw(); } }, `${Math.floor(day / 100) % 100 + 1}월 ${day % 100}일 ×`) : null,
     [...tags.values()].filter(t => !sel.startsWith(TagKey) || low(t[0]) !== low(sel.slice(2))).sort((a, b) => b[1] - a[1]).map(([t, n]) => { const on = picks.some(p => low(p) === low(t)); return h('button', { className: 'pill' + (on ? ' on' : ''), ariaPressed: String(on), onclick: () => { picks = on ? picks.filter(p => low(p) !== low(t)) : [...picks, t]; main(); } }, '#' + t + ' ' + n); }));
   const find = finding ? h('div', { className: 'find', html: svg('Search', 18) }) : null;
-  if (find) { find.append(input || h('input', { type: 'search', placeholder: '제목, 내용, 태그 찾기', ariaLabel: '검색', value: query, oninput: e => { query = e.target.value; list(); } })); }
+  if (find) { find.append(input || h('input', { type: 'search', placeholder: sel === '?look' ? '파일, 링크, 문서 이름 찾기' : '제목, 내용, 태그 찾기', ariaLabel: '검색', value: query, oninput: e => { query = e.target.value; list(); } })); }
   const box1 = h('div', { className: 'list' });
   el.replaceChildren(h('div', { className: 'again', hidden: state !== 'login' }, h('span', {}, '구글 연결 시간이 끝났어요.'), h('button', { onclick: reconnect }, '다시 연결')), top, ...find ? [find] : [], bar, box1); sided(); list(); box1.scrollTop = was; if (focus) input.focus();
 }
 function list() {
+  if (sel === '?look') return looks();
   const el = document.querySelector('.list'), trash = sel === '?trash', l = shown(); el.className = 'list' + (set.rows || trash ? '' : ' cards');
   if (!l.length) return el.replaceChildren(h('div', { className: 'none' }, trash && !store.bin.length ? '휴지통이 비어 있어요.' : query.trim() || picks.length || day ? '찾는 문서가 없어요.' : sel === '?tasks' ? '아직 할일 문서가 없어요. 위의 단추를 누르면 구글 할일을 불러와요.' : sel === '?alarm' ? '알람을 맞춘 문서가 없어요. 문서를 열고 종을 눌러 맞춰 보세요.' : '아직 문서가 없어요. 노란 단추를 눌러 새 문서를 만들어 보세요.'));
   if (sel === '?alarm') {
     let g = -1; const now = new Date();
     el.replaceChildren(...l.flatMap(n => { const k = Alarm.group(n.alarm, now), one = (set.rows ? row : card)(n); return k === g ? [one] : [h('h2', { className: 'grp' + (k ? '' : ' late') }, Alarm.groups[g = k]), one]; }), store.ringing.some(a => a.todo != null) ? h('p', { className: 'none', style: 'padding:24px 0' }, '할일마다 맞춘 알람은 PC용에서 볼 수 있어요.') : '');
   } else el.replaceChildren(...l.map(trash ? binRow : set.rows ? row : card)); pictures(el);
+}
+// ---- 빠른보기: 문서에 든 이미지, 링크, 첨부파일을 모아 본다. 누르면 그것이 든 문서가 그 자리에서 열린다. 잠긴 문서는 열어 둔 동안에도 뺀다 ----
+const LookKinds = { pic: '이미지', link: '링크', file: '첨부파일' }, LookIcon = { pic: 'Picture', file: 'Clip', link: 'Link' }, held = new WeakMap();
+let lookKind = '', lookMost = 200;
+function things() {
+  const q = query.trim().toLowerCase().split(/\s+/).filter(Boolean), o = [];
+  for (const n of store.notes.filter(n => !n.locked && (!day || dayKey(n.born) === day)).sort(by())) {
+    let k = held.get(n); if (k?.text !== n.text) held.set(n, k = { text: n.text, l: thingsIn(n.text) });
+    for (const t of k.l) {
+      const i = t.kind === 'link' && !set.noPreview ? store.cards.get(t.at) : null, x = { ...t, n, pic: i?.Image, name: t.name || i?.Title || '' };
+      if (q.length) { const s = [x.name, x.at, n.name].join('\n').toLowerCase(); if (!q.every(w => s.includes(w))) continue; } o.push(x);
+    }
+  }
+  return o;
+}
+function looks() {
+  const el = document.querySelector('.list'), was = el.scrollTop, all = things(), of = k => all.filter(t => t.kind === k), kind = lookKind || Object.keys(LookKinds).find(k => of(k).length) || 'pic'; el.className = 'list looks'; seeing?.disconnect(); seeing = null;
+  const tabs = h('div', { className: 'tabs1', role: 'group', ariaLabel: '모아 볼 것' }, Object.entries(LookKinds).map(([k, t]) => h('button', { className: 'pill' + (kind === k ? ' on' : ''), type: 'button', ariaPressed: String(kind === k), onclick: () => { lookKind = k; lookMost = 200; list(); document.querySelector('.list').scrollTop = 0; } }, `${t} ${of(k).length}`)));
+  const l = of(kind), more = l.length - lookMost;
+  el.replaceChildren(tabs, l.length ? h('div', { className: kind === 'pic' ? 'pics1' : 'rows1' }, l.slice(0, lookMost).map(kind === 'pic' ? picThing : rowThing)) : h('div', { className: 'none' }, query.trim() || day ? '찾는 것이 없어요.' : `문서에 ${LookKinds[kind]}${kind === 'file' ? '을' : '를'} 넣으면 여기에 모여요.`),
+    more > 0 ? h('button', { className: 'btn more2', type: 'button', onclick: () => { lookMost += 200; list(); } }, `더 보기 (${more}개 남음)`) : '');
+  el.scrollTop = was;
+}
+const opener = (t, say) => ({ type: 'button', ariaLabel: `${say}, ${leafOf(t.n.name)} 문서 열기`, onclick: () => goTo(t) });
+function picThing(t) {
+  const b = h('button', { ...opener(t, '이미지'), className: 'pic1' + (open === t.n ? ' on' : '') }, h('span', { className: 'th' }), h('span', { className: 'cap' }, leafOf(t.n.name)));
+  const s = b.firstChild, u = store.thumbs.get(t.at); if (u) s.append(h('img', { src: u, alt: '' })); else { s.dataset.thumb = t.at; (seeing ||= new IntersectionObserver(l => l.forEach(e => { if (e.isIntersecting) { seeing?.unobserve(e.target); thumbQ.push(e.target); thumbGo(); } }), { root: document.querySelector('.list'), rootMargin: '300px' })).observe(s); } return b;
+}
+function rowThing(t) {
+  let host = ''; if (t.kind === 'link') try { host = new URL(t.at).hostname.replace(/^(www|m)\./, ''); } catch { } const f = t.kind === 'file' && store.fileOf(t.at), name = t.name || t.at;
+  return h('div', { className: 'thing' + (open === t.n ? ' on' : '') }, h('button', opener(t, name), t.pic && /^[A-Za-z0-9+/=]+$/.test(t.pic) ? h('img', { src: 'data:image/jpeg;base64,' + t.pic, alt: '' }) : h('span', { className: 'ic1', html: svg(LookIcon[t.kind], 22) }),
+    h('span', { className: 'w' }, h('b', {}, name), h('small', {}, [host || (f?.size ? sizeOf(+f.size) : ''), leafOf(t.n.name)].filter(Boolean).join(' · ')))),
+    t.kind === 'link' ? h('a', { className: 'pill', href: t.at, target: '_blank', rel: 'noopener noreferrer', title: '사이트 바로 열기', ariaLabel: '사이트 바로 열기' }, '열기') : h('button', { className: 'pill', type: 'button', title: '파일 받기', ariaLabel: '파일 받기', onclick: () => getFile(t.at) }, '받기'));
+}
+// 작은 그림은 보이는 것만, 한 번에 세 장씩 만든다. 큰 사진을 그대로 들고 있지 않는다
+let seeing = null, thumbQ = [], thumbN = 0;
+async function thumbGo() {
+  if (thumbN >= 3) return; const s = thumbQ.pop(); if (!s) return; if (!s.isConnected || !s.dataset.thumb) return thumbGo(); thumbN++;   // 같은 그림이 이미 채워졌으면 넘어간다
+  const at = s.dataset.thumb, mine = store;
+  try { const u = await mine.thumb(at); if (store === mine) for (const x of document.querySelectorAll('.th[data-thumb]')) if (x.dataset.thumb === at) { delete x.dataset.thumb; x.replaceChildren(u ? h('img', { src: u, alt: '' }) : '그림을 찾지 못했어요'); } }
+  catch { if (s.isConnected) s.textContent = '불러오지 못했어요'; } finally { thumbN--; thumbGo(); }
+}
+// 문서를 열고 그것이 있는 자리로 간다
+function goTo(t) {
+  show(t.n); const p = document.querySelector('.pane'), k = t.kind === 'link' ? linkKey(t.at) : t.at, find = () => t.kind === 'link' ? [...p.querySelectorAll('.doc a[href],.todo a[href]')].find(a => linkKey(a.href) === k) : [...p.querySelectorAll('[data-pic],[data-file]')].find(e => (e.dataset.pic || e.dataset.file) === k);
+  const go = () => { const e = open === t.n && find(); if (e) e.scrollIntoView({ block: 'center' }); return e; }, e = go(); if (!e) return; e.classList.add('here1'); setTimeout(() => e.classList.remove('here1'), 2200);
+  for (const i of p.querySelectorAll('[data-pic]')) if (!i.querySelector('img')) { const o = new MutationObserver(() => { const g = i.querySelector('img'); if (g) { o.disconnect(); g.addEventListener('load', () => { if (Date.now() < until) go(); }); } }); o.observe(i, { childList: true }); setTimeout(() => o.disconnect(), 6000); }   // 위쪽 그림이 늦게 나오면 자리가 밀린다
+  let until = Date.now() + 6000; for (const v of ['pointerdown', 'wheel', 'keydown']) p.addEventListener(v, () => { until = 0; }, { once: true, passive: true });
 }
 // ---- 여러 개 고르기: 폰 앱에서 문서를 길게 누르면 켜진다. 하나씩 하는 메뉴는 점 세 개 단추에 있다 ----
 let chosen = null;   // 고른 문서들
@@ -597,12 +646,13 @@ function usedTags(typed) {
 async function pictures(el) {
   for (const s of el.querySelectorAll('[data-pic]')) { if (s.firstChild?.nodeName === 'IMG' || s.dataset.busy) continue; s.dataset.busy = 1; store.pic(s.dataset.pic).then(u => { if (u) s.replaceChildren(h('img', { src: u, alt: '' })); else s.textContent = '그림을 찾지 못했어요'; }, () => { s.textContent = '그림을 불러오지 못했어요'; }).finally(() => delete s.dataset.busy); }
 }
+async function getFile(at) { const b = await work(() => store.blobOf(at), '받는 중'); if (!b) return toast('파일을 찾지 못했어요.'); const u = URL.createObjectURL(new Blob([b])); h('a', { href: u, download: leafOf(at) }).click(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
 async function tap(e) {   // 글 안의 링크, 태그, 그림, 파일
   const a = e.target.closest('a[href]'), t = e.target.closest('[data-tag]'), p = e.target.closest('.pic img'), f = e.target.closest('[data-file]');
   if (a) { if (getSelection().isCollapsed && e.isTrusted) { e.preventDefault(); window.open(a.href, '_blank', 'noopener'); } }
   else if (t && !e.target.closest('[contenteditable=true]')) pick(TagKey + t.dataset.tag);
   else if (p) box('그림', h('img', { className: 'view1', src: p.src, alt: '' }), [['닫기', null]], 1);
-  else if (f) { e.preventDefault(); const b = await work(() => store.blobOf(f.dataset.file), '받는 중'); if (!b) return toast('파일을 찾지 못했어요.'); const u = URL.createObjectURL(new Blob([b])); h('a', { href: u, download: leafOf(f.dataset.file) }).click(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+  else if (f) { e.preventDefault(); getFile(f.dataset.file); }
 }
 
 // ---- 스크랩 ----
@@ -666,7 +716,11 @@ async function scrapBox(x) {
   f.url.addEventListener('change', find); if (x.clip && !url) clipUrl().then(u => { if (u && f.url.isConnected && !f.url.value.trim()) { f.url.value = u; tell(); dup.look(); find(); } });
   // 그림만 받았으면 주소 칸은 접어 두고 그림을 크게 보인다
   const where = lab('주소', f.url), more = h('button', { className: 'pill', type: 'button', onclick: () => { more.hidden = true; where.hidden = false; f.url.focus(); } }, '+ 주소 넣기'); where.hidden = pics.length > 0 && !url; more.hidden = !where.hidden; f.text.classList.toggle('low', pics.length > 0 && !text);
-  const md = await box('스크랩', h('div', { className: 'long1' }, shows.el, look, where, more, dup.el, lab('제목', f.title), hint, lab('내용', f.text), f.cat.el, lab('태그', f.tags), chips),
+  // 폰 앱은 여기서 아카이브로 바꿀 수 있다. 웹은 다른 사이트를 읽을 수 없어 크롬 확장앱이 한다
+  const ways = window.readPage && !pics.length ? h('div', { className: 'ways' }, h('button', { className: 'pill on', type: 'button', ariaPressed: 'true' }, '스크랩'), h('button', { className: 'pill', type: 'button', ariaPressed: 'false', onclick: e => {
+    const u = f.url.value.trim(); if (!/^https?:\/\/\S+$/i.test(u)) { toast('아카이브할 주소를 먼저 넣어 주세요.'); return f.url.focus(); } e.currentTarget.closest('.box').done({ whole: u });
+  } }, '아카이브 (본문 통째로)')) : null;
+  const md = await box('스크랩', h('div', { className: 'long1' }, ways, shows.el, look, where, more, dup.el, lab('제목', f.title), hint, lab('내용', f.text), f.cat.el, lab('태그', f.tags), chips),
     [['그만두기', null], ['저장', async () => {
       const u = f.url.value.trim(), t = f.title.value.trim().replace(/\s+/g, ' '), b = f.text.value.trim(); if (!u && !t && !b && off.size === pics.length) { toast('저장할 내용이 없어요.'); return; }
       if (u && !/^https?:\/\/\S+$/i.test(u)) { toast('주소는 https:// 로 시작해야 해요.'); return; }
@@ -676,13 +730,19 @@ async function scrapBox(x) {
       const quote = b.split('\n').map(s => s.trim() ? Md.write([{ kind: 'quote', pre: '> ', segs: [{ t: s.trim() }] }]) : '>').join('\n');
       return { head: safeT, quote: b ? quote : '', link: u ? Store.link(T, u) : '', url: u, tags, ...c };
     }, 1]]);
-  shows.end(); if (!md) return;
+  shows.end(); if (!md) return; if (md.whole) return archivePage(md.whole, { ...x, title: f.title.value, url: md.whole, text: f.text.value, tags: f.tags.value, clip: false, off, up });
   if (!await catMake(md.fresh)) return scrapBox({ ...x, title: f.title.value, url: f.url.value, text: f.text.value, tags: f.tags.value, newCat: md.fresh, clip: false, off, up });
   clipUsed = md.url; set.scrapCat = md.cat; keep(); let shots = [];
   if (pics.length) { shots = await work(async () => { const r = []; for (const [i, p] of pics.entries()) if (!off.has(i)) { if (!up.has(i)) { if (pics.length > 1) toast(`파일을 올리는 중이에요 (${i + 1}/${pics.length}). 창을 닫지 마세요.`); up.set(i, await store.attach(p)); } r.push(Md.fixLinks(up.get(i), md.cat)); } return r; }, '파일을 올리는 중'); if (!shots) return scrapBox({ ...x, title: f.title.value, url: f.url.value, text: f.text.value, tags: f.tags.value, clip: false, off, up }); }
   if (info && md.url === infoUrl) await work(() => store.saveCard(Store.link('x', infoUrl).slice(4, -1), info));
   const n = store.create(md.cat, [md.head, md.quote, ...shots, md.link, md.tags].filter(Boolean).join('\n\n')); sel = sel[0] === '?' ? '*' : sel; picks = []; query = ''; day = null;
   const ok = await work(async () => { await store.save(n); return true; }, '저장하는 중'); draw(); if (ok) toast('스크랩을 저장했어요.', '열기', () => show(n));
+}
+// 폰 앱: 주소의 페이지를 열어 본문과 그림을 담은 뒤 아카이브 창으로. 안 되거나 그만두면 쓰던 스크랩 창(x)으로 돌아간다
+async function archivePage(url, x) {
+  let stop = false; const say = h('p', { role: 'status' }, '페이지를 여는 중이에요…'), wait = box('아카이브', say, [['그만두기', null]]).then(() => { stop = true; return null; });
+  const r = await Promise.race([window.readPage(url, t => { say.textContent = t; }, () => stop).catch(e => ({ bad: e.message })), wait]); if (!stop) say.closest('.box').done(null);
+  if (!r || r.bad) { if (r) toast(r.bad); return scrapBox(x); } archiveBox({ url, title: r.title || x.title, tags: x.tags, pics: r.pics, archive: r.archive });
 }
 // 크롬 확장앱이 페이지를 통째로 담아 보낸 것: archive { at, parts: [마크다운], missed }. 본문의 pic:번호 자리에 올린 그림의 경로를 넣는다. 긴 글은 parts대로 문서를 나눈다.
 async function archiveBox(x) {

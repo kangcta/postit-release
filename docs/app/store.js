@@ -18,13 +18,23 @@ function linkKey(link) {
   const q = u.search.slice(1).split('&').filter(Boolean).map(s => { const i = s.indexOf('='), f = t => open(t.replace(/\+/g, ' ')); return i < 0 ? [f(s), ''] : [f(s.slice(0, i)), f(s.slice(i + 1))]; }).filter(([k]) => !k.startsWith('utm_') && !Tails.has(k) && !(tube && (k === 'si' || k === 'feature'))).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
   return host + port + path + (q.length ? '?' + q.map(p => p.join('=')).join('&') : '') + (/^#[/!]/.test(u.hash) ? open(u.hash) : '');
 }
+const tidy = u => { for (;;) { const v = u.replace(/[.,;:!?'*]+$/, '').replace(/\)$/, m => u.split('(').length < u.split(')').length ? '' : m); if (v === u) return u; u = v; } };   // 글에 적은 주소 뒤의 마침표와 닫는 괄호
 // 문서에 저장된 링크들. 아카이브는 원본 주소만 본다(본문에 다른 글의 링크가 많다). 코드 칸은 뺀다
 function linksIn(text) {
   if (!text.includes('://')) return [];
-  const tidy = u => { for (;;) { const v = u.replace(/[.,;:!?'*]+$/, '').replace(/\)$/, m => u.split('(').length < u.split(')').length ? '' : m); if (v === u) return u; u = v; } };   // 글에 적은 주소 뒤의 마침표와 닫는 괄호
   const all = s => { const l = []; s = s.replace(/\]\((https?:\/\/[^)\s]+)\)/gi, (_, u) => { l.push(u); return '] '; }); return [...l, ...(s.match(/https?:\/\/[^\s<>\]"]+/gi) || []).map(tidy)]; }, ls = text.split('\n'), at = ls.findIndex(l => l.startsWith('> 보관한 날: '));
   if (at >= 0 && ls[at + 1]?.startsWith('> 원본: ')) return all(ls[at + 1]).slice(0, 1);
   let code = false; return ls.flatMap(l => l.trimStart().startsWith('```') ? (code = !code, []) : code ? [] : all(l));
+}
+// 문서에 든 그림, 첨부파일, 링크를 적힌 차례로(빠른보기). 한 문서에 같은 것은 한 번만. 코드 칸은 빼고, 아카이브의 링크는 원본만 본다
+function thingsIn(text) {
+  const r = [], had = new Set(), only = new Set(linksIn(text)), add = (kind, at, name) => { const k = kind === 'link' ? linkKey(at) || at : low(at); if (!had.has(kind + k)) { had.add(kind + k); r.push({ kind, at, name }); } }; let code = false;
+  for (const l of text.split('\n')) {
+    if (l.trimStart().startsWith('```')) { code = !code; continue; } if (code || !/[(:]/.test(l)) continue;
+    const rest = l.replace(/(!?)\[([^\]]*)\]\(([^)\s]+)\)/g, (_, pic, name, u) => { const f = Md.fileOf(u); if (f) add(pic ? 'pic' : 'file', f, pic ? leafOf(f) : name.replace(/^📎\s*/u, '') || leafOf(f)); else if (!pic && only.has(u)) add('link', u, /^\s*https?:/i.test(name) ? '' : name); return ' '; });
+    for (const u of rest.match(/https?:\/\/[^\s<>\]"]+/gi) || []) if (only.has(tidy(u))) add('link', tidy(u), '');
+  }
+  return r;
 }
 const placeOf = n => n.going ?? n.name;   // 화면에 보일 자리. 옮기는 중이면 옮겨 갈 곳
 const low = s => s.normalize('NFC').toLowerCase();
@@ -538,9 +548,16 @@ class Store {
   static link(t, u) { return t ? `[${t.replace(/\[/g, '(').replace(/\]/g, ')').replace(/\s+/g, ' ')}](${u.replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\s/g, '%20')})` : u; }
 
   // ---- 그림과 첨부파일 ----
+  fileOf(p) { return this.files.get(p) || this.files.get(p.replace(/^images/, '포스트잇_이미지').replace(/^files/, '싱크메모_첨부파일')) || this.files.get(p.replace(/^포스트잇_이미지/, 'images').replace(/^싱크메모_첨부파일/, 'files')); }
   async blobOf(p) {
-    const i = this.files.get(p) || this.files.get(p.replace(/^images/, '포스트잇_이미지').replace(/^files/, '싱크메모_첨부파일')) || this.files.get(p.replace(/^포스트잇_이미지/, 'images').replace(/^싱크메모_첨부파일/, 'files'));
+    const i = this.fileOf(p);
     return i ? this.drive.blob(i.id) : null;
+  }
+  thumbs = new Map();   // 빠른보기의 작은 그림
+  async thumb(p) {
+    if (this.thumbs.has(p)) return this.thumbs.get(p); const b = await this.blobOf(p); if (!b) return null; let out = new Blob([b], { type: b.type?.startsWith('image/') ? b.type : /\.png$/i.test(p) ? 'image/png' : 'image/jpeg' });
+    try { const i = await createImageBitmap(out), k = Math.min(1, 360 / Math.min(i.width, i.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.min(i.width * k, 1200)); c.height = Math.max(1, Math.min(i.height * k, 1200)); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(i, 0, 0, i.width * k, i.height * k); i.close(); out = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .82)) || out; } catch { return null; }
+    const u = URL.createObjectURL(out); this.thumbs.set(p, u); return u;
   }
   async pic(p) {
     if (!/\.(png|jpe?g|gif|bmp|webp)$/i.test(p)) return null;

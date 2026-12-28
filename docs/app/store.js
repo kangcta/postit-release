@@ -198,6 +198,21 @@ class Store {
     n.follow ||= n.base != null && Md.title(n.base) !== Md.title(text) || Temp.test(leafOf(n.name));
     n.base = text; this.dress(n); this.changed(); this.findCards();
   }
+  // ---- 할일 문서: 무엇을 보여 줄지는 구글할일 파일에 적고, 글은 구글에서 받은 것으로 다시 적는다(tasks.js) ----
+  makeTodo(link, want, text) {
+    return this.run(async () => {
+      let t = Date.now(); while (stamp(new Date(t)) in this.tasks || this.notes.some(n => n.born === stamp(new Date(t)))) t += 1000;   // 만든 시각으로 알아보므로 겹치지 않게 한다
+      const born = stamp(new Date(t)), name = this.free(want); this.tasks = await this.edit(Names.tasks, d => { d[born] = link; }); this.bornMap = await this.edit(Names.born, d => { d[name] = born; });
+      const i = await this.write(name + '.md', text, 'text/markdown'), n = this.dress({ id: i.id, name, text, base: text, md5: i.md5Checksum, born, edited: i.modifiedTime }); this.notes.push(n); this.changed(); return n;
+    });
+  }
+  linkTodo(n, link, want) { return this.run(async () => { this.tasks = await this.edit(Names.tasks, d => { d[n.born] = link; }); if (!n.dead && !Md.isTitle(leafOf(n.name), want)) await this._rename(n, join(catOf(n.name), want)); this.changed(); }); }
+  drawTodo(n, make) {
+    return this.run(async () => {
+      const now = !n.dead && n.id && await this.drive.find(n.id); if (!now) return; const had = await this.text(now), text = make(had); let i = now;
+      if (text !== had) { this.files.set(n.name + '.md', now); i = await this.write(n.name + '.md', text, 'text/markdown'); } n.text = n.base = text; n.md5 = i.md5Checksum; n.edited = i.modifiedTime; this.dress(n); this.changed();
+    });
+  }
   async copy(n, text) {
     const name = this.free(n.name + ' (다른 기기 내용)'); await this.edit(Names.born, d => { d[name] = stamp(new Date()); });
     const i = await this.write(name + '.md', text, 'text/markdown'); this.notes.push(this.dress({ id: i.id, name, text, base: text, md5: i.md5Checksum, born: this.bornMap[name] || stamp(new Date()), edited: i.modifiedTime })); this.onstate('다른 기기에서도 고친 문서라 둘 다 남겼어요.');

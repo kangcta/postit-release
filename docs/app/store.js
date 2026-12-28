@@ -251,11 +251,18 @@ class Store {
   // ---- 잠금: 파일과 수정기록에는 늘 암호문만 적는다. 열어 둔 문서에만 key(열쇠), ring, plain(풀린 글)이 있고 닫으면 지운다 ----
   // 비밀번호를 바꿨으면 폴더의 열쇠 파일에 적힌 것이 나중 것이다
   async keys() { const d = await this.map(Names.lock) || {}, r = {}; for (const [id, v] of Object.entries(d)) try { const k = JSON.parse(v); if (k.id === id) r[id] = k; } catch { } return r; }
-  async ringFor(n) { const r = Lock.ring(n.text); return r && Lock.bare((await this.keys())[r.id] || r); }
-  // 새로 잠글 때 쓰는 열쇠. 가장 먼저 만든 것 하나를 모든 기기가 함께 쓴다. 열쇠 파일이 없어졌으면 잠긴 문서에서 찾는다
-  async mainRing() {
-    const key = r => (r.at || '9') + ' ' + r.id, by = (a, b) => key(a) < key(b) ? -1 : 1, all = Object.values(await this.keys()).filter(r => r.own !== 1).sort(by); if (all.length) return Lock.bare(all[0]);
-    return this.notes.filter(n => n.locked).map(n => Lock.ring(n.text)).filter(r => r && r.own !== 1).map(Lock.bare).sort(by)[0] || null;
+  // 문서와 잠금 파일 가운데 한쪽에만 마스터 상자가 있으면 있는 것을 쓴다
+  _late(r, all) { const late = all[r.id], box = Lock.boxOf(r); if (!late) return Lock.bare(r); if (!box || Lock.boxOf(late)) return Lock.bare(late); return Lock.bare({ ...late, ...(late.rk && !late.rk.startsWith('M1.') ? { mk: box } : { rk: box }) }); }
+  async ringFor(n) { const r = Lock.ring(n.text); return r && this._late(r, await this.keys()); }
+  // ---- 마스터: 이 기기가 믿는 것(비밀번호를 한 번 맞게 적은 것)과 그 항목의 사본을 vault에 기억한다. vault: { get(), set(v) } ----
+  vault = { v: {}, get() { return this.v; }, set(v) { this.v = v; } };
+  known(m) { const k = this.vault.get()[m.mid]; return k && k.n === m.pub ? { mid: m.mid, n: k.n } : null; }
+  trust(who, m) { this.vault.set({ ...this.vault.get(), [who.mid]: { n: who.n, copy: m } }); }
+  saveMaster(m) { return this.run(() => this.edit(Names.lock, d => { d['master:' + m.mid] = JSON.stringify(m); })); }
+  // 잠금 파일의 마스터들. 앞의 것이 지금 것이다. 파일에서 없어졌거나 다른 것으로 바뀌었거나 예전 것으로 돌아갔으면 사본으로 다시 적는다
+  async masters() {
+    const all = Lock.masters(await this.map(Names.lock)), v = this.vault.get(), gone = Object.values(v).map(k => k.copy).filter(c => c && !all.some(m => m.mid === c.mid && m.pub === c.pub && !((m.t || '') < (c.t || '')))); if (gone.length) { for (const m of gone) await this.saveMaster(m); return Lock.masters(await this.map(Names.lock)); }
+    for (const m of all) if (this.known(m) && JSON.stringify(v[m.mid].copy) !== JSON.stringify(m)) this.trust({ mid: m.mid, n: m.pub }, m); return all;
   }
   async _keepRing(r) { if (r.own !== 1) await this.edit(Names.lock, d => { d[r.id] = JSON.stringify(Lock.bare(r)); }); }
   async open(n, key) {   // 열쇠로 연다. 안 풀리면 false
@@ -274,7 +281,7 @@ class Store {
   // 다른 기기에서도 바뀐 잠긴 문서: 비밀번호만 바뀌었으면 그 열쇠로 다시 싸고, 글도 바뀌었으면 둘 다 남긴다
   async _saveLocked(n, now, theirs) {
     const r = Lock.ring(theirs), mine = Lock.ring(n.text), before = Lock.ring(n.base || '');
-    if (r && mine && r.id === mine.id) { const late = (await this.keys())[r.id] || r; n.text = Lock.rewrap(n.text, late); if (n.key) { n.ring = Lock.bare(late); n.shown = n.text; } }
+    if (r && mine && r.id === mine.id) { const late = this._late(r, await this.keys()); n.text = Lock.rewrap(n.text, late); if (n.key) { n.ring = Lock.bare(late); n.shown = n.text; } }
     if (!r || r.data !== before?.data) await this.copy(n, theirs);
     if (r) n.base = theirs; n.md5 = now.md5Checksum; return this._save(n);
   }
@@ -294,10 +301,18 @@ class Store {
       const clean = await this._wipe(n); this.changed(); return clean;
     });
   }
-  // 예전 버전이나 다른 기기의 기록과 합쳐져 잠기지 않은 옛 글이 남아 있으면 잠근다. 열 때마다 살핀다
-  heal(n) {
-    const { ring } = n, key = n.key.slice();
-    return this.run(async () => { if (n.locked && (await this.history(n)).some(x => !Md.locked(x.Text))) { await this._past(n, t => Md.locked(t) ? t : Lock.seal(t, ring, key, leafOf(n.name), true)); await this._wipe(n); } key.fill(0); });
+  // 연 문서를 살핀다: 예전 버전이나 다른 기기의 기록과 합쳐져 잠기지 않은 옛 글이 남아 있으면 잠근다. 열 때마다 살핀다
+  async heal(n) {
+    const { ring } = n, key = n.key.slice(), m = (await this.masters())[0], who = m && this.known(m);
+    return this.run(async () => {
+      if (n.locked && (await this.history(n)).some(x => !Md.locked(x.Text))) { await this._past(n, t => Md.locked(t) ? t : Lock.seal(t, ring, key, leafOf(n.name), true)); await this._wipe(n); }
+      // 지금의 마스터에 이어지지 않은 문서면 잇는다. 글은 그대로다
+      if (who && n.key && Lock.midOf(n.ring) !== who.mid) {
+        await this._still(n); const r = n.key && Lock.ring(n.text)?.id === n.ring.id && await Lock.link(n.ring, key, who);
+        if (r && n.key) { await this._keepRing(r); await this._swap(n, Lock.rewrap(n.text, r)); if (n.key) { n.ring = r; n.shown = n.text; } }
+      }
+      key.fill(0);
+    });
   }
   unlock(n) {
     return this.run(async () => {

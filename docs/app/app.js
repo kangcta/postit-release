@@ -11,8 +11,8 @@ const ib = (icon, tip, click, cls = '') => h('button', { className: 'ib ' + cls,
 
 // 화면 설정(Prefs)은 저장 폴더의 "싱크메모 설정.json"에 PC용과 함께 두어 어느 기기에서나 같게 하고(docs-format.md), 이 브라우저에도 남겨 로그인하기 전부터 쓴다.
 // email, whose(누구의 설정인지), wait(드라이브에 아직 못 적은 것과 바꾼 시각)는 이 브라우저에만 둔다. 메모 내용은 남기지 않는다.
-const SKey = 'thync-view', Prefs = { dark: false, rows: false, sort: 0, raw: false, fold: false, days: true, quiet: false, noPreview: false, scrapCat: '' }, set = { ...Prefs, email: '', whose: '', wait: {} };
-const PrefName = { dark: 'dark', rows: 'titles', sort: 'sort', raw: 'mdEdit', fold: 'menuShut', days: 'daysFold', quiet: 'alarmQuiet', noPreview: 'noPreview', scrapCat: 'webScrapCat' }, turn = (k, v) => k === 'days' ? !v : v;   // 파일에는 PC용의 이름과 뜻으로 적는다
+const SKey = 'thync-view', Prefs = { dark: false, rows: false, sort: 0, raw: false, fold: false, side: true, days: true, quiet: false, noPreview: false, scrapCat: '' }, set = { ...Prefs, email: '', whose: '', wait: {} };
+const PrefName = { dark: 'dark', rows: 'titles', sort: 'sort', raw: 'mdEdit', fold: 'menuShut', side: 'side', days: 'daysFold', quiet: 'alarmQuiet', noPreview: 'noPreview', scrapCat: 'webScrapCat' }, turn = (k, v) => k === 'days' ? !v : v;   // 파일에는 PC용의 이름과 뜻으로 적는다
 try { Object.assign(set, JSON.parse(localStorage.getItem(SKey))); } catch { }
 let last = { ...set }, prefTimer = 0;
 const hold = () => { try { localStorage.setItem(SKey, JSON.stringify(set)); } catch { } };
@@ -40,7 +40,7 @@ function takePrefs(s) {
   last = { ...set }; hold(); return any;
 }
 function wear() {   // 다른 기기에서 바꾼 설정을 화면에 입힌다
-  theme(); document.querySelector('.shell')?.classList.toggle('fold', set.fold); const b = document.querySelector('.sun'); if (b) b.innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn');
+  theme(); document.querySelector('.shell')?.classList.toggle('fold', set.fold); sided(); const b = document.querySelector('.sun'); if (b) b.innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn');
   if (set.quiet) hush(); if (open && !document.querySelector('.pane').contains(document.activeElement)) pane();
 }
 
@@ -71,7 +71,7 @@ function menu(e, items, still) {
 document.addEventListener('pointerdown', e => { if (menuEl && !menuEl.contains(e.target)) shut(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
 const palette = (now, go) => h('div', { className: 'pals' }, COLORS.map(c => h('button', { title: c[1], ariaLabel: c[1], className: c[0] === now ? 'on' : '', style: `background:${c[3]}`, onclick: () => { shut(); go(c[0]); } })));
-const { tableSize, tableBox, emojiBox, linkBox } = sheets({ h, box, menu, shut, toast, sure }), locks = lockBoxes({ h, svg }), share = sharing({ h, sure, toast, work: (...a) => work(...a), blobOf: p => store.blobOf(p) });
+const { tableSize, tableBox, emojiBox, linkBox } = sheets({ h, box, menu, shut, toast, sure }), locks = lockBoxes({ h, svg, keep: { known: m => store.known(m), trust: (who, m) => store.trust(who, m), save: m => store.saveMaster(m) } }), share = sharing({ h, sure, toast, work: (...a) => work(...a), blobOf: p => store.blobOf(p) });
 
 // 구글과 주고받는 일을 감싼다: 로그인이 풀리면 위쪽에 "다시 연결"이 나온다
 async function work(job, say) {
@@ -113,6 +113,8 @@ async function start() {
 }
 async function startDemo() { demo = true; const s = new Store(new DemoDrive(demoFiles())); await s.scan(); enter(s); }
 function enter(s) {
+  // 이 기기가 믿는 마스터(공개키와 항목의 사본). 비밀번호나 풀린 열쇠는 담지 않는다
+  if (!demo) { const k = 'thync-master:' + set.email; s.vault = { get: () => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } }, set: v => localStorage.setItem(k, JSON.stringify(v)) }; }
   store = s; synced = Date.now(); s.onchange = () => { synced = Date.now(); if (!demo && takePrefs(s)) wear(); draw(); ring(); }; if (!demo) { takePrefs(s); theme(); } s.onstate = t => toast(t); s.busy = n => n === open && !!(document.querySelector('.pane').contains(document.activeElement) || document.querySelector('.veil')); Md.look.cardOf = u => set.noPreview ? null : s.cards.get(u);
   s.oncards = () => { if (store !== s) return; draw(); if (open && !document.querySelector('.pane').contains(document.activeElement)) pane(); }; shell(); draw(); ring();
   if (scrap) { const x = scrap; scrap = null; scrapBox(x); } else if (location.hash === '#new') { history.replaceState(null, '', location.pathname); fresh(); }
@@ -133,7 +135,7 @@ function edited(n, t) { if (n.key) { n.plain = t; n.fresh = true; } else n.text 
 
 // ---- 전체보기 틀 ----
 function shell() {
-  const root = h('div', { className: 'shell' + (set.fold ? ' fold' : '') },
+  const root = h('div', { className: 'shell' + (set.fold ? ' fold' : '') + (set.side ? '' : ' noside') },
     h('nav', { className: 'rail', ariaLabel: '메뉴' },
       ib('PersonOn', demo ? '연습용' : set.email, e => menu(e, demo ? [['연습 끝내기', () => hello()]] : [h('div', { style: 'padding:8px 12px;font-size:13.5px' }, set.email), ['로그아웃', signOut]])),
       ib('AddBold', '새 문서', fresh, 'new'), ib('Link', '스크랩', () => scrapBox({})), ib('Search', '검색', () => { finding = !finding; if (!finding) query = ''; draw(); document.querySelector('.find input')?.focus(); }),
@@ -145,6 +147,11 @@ function shell() {
   root.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files') && !e.target.closest('.pane')) e.preventDefault(); });
   root.addEventListener('drop', e => { if (e.dataTransfer.files.length && !e.target.closest('.pane')) { e.preventDefault(); importFiles([...e.dataTransfer.files]); } });
   $.replaceChildren(root); pane();
+}
+// 오른쪽 문서 칸 켜고 끄기. 끄면 문서는 누를 때만 옆에서 나온다
+function sided() {
+  document.querySelector('.shell')?.classList.toggle('noside', !set.side); const b = document.querySelector('.sideBtn'); if (!b) return;
+  b.classList.toggle('on', set.side); b.ariaChecked = String(set.side); b.title = b.ariaLabel = set.side ? '오른쪽 문서 칸 끄기 (목록을 넓게 보고, 문서를 누르면 옆에서 나와요)' : '오른쪽 문서 칸 켜기 (문서를 누르면 목록 옆에서 통째로 보고 고쳐요)';
 }
 function dark() { set.dark = !set.dark; keep(); theme(); const b = document.querySelector('.sun'); if (b) b.innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); }
 const theme = () => document.documentElement.classList.toggle('dark', set.dark);
@@ -177,7 +184,9 @@ function side() {
 function days() {
   const y = month.getFullYear(), m = month.getMonth(), first = new Date(y, m, 1), has = new Set(store.notes.filter(inCat).map(n => dayKey(n.born))), now = dayKey(new Date());
   const go = d => () => { month = d ? new Date(y, m + d, 1) : new Date(); side(); };
-  const head = h('header', {}, h('button', { style: 'flex:1;display:flex;align-items:center;min-height:32px', title: set.days ? '달력 접기' : '달력 펼치기', onclick: () => { set.days = !set.days; keep(); side(); }, html: svg(set.days ? 'Down' : 'Right', 14) + `<b>${y}년 ${m + 1}월</b>` }), set.days ? [ib('Left', '이전 달', go(-1)), ib('Right', '다음 달', go(1))] : null);
+  // 접어 두면 오늘 날짜와 요일을 보여 준다. 날짜를 골라 두었으면 그 날짜를 보여 준다
+  const t = new Date(), name = set.days ? `${y}년 ${m + 1}월` : day ? `<span class="held">${Math.floor(day / 100) % 100 + 1}월 ${day % 100}일만 보는 중</span>` : `${t.getFullYear()}년 ${t.getMonth() + 1}월 ${t.getDate()}일 <span class="${['sun', , , , , , 'sat'][t.getDay()] || ''}">(${'일월화수목금토'[t.getDay()]})</span>`;
+  const head = h('header', {}, h('button', { style: 'flex:1;display:flex;align-items:center;min-height:32px', title: set.days ? '달력 접기' : '달력 펼치기', onclick: () => { set.days = !set.days; keep(); side(); }, html: svg(set.days ? 'Down' : 'Right', 14) + `<b>${name}</b>` }), set.days ? [ib('Left', '이전 달', go(-1)), ib('Right', '다음 달', go(1))] : null);
   if (!set.days) return h('div', { className: 'days' }, head);
   const g = h('div', { className: 'grid7' }, [...'일월화수목금토'].map((d, i) => h('span', { className: ['sun', , , , , , 'sat'][i] || '' }, d)));
   for (let i = 0; i < 42; i++) { const d = new Date(y, m, 1 - first.getDay() + i), k = dayKey(d); if (i > 27 && i % 7 === 0 && d.getMonth() !== m) break; g.append(h('button', { className: [d.getMonth() !== m && 'out', ['sun', , , , , , 'sat'][d.getDay()], has.has(k) && 'has', k === now && 'now', k === day && 'sel'].filter(Boolean).join(' '), ariaLabel: `${d.getMonth() + 1}월 ${d.getDate()}일`, onclick: () => { day = day === k ? null : k; if (sel[0] === '?') sel = '*'; draw(); } }, d.getDate())); }
@@ -228,14 +237,15 @@ function main() {
   const trash = sel === '?trash', name = sel === '*' ? '전체' : sel === '' ? '미분류' : trash ? '휴지통' : sel === '?alarm' ? '알람' : sel;
   const top = h('header', { className: 'top' }, ib('Bullets', '카테고리', () => document.querySelector('.shell').classList.add('open'), 'menuBtn'), ib(set.fold ? 'MenuOpen' : 'MenuShut', '왼쪽 메뉴 접기', () => { set.fold = !set.fold; keep(); document.querySelector('.shell').classList.toggle('fold', set.fold); main(); }, 'foldBtn'), h('h1', {}, name),
     trash ? store.bin.length ? h('button', { className: 'pill', onclick: async () => { if (await sure('휴지통을 비울까요?', '비운 문서는 구글드라이브의 휴지통에 30일 동안 남아 있어요.', '비우기')) work(() => store.purge(store.bin), '비우는 중'); } }, '비우기') : null
-      : [ib('Sort', '정렬', e => menu(e, ['최근 수정순', '최근 작성순', '제목 가나다순'].map((t, i) => [(set.sort === i ? '✓ ' : '') + t, () => { set.sort = i; keep(); main(); }]))), ib(set.rows ? 'Grid' : 'Bullets', set.rows ? '미리보기로 보기' : '제목으로 보기', () => { set.rows = !set.rows; keep(); main(); })]);
+      : [ib('Sort', '정렬', e => menu(e, ['최근 수정순', '최근 작성순', '제목 가나다순'].map((t, i) => [(set.sort === i ? '✓ ' : '') + t, () => { set.sort = i; keep(); main(); }]))), ib(set.rows ? 'Grid' : 'Bullets', set.rows ? '미리보기로 보기' : '제목으로 보기', () => { set.rows = !set.rows; keep(); main(); })],
+    h('button', { className: 'sideBtn', type: 'button', role: 'switch', onclick: () => { set.side = !set.side; keep(); if (!set.side && open) close(); sided(); }, html: svg('Side', 20) + '<i></i>' }));
   const tags = new Map(); if (!trash && sel !== '?alarm') for (const n of store.notes.filter(inCat)) for (const t of Md.tags(seen(n))) { const k = low(t); tags.has(k) ? tags.get(k)[1]++ : tags.set(k, [t, 1]); }
   const bar = h('div', { className: 'bar' }, day ? h('button', { className: 'pill day', onclick: () => { day = null; draw(); } }, `${Math.floor(day / 100) % 100 + 1}월 ${day % 100}일 ×`) : null,
     [...tags.values()].sort((a, b) => b[1] - a[1]).map(([t, n]) => { const on = picks.some(p => low(p) === low(t)); return h('button', { className: 'pill' + (on ? ' on' : ''), ariaPressed: String(on), onclick: () => { picks = on ? picks.filter(p => low(p) !== low(t)) : [...picks, t]; main(); } }, '#' + t + ' ' + n); }));
   const find = finding ? h('div', { className: 'find', html: svg('Search', 18) }) : null;
   if (find) { find.append(input || h('input', { type: 'search', placeholder: '제목, 내용, 태그 찾기', ariaLabel: '검색', value: query, oninput: e => { query = e.target.value; list(); } })); }
   const box1 = h('div', { className: 'list' });
-  el.replaceChildren(h('div', { className: 'again', hidden: state !== 'login' }, h('span', {}, '구글 연결 시간이 끝났어요.'), h('button', { onclick: reconnect }, '다시 연결')), top, ...find ? [find] : [], bar, box1); list(); box1.scrollTop = was; if (focus) input.focus();
+  el.replaceChildren(h('div', { className: 'again', hidden: state !== 'login' }, h('span', {}, '구글 연결 시간이 끝났어요.'), h('button', { onclick: reconnect }, '다시 연결')), top, ...find ? [find] : [], bar, box1); sided(); list(); box1.scrollTop = was; if (focus) input.focus();
 }
 function list() {
   const el = document.querySelector('.list'), trash = sel === '?trash', l = trash ? store.bin : shown(); el.className = 'list' + (set.rows || trash ? '' : ' cards');
@@ -247,8 +257,9 @@ function list() {
 }
 function marks(n) {
   const stop = f => e => { e.stopPropagation(); f(); };
-  return [n.locked ? h('span', { className: 'mk keep', title: '잠긴 문서', html: svg('LockClosed', 18) }) : null, n.todo && !n.alarm ? null : h('button', { className: 'mk' + (n.alarm ? ' keep ring' : ''), title: bellTip(n), ariaLabel: bellTip(n), onclick: stop(() => alarmBox(n)), html: svg(n.alarm ? 'BellOn' : 'Bell', 18) }),
+  return [n.todo && !n.alarm ? null : h('button', { className: 'mk' + (n.alarm ? ' keep ring' : ''), title: bellTip(n), ariaLabel: bellTip(n), onclick: stop(() => alarmBox(n)), html: svg(n.alarm ? 'BellOn' : 'Bell', 18) }),
     h('button', { className: 'mk' + (n.star ? ' keep star' : ''), title: n.star ? '고정 풀기' : '맨 위에 고정하기', ariaLabel: n.star ? '고정 풀기' : '맨 위에 고정하기', onclick: stop(() => work(() => store.star(n))), html: svg(n.star ? 'StarOn' : 'Star', 18) }),
+    n.todo ? null : h('button', { className: 'mk' + (n.locked ? ' keep' : ''), title: n.locked ? '잠금 없애기' : '문서 잠그기', ariaLabel: n.locked ? '잠금 없애기' : '문서 잠그기', onclick: stop(() => n.locked ? unlockNote(n) : lockNote(n)), html: svg(n.locked ? 'LockClosed' : 'LockOpen', 18) }),
     h('button', { className: 'mk', title: '휴지통으로 보내기', ariaLabel: '휴지통으로 보내기', onclick: stop(() => toss(n)), html: svg('Trash', 18) }), h('button', { className: 'mk', title: '더 보기', ariaLabel: '더 보기', onclick: e => noteMenu(e, n), html: svg('More', 18) })];
 }
 const act = n => ({ tabIndex: 0, role: 'button', ariaLabel: leafOf(n.name), onclick: e => e.target.closest('.v a[href],.v [data-file]') ? tap(e) : show(n), oncontextmenu: e => noteMenu(e, n), onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) show(n); } });
@@ -294,10 +305,10 @@ function noteMenu(e, n) {
 }
 // ---- 문서 잠금 (안내와 차례는 PC용과 같다) ----
 const Broken = '이 문서의 암호 글자가 망가져 열 수 없어요. 수정기록이나 구글드라이브의 이전 버전에서 되돌려 보세요.';
-const lockItems = n => n.todo ? [] : !n.locked ? [['문서 잠그기', () => lockNote(n)]] : (own => [n.key && ['지금 다시 잠그기', () => shutNow(n)], ['잠금 없애기', () => unlockNote(n)], [own ? '이 문서의 비밀번호 바꾸기' : '공통 비밀번호 바꾸기', () => changePassword(n)], [own ? '공통 비밀번호로 잠그기' : '이 문서만 다른 비밀번호로 잠그기', () => switchRing(n)]])(Lock.ring(n.text)?.own === 1);
-// 비밀번호를 물어 이 문서의 열쇠를 받는다. 복구 번호로 열었으면 새 비밀번호도 적는다
+const lockItems = n => n.todo ? [] : !n.locked ? [['문서 잠그기', () => lockNote(n)]] : (own => [n.key && ['지금 다시 잠그기', () => shutNow(n)], ['잠금 없애기', () => unlockNote(n)], [own ? '이 문서의 비밀번호 바꾸기' : '공통 비밀번호 바꾸기', () => changePassword(n)], !own && ['이 문서만 다른 비밀번호로 잠그기', () => switchRing(n)]])(Lock.ring(n.text)?.own === 1);
+// 비밀번호를 물어 이 문서의 열쇠를 받는다. 잊어서 새로 정했으면 새 비밀번호도 적는다
 async function askKey(n, title, go, say) {
-  const ring = await store.ringFor(n); if (!ring) { toast(Broken); return null; } const r = await locks.ask(ring, title, go, say); if (!r || !n.locked || n.dead) return null;
+  const got = await work(async () => [await store.ringFor(n), await store.masters()]); if (!got) return null; if (!got[0]) { toast(Broken); return null; } const r = await locks.ask(...got, title, go, say); if (!r || !n.locked || n.dead) return null;
   if (r.changed && !await work(async () => { await store.newPassword(r.ring); return true; }, '비밀번호를 바꾸는 중')) return null; return r.key;
 }
 async function openLocked(n) {
@@ -310,8 +321,8 @@ let touchedAt = 0; for (const t of ['pointerdown', 'keydown', 'wheel']) document
 setInterval(() => { if (open?.key && Date.now() - touchedAt > 5 * 60e3 && !document.querySelector('.veil')) shutNow(open); }, 5000);   // 5분 동안 쓰지 않으면 다시 잠긴다
 async function lockNote(n) {
   if (!n.text.trim()) return toast('빈 문서예요. 내용을 적은 뒤 잠가 주세요.'); if (new Blob([n.text]).size > 200000) return toast('글이 너무 길어 잠글 수 없어요. 문서를 둘로 나눈 뒤 잠가 주세요.');
-  const files = new Set(n.text.match(/\]\((?:\.\.\/)*(?:images|files|포스트잇_이미지|싱크메모_첨부파일)\/[^)]+\)/g)).size, ring = await work(() => store.mainRing()); if (ring === undefined) return;
-  const r = await locks.lock(ring, leafOf(n.name), '제목(첫 줄)은 잠근 뒤에도 보여요. 중요한 내용은 둘째 줄부터 적어 주세요.' + (files ? `\n이 문서의 그림과 첨부파일 ${files}개는 잠기지 않아요. 구글드라이브에서 열어 볼 수 있어요.` : '')); if (!r || n.dead || n.locked) return;
+  const files = new Set(n.text.match(/\]\((?:\.\.\/)*(?:images|files|포스트잇_이미지|싱크메모_첨부파일)\/[^)]+\)/g)).size, all = await work(() => store.masters()); if (!all) return;
+  const r = await locks.lock(all, leafOf(n.name), '제목(첫 줄)은 잠근 뒤에도 보여요. 중요한 내용은 둘째 줄부터 적어 주세요.' + (files ? `\n이 문서의 그림과 첨부파일 ${files}개는 잠기지 않아요. 구글드라이브에서 열어 볼 수 있어요.` : '')); if (!r || n.dead || n.locked) return;
   if (open === n) close(false); const clean = await work(() => store.lock(n, r.ring, r.key), '잠그는 중'); r.key.fill(0); draw(); if (n.locked) show(n);
   if (clean !== undefined) clean ? toast('문서를 잠갔어요.') : sure('문서를 잠갔어요', '다만 구글드라이브의 버전 관리에 잠그기 전 글이 30일쯤 남을 수 있어요.', '확인');
 }
@@ -323,15 +334,16 @@ async function unlockNote(n) {
   if (await work(async () => { await store.unlock(n); return true; }, '잠금을 없애는 중')) toast('잠금을 없앴어요.'); else if (open !== n) store.forget(n); if (open === n) pane(); draw();
 }
 async function changePassword(n) {
-  const ring = await store.ringFor(n); if (!ring) return toast(Broken); const r = await locks.change(ring); if (!r?.changed) return; r.key.fill(0);
-  if (await work(async () => { await store.newPassword(r.ring); return true; }, '비밀번호를 바꾸는 중')) sure(r.ring.own === 1 ? '이 문서의 비밀번호를 바꿨어요' : '공통 비밀번호를 바꿨어요', '종이에 적어 둔 복구 번호는 그대로 쓸 수 있어요.', '확인');
+  const got = await work(async () => [await store.ringFor(n), await store.masters()]); if (!got) return; if (!got[0]) return toast(Broken); const r = await locks.change(...got); if (!r?.changed) return; r.key.fill(0);
+  if (await work(async () => { await store.newPassword(r.ring); return true; }, '비밀번호를 바꾸는 중')) toast('비밀번호를 바꿨어요.');
 }
-// 공통 비밀번호로 잠근 문서를 이 문서만의 비밀번호로, 또는 그 반대로 바꾼다
+// 예전에 공통 비밀번호로 잠근 문서를 이 문서만의 비밀번호로 바꾼다
 async function switchRing(n) {
-  const own = Lock.ring(n.text)?.own === 1, leaf = leafOf(n.name); if (!await withKey(n, `'${leaf}' 확인`, '다음')) return;
-  const main = own ? await store.mainRing() : null, r = !own ? await locks.own(leaf) : main ? await locks.ask(main, '공통 비밀번호로 잠그기', '잠그기') : await locks.common();
-  if (r && r.changed && main) await work(() => store.newPassword(r.ring)); if (r && await work(async () => { await store.rekey(n, r.ring, r.key); return true; }, '잠그는 중')) toast('새 비밀번호로 잠갔어요.');
-  r?.key.fill(0); if (n.key && open !== n) store.forget(n); if (open === n) pane(); draw();
+  const leaf = leafOf(n.name); if (!await withKey(n, `'${leaf}' 확인`, '다음')) return; const all = await work(() => store.masters()), r = all && await locks.lock(all, leaf, '');
+  if (r && await work(async () => { await store.rekey(n, r.ring, r.key); return true; }, '잠그는 중')) toast('새 비밀번호로 잠갔어요.'); r?.key.fill(0); if (n.key && open !== n) store.forget(n); if (open === n) pane(); draw();
+}
+async function masterBox() {
+  const all = await work(() => store.masters()), r = all && await locks.master(all); if (r) toast(r === 'new' ? '마스터 비밀번호를 정했어요.' : '마스터 비밀번호를 바꿨어요.');
 }
 
 async function moveBox(n) {
@@ -552,7 +564,7 @@ function howTo() {
 function options() {
   const c = (k, t, go) => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: set[k], onchange: e => { set[k] = e.target.checked; keep(); go(); } }), t);
   box('옵션', h('div', {}, c('dark', '블랙모드', () => { theme(); document.querySelector('.sun').innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); }), c('raw', '마크다운 문법으로 편집하기 (저장은 항상 .md로 됩니다.)', () => { if (open) pane(); }), c('quiet', '알람이 울릴 때 소리 내지 않기', () => { if (set.quiet) hush(); }), c('noPreview', '링크 미리보기 카드 보이지 않기', () => { draw(); if (open) pane(); }), h('p', { style: 'font-size:13.5px;margin:6px 0 0' }, '설정은 구글드라이브에 저장돼서 다른 기기에서도 같아요.'),
-    h('div', { className: 'chips', style: 'margin-top:10px' }, h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); howTo(); } }, '스크랩 단추 만들기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); importPick(); } }, '문서 불러오기')), maker()), [['닫기', null, 1]]);
+    h('div', { className: 'chips', style: 'margin-top:10px' }, h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); howTo(); } }, '스크랩 단추 만들기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); importPick(); } }, '문서 불러오기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); masterBox(); } }, '마스터 비밀번호')), maker()), [['닫기', null, 1]]);
 }
 
 // ---- 시작 ----

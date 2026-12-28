@@ -65,13 +65,13 @@ class Store {
       n.name = name; n.born = this.bornMap[name] || n.born || i.createdTime; n.edited = i.modifiedTime;
       const text = this.texts.get(i.id).text;
       // 여기서 고치는 중인 문서는 덮어쓰지 않는다. 저장할 때 견준다(save).
-      if (n.text === undefined || n.text === n.base) n.text = text, n.base = text, n.md5 = i.md5Checksum;
+      if (n.text === undefined || n.text === n.base && !n.fresh) n.text = text, n.base = text, n.md5 = i.md5Checksum;
       return this.dress(n);
     });
     // 드라이브에서 사라졌지만 여기서 고치던 문서와, 아직 올리지 못한 새 문서는 남긴다
-    for (const n of old.values()) if (!n.dead && n.text !== n.base) { n.id = null; n.base = null; next.push(n); }
+    for (const n of old.values()) if (!n.dead && (n.text !== n.base || n.fresh)) { n.id = null; n.base = null; next.push(n); }
     for (const n of this.notes) if (!n.id && !n.dead && !next.includes(n)) next.push(n);
-    this.notes = next;
+    this.notes = next; for (const n of next) await this._reopen(n);
     this.bin = gone.map(([p, i]) => { const leaf = leafOf(p).slice(0, -3), [from, color, born] = (this.trashInfo[leaf] || leaf).split('\n'); return { leaf, from, color: color || null, born: born || null, text: this.texts.get(i.id).text, item: i, path: p }; }).sort((a, b) => a.item.modifiedTime < b.item.modifiedTime ? 1 : -1);
     this.token = token; this.ready = true; this.changed(); this.findCards();
   }
@@ -126,7 +126,7 @@ class Store {
   colorOf(name, own) { return own && own !== 'cat' ? own : this.catColor(catOf(name)) || (catOf(name) ? 'yellow' : 'gray'); }
   icon(c) { const v = this.colors[c + '/*icon']; try { return v ? String.fromCodePoint(...v.split('-').map(h => parseInt(h, 16))) + (v.includes('-') ? '' : '\uFE0F') : null; } catch { return null; } }
   tree() { const tops = []; for (const c of this.cats) { const t = topOf(c) || c; if (!tops.includes(t)) tops.push(t); } return tops.flatMap(t => [t, ...this.cats.filter(c => topOf(c) === t)]); }
-  readOnly(n) { return n.locked || n.todo; }
+  readOnly(n) { return n.locked && !n.key || n.todo; }
 
   // ---- 쓰기 ----
   async dirId(p) {
@@ -147,7 +147,7 @@ class Store {
       const now = await this.drive.find(had.id);
       if (now) { this.files.set(p, now); d = JSON.parse(await this.text(now)); } else this.files.delete(p);
     }
-    const was = JSON.stringify(d); d = change(d) || d;
+    const was = JSON.stringify(d); d = await change(d) || d;
     if (JSON.stringify(d) !== was) await this.write(p, JSON.stringify(d), 'application/json');
     return d;
   }
@@ -169,13 +169,14 @@ class Store {
 
   save(n) { return this.run(() => this._save(n)); }
   async _save(n) {
-    if (n.dead || n.text === n.base || this.readOnly(n)) return;
+    await this._seal(n); if (n.dead || n.text === n.base || n.todo) return;
     const text = n.text;
     if (n.id) {
       const now = await this.drive.find(n.id);
       if (!now) { n.id = null; n.base = null; this.files.delete(n.name + '.md'); }   // 다른 곳에서 지웠지만 여기서 고쳤으면 고친 쪽을 남긴다
       else if (now.md5Checksum !== n.md5) {
         const theirs = await this.text(now);
+        if (n.locked) return this._saveLocked(n, now, theirs);
         if (Md.locked(theirs)) throw Object.assign(new Error('이 문서는 다른 기기에서 잠겼어요. 여기서 고친 내용은 올리지 않았어요.'), { stop: true });
         if (theirs.trim() && !Md.sameText(theirs, text) && !Md.sameText(theirs, n.base || '')) await this.copy(n, theirs);
       }
@@ -216,6 +217,7 @@ class Store {
     const old = n.name, name = this.free(want, old); if (name === old) return;
     const own = n.own, star = n.star;
     await this.shift(old + '.md', name + '.md'); n.name = name;
+    if (n.key) n.plain = Md.fixLinks(n.plain, catOf(name));
     if (catOf(old) !== catOf(name) && !n.locked) {
       const t = Md.fixLinks(n.text, catOf(name)); if (t !== n.text) { n.text = n.base = t; const i = await this.write(name + '.md', t, 'text/markdown'); n.md5 = i.md5Checksum; }
     }
@@ -243,6 +245,80 @@ class Store {
       const on = !n.star, list = this.notes.filter(x => x.star && x !== n).sort((a, b) => a.star - b.star); if (on) list.push(n);
       this.colors = await this.edit(Names.color, d => { for (const k of Object.keys(d)) if (k.endsWith('*star')) delete d[k]; list.forEach((x, i) => d[x.name + '*star'] = String(i + 1)); });
       this.notes.forEach(x => this.dress(x)); this.changed();
+    });
+  }
+
+  // ---- 잠금: 파일과 수정기록에는 늘 암호문만 적는다. 열어 둔 문서에만 key(열쇠), ring, plain(풀린 글)이 있고 닫으면 지운다 ----
+  // 비밀번호를 바꿨으면 폴더의 열쇠 파일에 적힌 것이 나중 것이다
+  async keys() { const d = await this.map(Names.lock) || {}, r = {}; for (const [id, v] of Object.entries(d)) try { const k = JSON.parse(v); if (k.id === id) r[id] = k; } catch { } return r; }
+  async ringFor(n) { const r = Lock.ring(n.text); return r && Lock.bare((await this.keys())[r.id] || r); }
+  // 새로 잠글 때 쓰는 열쇠. 가장 먼저 만든 것 하나를 모든 기기가 함께 쓴다. 열쇠 파일이 없어졌으면 잠긴 문서에서 찾는다
+  async mainRing() {
+    const key = r => (r.at || '9') + ' ' + r.id, by = (a, b) => key(a) < key(b) ? -1 : 1, all = Object.values(await this.keys()).filter(r => r.own !== 1).sort(by); if (all.length) return Lock.bare(all[0]);
+    return this.notes.filter(n => n.locked).map(n => Lock.ring(n.text)).filter(r => r && r.own !== 1).map(Lock.bare).sort(by)[0] || null;
+  }
+  async _keepRing(r) { if (r.own !== 1) await this.edit(Names.lock, d => { d[r.id] = JSON.stringify(Lock.bare(r)); }); }
+  async open(n, key) {   // 열쇠로 연다. 안 풀리면 false
+    const text = n.text, t = await Lock.open(text, key); if (t == null) return false;
+    n.ring = await this.ringFor(n); n.key = key; n.plain = Md.fixLinks(t, catOf(n.name)); n.fresh = false; n.shown = text; return true;
+  }
+  forget(n) { n.key?.fill(0); n.key = n.ring = n.plain = n.shown = null; n.fresh = false; }
+  // 다른 기기가 고친 암호문을 받았으면 같은 열쇠로 풀어 둔다. 안 풀리면 다시 잠긴다
+  async _reopen(n) { if (n.key && !n.fresh && n.text !== n.shown && !(n.locked && await this.open(n, n.key))) this.forget(n); }
+  async _seal(n) {
+    while (n.key && n.fresh) {
+      const p = n.plain, t = await Lock.seal(p, n.ring, n.key, leafOf(n.name)); if (t.length > Lock.Most) throw new Error('잠긴 문서가 너무 길어서 저장하지 못했어요. 방금 적은 것을 다른 메모로 옮겨 주세요.');
+      n.text = n.shown = t; n.fresh = n.plain !== p;
+    }
+  }
+  // 다른 기기에서도 바뀐 잠긴 문서: 비밀번호만 바뀌었으면 그 열쇠로 다시 싸고, 글도 바뀌었으면 둘 다 남긴다
+  async _saveLocked(n, now, theirs) {
+    const r = Lock.ring(theirs), mine = Lock.ring(n.text), before = Lock.ring(n.base || '');
+    if (r && mine && r.id === mine.id) { const late = (await this.keys())[r.id] || r; n.text = Lock.rewrap(n.text, late); if (n.key) { n.ring = Lock.bare(late); n.shown = n.text; } }
+    if (!r || r.data !== before?.data) await this.copy(n, theirs);
+    if (r) n.base = theirs; n.md5 = now.md5Checksum; return this._save(n);
+  }
+  // 아래 일은 드라이브의 문서가 우리가 아는 것과 같을 때만 한다. 다르면 다른 기기의 글을 잃을 수 있다
+  async _still(n) { await this._save(n); await this._follow(n); const i = n.id && await this.drive.find(n.id); if (!i || i.md5Checksum !== n.md5) throw new Error('다른 기기에서 방금 고친 문서예요. 잠시 뒤에 다시 해 주세요.'); }
+  async _swap(n, text) { const i = await this.write(n.name + '.md', text, 'text/markdown'); n.text = n.base = text; n.md5 = i.md5Checksum; n.edited = i.modifiedTime; n.kept = false; this.dress(n); }
+  async _past(n, f) { const p = `${Names.history}/${n.name}.json`; if (this.files.has(p)) await this.edit(p, async d => { const o = []; for (const x of d) o.push({ ...x, Text: await f(x.Text) ?? x.Text }); return o; }, []); }
+  // 버전 관리에 남은 잠그기 전 글도 지운다. 못 지웠으면 false
+  async _wipe(n) { try { for (const p of [n.name + '.md', `${Names.history}/${n.name}.json`]) { const i = this.files.get(p); if (i) await this.drive.dropOld?.(i.id); } return true; } catch (e) { if (e instanceof NeedLogin) throw e; return false; } }
+  lock(n, ring, key) {   // 버전 관리의 옛 글까지 지웠으면 true
+    return this.run(async () => {
+      await this._still(n); const was = n.text, leaf = leafOf(n.name); if (n.locked) return true; await this._keepRing(ring);
+      await this._swap(n, await Lock.seal(was, ring, key, leaf)); await this._past(n, t => Md.locked(t) ? t : Lock.seal(t, ring, key, leaf, true));
+      // 이 문서에만 있던 링크의 카드도 지운다. 어떤 사이트를 적어 두었는지 보이지 않게
+      const other = new Set(this.notes.filter(x => x !== n && !x.locked).flatMap(x => [...Md.urls(x.text)]));
+      for (const u of Md.urls(was)) if (!other.has(u)) { const p = await this.cardFile(u), f = this.files.get(p); this.cards.delete(u); if (f) { await this.drive.trash(f.id); this.files.delete(p); } }
+      const clean = await this._wipe(n); this.changed(); return clean;
+    });
+  }
+  // 예전 버전이나 다른 기기의 기록과 합쳐져 잠기지 않은 옛 글이 남아 있으면 잠근다. 열 때마다 살핀다
+  heal(n) {
+    const { ring } = n, key = n.key.slice();
+    return this.run(async () => { if (n.locked && (await this.history(n)).some(x => !Md.locked(x.Text))) { await this._past(n, t => Md.locked(t) ? t : Lock.seal(t, ring, key, leafOf(n.name), true)); await this._wipe(n); } key.fill(0); });
+  }
+  unlock(n) {
+    return this.run(async () => {
+      await this._still(n); if (!n.key) throw new Error('문서를 다시 열어 주세요.'); const key = n.key.slice();
+      await this._swap(n, n.plain); await this._past(n, t => Md.locked(t) ? Lock.open(t, key) : t); this.forget(n); key.fill(0); this.changed(); this.findCards();
+    });
+  }
+  rekey(n, ring, key) {   // 연 문서를 다른 열쇠로 다시 잠근다
+    return this.run(async () => {
+      await this._still(n); if (!n.key) throw new Error('문서를 다시 열어 주세요.'); const from = n.key.slice(), leaf = leafOf(n.name); await this._keepRing(ring);
+      await this._swap(n, await Lock.seal(n.plain, ring, key, leaf)); await this._past(n, async t => { const p = Md.locked(t) ? await Lock.open(t, from) : t; return p == null ? t : Lock.seal(p, ring, key, leaf, true); }); this.forget(n); from.fill(0); this.changed();
+    });
+  }
+  // 새로 정한 비밀번호를 열쇠 파일과 잠긴 문서들에 적는다. 글은 그대로다. 공통 비밀번호는 열쇠 파일의 것이 나중 것이라 문서 몇 개를 못 고쳐도 열린다
+  newPassword(ring) {
+    return this.run(async () => {
+      await this._keepRing(ring);
+      for (const n of this.notes.filter(n => n.locked && n.id && Lock.ring(n.text)?.id === ring.id)) try {
+        await this._still(n); const t = Lock.rewrap(n.text, ring); if (t !== n.text) await this._swap(n, t); if (n.key) { n.ring = Lock.bare(ring); n.shown = n.text; }
+      } catch (e) { if (ring.own === 1 || e instanceof NeedLogin) throw e; }
+      this.changed();
     });
   }
 
@@ -381,22 +457,4 @@ class Store {
       return pic ? `![이미지](images/${n})` : `[📎 ${n.replace(/\[/g, '(').replace(/\]/g, ')')}](files/${Md.escFile(n)})`;
     });
   }
-}
-
-// ---- 잠긴 문서 열기 (docs-format.md). 연 내용은 이 화면의 메모리에만 두고 저장하지 않는다 ----
-async function openLock(text, secret, ring) {
-  secret = secret.normalize('NFC');
-  const box = JSON.parse(/```thync-lock\n([\s\S]*?)\n```/.exec(text)[1]), bin = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), utf = s => new TextEncoder().encode(s), S = crypto.subtle;
-  // 비밀번호를 바꾸면 잠금.json의 것이 나중 것이다
-  const late = ring?.[box.id]; if (late) try { const r = JSON.parse(late); if (r.ps && r.pk) Object.assign(box, { ps: r.ps, pk: r.pk, n: r.n || box.n }); } catch { }
-  const mac = async (k, d) => new Uint8Array(await S.sign('HMAC', await S.importKey('raw', k, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), d));
-  const undo = async (k, b) => {
-    const body = b.slice(0, -32), sum = b.slice(-32), my = await mac(await mac(k, utf('thync-mac')), body); let bad = 0; my.forEach((x, i) => bad |= x ^ sum[i]); if (bad) return null;
-    return new Uint8Array(await S.decrypt({ name: 'AES-CBC', iv: body.slice(0, 16) }, await S.importKey('raw', await mac(k, utf('thync-enc')), 'AES-CBC', false, ['decrypt']), body.slice(16)));
-  };
-  const make = async (pw, salt) => new Uint8Array(await S.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: bin(salt), iterations: box.n }, await S.importKey('raw', utf(pw), 'PBKDF2', false, ['deriveBits']), 256));
-  if (!(box.n > 0 && box.n <= 5e6)) throw new Error('모르는 잠금 형식이에요.');
-  let key = await undo(await make(secret, box.ps), bin(box.pk)); const digits = secret.replace(/\D/g, '');
-  if (!key && digits.length === 24) key = await undo(await make(digits, box.rs), bin(box.rk));
-  const out = key && await undo(key, bin(box.data)); return out ? Md.norm(new TextDecoder().decode(out)) : null;
 }

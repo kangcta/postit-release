@@ -82,6 +82,16 @@ class GoogleDrive {
     const from = i.parents?.[0];
     return this.json(this.api + '/files/' + i.id + '?fields=' + this.fields + (from === parent ? '' : '&' + this.q({ addParents: parent, removeParents: from || '' })), { method: 'PATCH', ...this.body({ name, modifiedTime: i.modifiedTime }) });
   }
+  // 버전 관리에 남은 옛 내용을 지운다. 문서를 잠갔을 때 잠그기 전 글이 남지 않게
+  async dropOld(id) {
+    const now = (await this.json(this.api + '/files/' + id + '?fields=headRevisionId')).headRevisionId; if (!now) return; const old = []; let next;
+    do { const r = await this.json(this.api + '/files/' + id + '/revisions?' + this.q({ pageSize: 200, fields: 'nextPageToken,revisions(id)', ...(next && { pageToken: next }) })); old.push(...(r.revisions || []).map(x => x.id).filter(x => x !== now)); next = r.nextPageToken; } while (next);
+    for (const v of old) {
+      const url = this.api + '/files/' + id + '/revisions/' + encodeURIComponent(v), drop = async () => { try { await this.send(url, { method: 'DELETE' }); } catch (e) { if (e.code !== 404) throw e; } };
+      // "계속 보관" 표시가 있는 버전만 지울 수 있을 때가 있어, 그냥 안 지워지면 표시한 뒤 지운다
+      try { await drop(); } catch (e) { if (e.code !== 400 && e.code !== 403) throw e; await this.send(url, { method: 'PATCH', ...this.body({ keepForever: true }) }); await drop(); }
+    }
+  }
   async trash(id) { try { await this.send(this.api + '/files/' + id + '?fields=id', { method: 'PATCH', ...this.body({ trashed: true }) }); } catch (e) { if (e.code !== 404) throw e; } }
   // id가 있으면 내용을 바꾸고, 없으면 새로 만든다
   put(data, { id, name, parent, type = 'text/markdown' }) {

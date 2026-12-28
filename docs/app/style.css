@@ -188,3 +188,10 @@ mark{color:inherit;border-radius:2px}mark.yellow{background:#FFE033}mark.pink{ba
 .sheet tr:first-child td,.box .sheet tr:first-child textarea{background:var(--pick);font-weight:700}.sheet textarea:focus{outline:2px solid var(--blue);outline-offset:-1px}
 .faces{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:2px;max-height:45dvh;overflow-y:auto;margin-top:10px}.faces button{height:46px;font-size:27px;line-height:1;border-radius:8px;font-family:"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif}.faces button:hover{background:var(--hover)}.faces .on{background:#FBE9A0}.faces p{grid-column:1/-1}
 .doc .atom.table{cursor:pointer}
+
+/* 문서 잠금 */
+.shut1{display:grid;place-items:center;align-content:center;gap:12px;width:100%;min-height:240px;height:60%;color:#464646}
+.lock1 h2{display:flex;align-items:center;gap:8px}.lock1 h2 span{color:var(--blue);display:flex}.lock1 .bad{color:#C62828;margin:8px 0 0}.lock1 .warn{background:#FFF3D6;color:#282828;border-radius:7px;padding:9px 12px;margin:12px 0 0;white-space:pre-line}
+.lock1 .check{margin-top:8px}.lock1 .acts .link2{margin-right:auto;color:var(--blue);text-decoration:underline;font-size:14.5px}.lock1 .btn:disabled{opacity:.45}
+.lock1 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}.lock1 .two button{padding:11px 8px;border-radius:8px;background:var(--pill)}.lock1 .two .on{background:#3B6FB5;color:#fff;font-weight:700}
+.lock1 .paper{background:#F1EEE2;color:#282828;border-radius:8px;padding:14px 10px;text-align:center;font-size:27px;font-weight:700;white-space:pre;user-select:text}

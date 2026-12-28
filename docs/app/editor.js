@@ -29,6 +29,7 @@ class Editor {
     const walk = (n, st) => {
       if (n.nodeType === 3) { const t = n.data.replace(/\u200b/g, '').replace(/\u00a0/g, ' ').replace(/\n/g, ' '); if (t) Md.add(r, { ...st, t }); return; }
       if (n.nodeType === 1) {
+        if (n.classList.contains('link1')) { for (const g of Md.inline(n.dataset.x)) Md.add(r, g); return; }   // 카드는 보이는 모습일 뿐, 글로는 보통 링크다
         if (n.dataset.x != null) { r.push({ x: n.dataset.x }); return; }
         const g = { ...st }, tag = n.tagName, c = n.style;
         if (/^(B|STRONG)$/.test(tag) || +c.fontWeight >= 600 || c.fontWeight === 'bold') g.b = 1; if (/^(I|EM)$/.test(tag)) g.i = 1; if (/^(S|STRIKE|DEL)$/.test(tag)) g.s = 1;

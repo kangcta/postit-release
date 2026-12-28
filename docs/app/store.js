@@ -2,7 +2,7 @@
 // 여기는 화면을 모른다. 바뀌면 onchange를 부른다.
 const Names = {
   color: '포스트잇 색상.json', born: '포스트잇 만든 시각.json', order: '포스트잇 카테고리.json', alarm: '싱크메모 알람.json', tasks: '싱크메모 구글할일.json',
-  lock: '싱크메모 잠금.json', trash: '휴지통', trashInfo: '휴지통/휴지통 정보.json', history: '.포스트잇 수정기록', mark: '.싱크메모 폴더'
+  lock: '싱크메모 잠금.json', trash: '휴지통', trashInfo: '휴지통/휴지통 정보.json', history: '.포스트잇 수정기록', links: '.싱크메모 링크', mark: '.싱크메모 폴더'
 };
 const OURS = ['images', 'files', '포스트잇_이미지', '싱크메모_첨부파일'], SEP = ' › ';
 const catOf = n => n.includes('/') ? n.slice(0, n.lastIndexOf('/')) : '', leafOf = n => n.slice(n.lastIndexOf('/') + 1), join = (c, l) => c ? c + '/' + l : l;
@@ -71,7 +71,7 @@ class Store {
     for (const n of this.notes) if (!n.id && !n.dead && !next.includes(n)) next.push(n);
     this.notes = next;
     this.bin = gone.map(([p, i]) => { const leaf = leafOf(p).slice(0, -3), [from, color, born] = (this.trashInfo[leaf] || leaf).split('\n'); return { leaf, from, color: color || null, born: born || null, text: this.texts.get(i.id).text, item: i, path: p }; }).sort((a, b) => a.item.modifiedTime < b.item.modifiedTime ? 1 : -1);
-    this.token = token; this.ready = true; this.changed();
+    this.token = token; this.ready = true; this.changed(); this.findCards();
   }
   async each(list, job) { let k = 0; await Promise.all(Array.from({ length: 8 }, async () => { while (k < list.length) await job(list[k++]); })); }
   async text(i) {
@@ -191,7 +191,7 @@ class Store {
       const i = await this.write(n.name + '.md', text, 'text/markdown'); n.md5 = i.md5Checksum; n.edited = i.modifiedTime;
     }
     n.follow ||= n.base != null && Md.title(n.base) !== Md.title(text) || Temp.test(leafOf(n.name));
-    n.base = text; this.dress(n); this.changed();
+    n.base = text; this.dress(n); this.changed(); this.findCards();
   }
   async copy(n, text) {
     const name = this.free(n.name + ' (다른 기기 내용)'); await this.edit(Names.born, d => { d[name] = stamp(new Date()); });
@@ -315,6 +315,33 @@ class Store {
     });
   }
   catColorSet(cat, c) { return this.run(async () => { await this._color(cat + '/', c); this.notes.forEach(x => this.dress(x)); this.changed(); }); }
+
+  // ---- 링크 카드: 주소마다 파일 하나(.싱크메모 링크/주소의 SHA1.json). PC용이나 스크랩 단추가 적어 둔 것을 읽는다 ----
+  cards = new Map(); oncards = () => { };
+  async cardFile(url) { const b = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(url.replaceAll('%28', '(').replaceAll('%29', ')'))); return `${Names.links}/${[...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('')}.json`; }
+  async findCards() {
+    if (this.finding) return; this.finding = true; let any = false;
+    try {
+      const want = new Set(); for (const n of this.notes) if (!n.locked) for (const u of Md.urls(n.text)) if (!this.cards.has(u)) want.add(u);
+      await this.each([...want], async u => {
+        const f = this.files.get(await this.cardFile(u)); if (!f) return;
+        try { const i = JSON.parse(await this.text(f)); if (i?.Title) { this.cards.set(u, i); any = true; } } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
+      });
+    } catch { } finally { this.finding = false; }   // 못 읽은 것은 다음에 맞출 때 다시 읽는다
+    if (any) { this.oncards(); this.nameScraps(); }
+  }
+  saveCard(url, i) { this.cards.set(url, i); return this.run(async () => { await this.write(await this.cardFile(url), JSON.stringify({ Image: i.Image || null, Text: i.Text || '', Title: i.Title }), 'application/json'); }); }
+  // 주소만 넣은 스크랩은 제목 자리에 사이트 이름이 있다. 나중에 제목을 알게 되면 바꾼다. 고치는 중이면 두었다가 다음에 한다.
+  nameScraps() {
+    for (const n of this.notes) {
+      const m = !n.locked && !n.todo && n.id && n.text === n.base && !this.busy(n) && /^# ([^\s/]+)\n[\s\S]*?^(https?:\/\/\S+)$/m.exec(n.text), i = m && this.cards.get(m[2]); let host; try { host = i && new URL(m[2]).hostname; } catch { }
+      if (!host || m[1].replace(/\\/g, '') !== host) continue;
+      n.text = n.text.replace(m[0].split('\n')[0], () => Md.write([{ kind: 'head', pre: '# ', segs: [{ t: i.Title }] }])).replace('\n' + m[2], () => '\n' + Store.link(i.Title, m[2]));
+      this.finish(n).catch(() => { });
+    }
+  }
+  busy = () => false;
+  static link(t, u) { return t ? `[${t.replace(/\[/g, '(').replace(/\]/g, ')').replace(/\s+/g, ' ')}](${u.replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\s/g, '%20')})` : u; }
 
   // ---- 그림과 첨부파일 ----
   async blobOf(p) {

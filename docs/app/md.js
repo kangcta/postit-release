@@ -178,6 +178,19 @@ const Md = (() => {
   // ---- 화면에 그리기 (모든 글자는 esc를 거친다) ----
   const safe = u => /^(https?:|mailto:)/i.test(u) ? u : null;
   const fileOf = u => { const m = /^(?:\.\.\/)*(images|files|포스트잇_이미지|싱크메모_첨부파일)\/([^/\\:]+)$/.exec(u); if (!m) return null; try { return m[1] + '/' + decodeURIComponent(m[2]); } catch { return m[1] + '/' + m[2]; } };
+  // 링크 카드: 줄에 링크 하나만 있고 그 주소의 제목과 그림을 알면(cardOf) 카드로 그린다. PC용 Preview.cs와 같은 규칙
+  const LoneRe = /^\s*(?:\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>]+))\s*$/i;
+  const lone = l => { const m = LoneRe.exec(l); return m && { label: m[1], url: m[2] || m[3] }; };
+  function urls(text) {
+    const r = new Set(); let fence = false; if (!text.includes('://')) return r;
+    for (const l of text.split('\n')) { if (l.trimStart().startsWith('```')) { fence = !fence; continue; } const k = !fence && lone(l); if (k) r.add(k.url); } return r;
+  }
+  const look = { cardOf: () => null };
+  function card(x) {
+    const k = lone(x), i = k && look.cardOf(k.url); if (!i) return ''; let host = ''; try { host = new URL(k.url).hostname.replace(/^(www|m)\./, ''); } catch { return ''; }
+    const pic = /^[A-Za-z0-9+/=]+$/.test(i.Image || '') ? `<img src="data:image/jpeg;base64,${i.Image}" alt="">` : '';
+    return `<a class="atom link1" contenteditable="false" data-x="${esc(x)}" href="${esc(k.url)}" target="_blank" rel="noopener noreferrer">${pic}<span><b>${esc(k.label || i.Title)}</b>${i.Text ? `<small>${esc(i.Text)}</small>` : ''}<small>${esc(host)}</small></span></a>`;
+  }
   function atom(x) {
     let m;
     if (m = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(x)) { const f = fileOf(m[2]); return `<span class="atom pic" contenteditable="false" data-x="${esc(x)}"${f ? ` data-pic="${esc(f)}"` : ''}>${f ? '그림을 불러오는 중' : '[이미지] ' + esc(m[1] || m[2])}</span>`; }
@@ -204,9 +217,10 @@ const Md = (() => {
   const cls = u => 'l ' + u.kind + (u.kind === 'head' ? ' h' + (u.pre.match(/#/g) || []).length : '') + (u.kind === 'task' && /\[[xX]\]/.test(u.pre) ? ' done' : '');
   function row(u) {
     const n = deep(u), mark = u.kind === 'num' ? /\d+/.exec(u.pre)[0] + '.' : '';
-    return `<div class="${cls(u)}"${mark ? ` data-n="${mark}"` : ''}${n ? ` style="margin-left:${n * .45}em"` : ''}>${html(u.segs) || '<br>'}</div>`;
+    const src = u.kind === 'text' && u.raw != null && u.segs.some(g => g.u || g.a) && body_(u, u.segs) === u.seen ? card(u.raw.trim()) : '';
+    return `<div class="${cls(u)}"${mark ? ` data-n="${mark}"` : ''}${n ? ` style="margin-left:${n * .45}em"` : ''}>${src || html(u.segs) || '<br>'}</div>`;
   }
-  const render = (text, most = 1e9) => read(text).slice(0, most).map(row).join('');
+  const render = (text, most = 1e9, cardOf) => { const was = look.cardOf; if (cardOf) look.cardOf = cardOf; try { return read(text).slice(0, most).map(row).join(''); } finally { look.cardOf = was; } };
 
   // ---- 제목, 태그, 한 줄 보기 ----
   const strip = l => l.replace(Tint, '').replace(/\*\*|__|~~|==|`/g, '');
@@ -256,6 +270,6 @@ const Md = (() => {
   const escFile = f => f.replace(/[%\s()#[\]]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
   const sameText = (a, b) => fixLinks(a, '') === fixLinks(b, '');
   const locked = t => /^```thync-lock$/m.test(t);
-  return { read, write, one, inline, html, render, row, cls, esc, norm, title, isTitle, sanitize, tags, brief, fixLinks, sameText, locked, table, escFile, style, add, safe, deep };
+  return { read, write, one, inline, html, render, row, cls, esc, norm, title, isTitle, sanitize, tags, brief, fixLinks, sameText, locked, table, escFile, style, add, safe, deep, urls, look };
 })();
 if (typeof module !== 'undefined') module.exports = Md;

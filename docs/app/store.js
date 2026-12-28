@@ -14,6 +14,7 @@ const low = s => s.normalize('NFC').toLowerCase();
 class Store {
   notes = []; cats = []; colors = {}; bornMap = {}; alarms = {}; tasks = {}; trashInfo = {}; bin = [];
   files = new Map(); dirs = new Map(); texts = new Map(); pics = new Map();
+  waiting = new Map();   // 아직 저장 폴더에 못 적은 알람: ID → { was, now }
   onchange = () => { }; onstate = () => { }; token = null; ready = false;
   constructor(drive) { this.drive = drive; }
 
@@ -70,7 +71,7 @@ class Store {
     for (const n of this.notes) if (!n.id && !n.dead && !next.includes(n)) next.push(n);
     this.notes = next;
     this.bin = gone.map(([p, i]) => { const leaf = leafOf(p).slice(0, -3), [from, color, born] = (this.trashInfo[leaf] || leaf).split('\n'); return { leaf, from, color: color || null, born: born || null, text: this.texts.get(i.id).text, item: i, path: p }; }).sort((a, b) => a.item.modifiedTime < b.item.modifiedTime ? 1 : -1);
-    this.token = token; this.ready = true; this.onchange();
+    this.token = token; this.ready = true; this.changed();
   }
   async each(list, job) { let k = 0; await Promise.all(Array.from({ length: 8 }, async () => { while (k < list.length) await job(list[k++]); })); }
   async text(i) {
@@ -81,12 +82,43 @@ class Store {
     const i = this.files.get(p); if (!i) return p === Names.order ? [] : {};
     try { return JSON.parse(await this.text(i)); } catch (e) { if (e instanceof SyntaxError) return undefined; throw e; }
   }
-  // 색, 별표, 알람을 문서에 입힌다
+  // 색과 별표를 문서에 입힌다
   dress(n) {
     n.own = this.colors[n.name]; n.star = +this.colors[n.name + '*star'] || 0; n.todo = n.born in this.tasks;
     n.locked = Md.locked(n.text);
-    n.alarm = null; for (const v of Object.values(this.alarms)) { const p = String(v).split('\n'); if (p[0] !== 'todo' && p.length > 5 && (p[1] ? p[1] === n.born : p[0] === n.name)) n.alarm = { due: p[3] || p[2], repeat: p[4] }; }
     return n;
+  }
+  changed() { this.rings(); this.onchange(); }
+
+  // ---- 알람: 이 화면에 먼저 맞추고, 저장 폴더에는 쓸 수 있을 때 적는다 ----
+  rings() {
+    const all = { ...this.alarms }; for (const [id, w] of this.waiting) if (w.now) all[id] = w.now; else delete all[id];
+    this.ringing = Object.entries(all).map(([id, v]) => Alarm.read(id, v)).filter(Boolean);
+    for (const n of this.notes) n.alarm = null;
+    for (const a of this.ringing) if (a.todo == null) {   // 이름이 바뀐 문서도 찾을 수 있게 만든 시각을 먼저 본다
+      const same = a.born ? this.notes.filter(n => n.born === a.born) : [], n = same.length === 1 ? same[0] : (same.length ? same : this.notes).find(n => low(n.name) === low(a.name));
+      if (n && !n.alarm) n.alarm = a;
+    }
+  }
+  _put(id, now, force) { const w = this.waiting.get(id); this.waiting.set(id, { was: w ? w.was : this.alarms[id], now, force: force || w?.force }); }
+  setAlarm(n, a) {   // a: { due, repeat, day }, 끄면 null
+    const old = n.alarm; if (old && !a) this._put(old.id, null, true);
+    if (a) this._put(old?.id || crypto.randomUUID().replace(/-/g, ''), Alarm.write({ ...a, name: n.name, born: n.born, snooze: null }), true);
+    this.changed(); return this.run(async () => { if (a && n.id && !this.bornMap[n.name]) this.bornMap = await this.edit(Names.born, d => { d[n.name] ||= n.born; }); await this._alarms(); });
+  }
+  // 울린 알람을 확인하거나(반복이면 다음 차례로) 10분 뒤로 미룬다
+  answer(a, later) {
+    const now = new Date();
+    this._put(a.id, later ? Alarm.write({ ...a, snooze: new Date(+now + 6e5) }) : a.repeat ? Alarm.write({ ...a, snooze: null, due: Alarm.next(a.due, a.repeat, a.day, now) }) : null);
+    this.changed(); return this.saveAlarms();
+  }
+  saveAlarms() { return this.run(() => this._alarms()); }
+  async _alarms() {
+    const list = [...this.waiting]; if (!list.length) return;
+    // 울린 것에 답하는 사이에 다른 기기가 먼저 확인했거나 고쳤으면 그쪽을 따른다
+    this.alarms = await this.edit(Names.alarm, d => { for (const [id, w] of list) if (w.force || d[id] === w.was) { if (w.now) d[id] = w.now; else delete d[id]; } });
+    for (const [id, w] of list) if (this.waiting.get(id) === w) this.waiting.delete(id);
+    this.changed();
   }
   catColor(c) { return c ? this.colors[c + '/'] || (topOf(c) ? this.colors[topOf(c) + '/'] : null) || null : null; }
   colorOf(name, own) { return own && own !== 'cat' ? own : this.catColor(catOf(name)) || (catOf(name) ? 'yellow' : 'gray'); }
@@ -130,7 +162,7 @@ class Store {
     const d = new Date(), two = x => String(x).padStart(2, '0');
     const base = Md.title(text) || `메모 ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
     const n = this.dress({ id: null, name: this.free(join(cat, base)), text, base: null, born: stamp(d), edited: d.toISOString() });
-    this.notes.push(n); this.onchange(); return n;
+    this.notes.push(n); this.changed(); return n;
   }
 
   save(n) { return this.run(() => this._save(n)); }
@@ -159,7 +191,7 @@ class Store {
       const i = await this.write(n.name + '.md', text, 'text/markdown'); n.md5 = i.md5Checksum; n.edited = i.modifiedTime;
     }
     n.follow ||= n.base != null && Md.title(n.base) !== Md.title(text) || Temp.test(leafOf(n.name));
-    n.base = text; this.dress(n); this.onchange();
+    n.base = text; this.dress(n); this.changed();
   }
   async copy(n, text) {
     const name = this.free(n.name + ' (다른 기기 내용)'); await this.edit(Names.born, d => { d[name] = stamp(new Date()); });
@@ -188,27 +220,27 @@ class Store {
     await this.shift(`${Names.history}/${old}.json`, `${Names.history}/${name}.json`);
     this.bornMap = await this.edit(Names.born, d => { d[name] = d[old] || n.born; delete d[old]; });
     if (own || star) this.colors = await this.edit(Names.color, d => { if (own) d[name] = own; if (star) d[name + '*star'] = String(star); delete d[old]; delete d[old + '*star']; });
-    this.dress(n); this.onchange();
+    this.dress(n); this.changed();
   }
   move(n, cat) {
     return this.run(async () => {
       if (n.todo || catOf(n.name) === cat) return;
-      if (!n.id) { n.name = this.free(join(cat, leafOf(n.name))); this.dress(n); return this.onchange(); }
+      if (!n.id) { n.name = this.free(join(cat, leafOf(n.name))); this.dress(n); return this.changed(); }
       await this._save(n); await this._follow(n);
       const follow = n.own && n.own !== 'cat' && this.catColor(cat) && !this.catColor(catOf(n.name));
       await this._rename(n, join(cat, leafOf(n.name)));
       if (follow) await this._color(n.name, 'cat');
-      this.notes.forEach(x => this.dress(x)); this.onchange();
+      this.notes.forEach(x => this.dress(x)); this.changed();
     });
   }
-  color(n, c) { return this.run(async () => { if (!n.id) { n.own = c; this.colors[n.name] = c; } else await this._color(n.name, c); this.notes.forEach(x => this.dress(x)); this.onchange(); }); }
+  color(n, c) { return this.run(async () => { if (!n.id) { n.own = c; this.colors[n.name] = c; } else await this._color(n.name, c); this.notes.forEach(x => this.dress(x)); this.changed(); }); }
   async _color(key, c) { this.colors = await this.edit(Names.color, d => { if (c) d[key] = c; else delete d[key]; }); }
   star(n) {
     return this.run(async () => {
       if (!n.id) return;
       const on = !n.star, list = this.notes.filter(x => x.star && x !== n).sort((a, b) => a.star - b.star); if (on) list.push(n);
       this.colors = await this.edit(Names.color, d => { for (const k of Object.keys(d)) if (k.endsWith('*star')) delete d[k]; list.forEach((x, i) => d[x.name + '*star'] = String(i + 1)); });
-      this.notes.forEach(x => this.dress(x)); this.onchange();
+      this.notes.forEach(x => this.dress(x)); this.changed();
     });
   }
 
@@ -223,7 +255,7 @@ class Store {
         await this.shift(`${Names.history}/${n.name}.json`, `${Names.history}/${Names.trash}/${leaf}.json`);
         await this.edit(Names.born, d => { delete d[n.name]; });
       }
-      n.dead = true; this.notes = this.notes.filter(x => x !== n); if (n.id) await this._scan(); else this.onchange();
+      n.dead = true; this.notes = this.notes.filter(x => x !== n); if (n.id) await this._scan(); else this.changed();
     });
   }
   restore(t) {
@@ -249,7 +281,7 @@ class Store {
   addCat(name, top) {
     return this.run(async () => {
       const c = top ? top + SEP + name : name; if (this.cats.some(x => low(x) === low(c))) throw new Error('같은 이름의 카테고리가 있어요.');
-      await this.dirId(c); this.cats.push(c); await this._order(); this.onchange(); return c;
+      await this.dirId(c); this.cats.push(c); await this._order(); this.changed(); return c;
     });
   }
   async _renameCat(old, now) {
@@ -282,7 +314,7 @@ class Store {
       await this._order(); await this._scan();
     });
   }
-  catColorSet(cat, c) { return this.run(async () => { await this._color(cat + '/', c); this.notes.forEach(x => this.dress(x)); this.onchange(); }); }
+  catColorSet(cat, c) { return this.run(async () => { await this._color(cat + '/', c); this.notes.forEach(x => this.dress(x)); this.changed(); }); }
 
   // ---- 그림과 첨부파일 ----
   async blobOf(p) {

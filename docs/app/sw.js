@@ -3,6 +3,8 @@
 const KEEP = 'thync-app', SHARE = 'thync-share';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+// 알람 알림을 누르면 싱크메모 화면을 앞으로
+self.addEventListener('notificationclick', e => { e.notification.close(); e.waitUntil((async () => { const l = await self.clients.matchAll({ type: 'window' }); return l.length ? l[0].focus() : self.clients.openWindow('./'); })()); });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url), here = new URL('./', self.registration.scope);
   if (u.origin !== location.origin) return;
@@ -18,7 +20,7 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   e.respondWith((async () => {
     const c = await caches.open(KEEP);
-    try { const r = await fetch(e.request); if (r.ok) c.put(e.request, r.clone()); return r; }
+    try { const r = await fetch(e.request.url, { cache: 'no-cache' }); if (r.ok) c.put(e.request, r.clone()); return r; }
     catch (x) { const r = await c.match(e.request, { ignoreSearch: true }) || (e.request.mode === 'navigate' && await c.match('./')); if (r) return r; throw x; }
   })());
 });

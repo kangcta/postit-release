@@ -15,34 +15,58 @@ function tableSize(e, go) {
 
 // 표 창: 엑셀처럼 칸에 바로 적는다. t는 { rows, align }이고 저장하면 마크다운 글을 돌려준다.
 async function tableBox(t, made) {
-  let row = 0, col = 0, changed = false, stay = t.rows.length; const align = [...t.align], body = h('tbody'), auto = CSS.supports('field-sizing', 'content');
+  let row = 0, col = 0, changed = false, stay = t.rows.length, merged = (t.merged || []).map(m => ({ ...m })), chosen = null, from = null, sweep = false; const align = [...t.align], body = h('tbody'), auto = CSS.supports('field-sizing', 'content');
   const fit = b => { if (!auto) { b.style.height = 'auto'; b.style.height = b.scrollHeight + 'px'; } };
-  const cell = v => { const b = h('textarea', { rows: 1, value: v, oninput: () => { changed = true; fit(b); }, onfocus: () => { row = b.closest('tr').rowIndex; col = b.parentNode.cellIndex; } }); return b; };
+  const cell = v => { const b = h('textarea', { rows: 1, value: v, oninput: () => { changed = true; fit(b); }, onfocus: () => { [row, col] = b.at; } }); return b; };
   const cells = t.rows.map(r => r.map(cell)), fresh = () => align.map(() => cell(''));
-  const go = (r, c) => { const b = cells[r][c]; b.focus(); b.select(); b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
-  const lay = () => { const r = Math.min(row, cells.length - 1), c = Math.min(col, align.length - 1); body.replaceChildren(...cells.map((l, i) => h('tr', {}, l.map((b, k) => { b.ariaLabel = `${i + 1}째 줄 ${k + 1}째 칸`; return h('td', {}, b); })))); row = r; col = c; if (body.isConnected) { cells.flat().forEach(fit); go(r, c); } };
+  // 합친 칸 { r, c, h, w }. 글은 왼쪽 위 칸에만 있다
+  const of = (r, c) => Md.spotAt(merged, r, c), big = m => m.h * m.w > 1, tint = () => cells.flat().forEach(b => b.parentNode?.classList.toggle('on', !!chosen && Md.meets(chosen, { r: b.at[0], c: b.at[1], h: 1, w: 1 }))), drop = () => { if (chosen) { chosen = null; tint(); } };
+  const around = (a, b) => { const r = Math.min(a.r, b.r), c = Math.min(a.c, b.c); return { r, c, h: Math.max(a.r + a.h, b.r + b.h) - r, w: Math.max(a.c + a.w, b.c + b.w) - c }; };
+  const choose = (a, b) => { let s = around(a, b); for (let more = true; more;) { more = false; for (const m of merged) if (Md.meets(m, s)) { const w = around(s, m); if (w.h !== s.h || w.w !== s.w) { s = w; more = true; } } } chosen = s; tint(); };   // 합친 칸이 걸치면 다 들어가게 넓힌다
+  const go = (r, c) => { ({ r, c } = of(r, c)); const b = cells[r][c]; b.focus(); b.select(); b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
+  const lay = () => { const r = Math.min(row, cells.length - 1), c = Math.min(col, align.length - 1); chosen = null; body.replaceChildren(...cells.map((l, i) => h('tr', {}, l.map((b, k) => { b.at = [i, k]; b.ariaLabel = `${i + 1}째 줄 ${k + 1}째 칸`; const m = of(i, k); if (m.r !== i || m.c !== k) { b.remove(); return null; } return h('td', { colSpan: m.w, rowSpan: m.h }, b); })))); row = r; col = c; if (body.isConnected) { cells.flat().forEach(fit); go(r, c); } };
   const full = (r, c) => r * c > Most && (toast('칸이 너무 많아 표에 다 넣을 수 없어요.'), true);
   const tool = (name, tip, f) => h('button', { type: 'button', className: 'pill', title: tip, onclick: () => { f(); changed = true; lay(); } }, name);
-  const tools = h('div', { className: 'chips' }, tool('+ 줄 추가', '지금 칸 아래에 한 줄', () => { if (full(cells.length + 1, align.length)) return; cells.splice(++row, 0, fresh()); stay++; }), tool('+ 칸 추가', '지금 칸 오른쪽에 한 칸', () => { if (full(cells.length, align.length + 1)) return; col++; align.splice(col, 0, ''); cells.forEach(r => r.splice(col, 0, cell(''))); }),
-    tool('줄 지우기', '지금 칸이 있는 가로줄', () => { if (cells.length > 1) { cells.splice(row, 1); stay = Math.max(1, stay - 1); } }), tool('칸 지우기', '지금 칸이 있는 세로줄', () => { if (align.length > 1) { align.splice(col, 1); cells.forEach(r => r.splice(col, 1)); } }));
+  // 글이 든 칸이 여럿이면 차례대로 줄을 바꿔 잇는다
+  function join() {
+    const a = chosen; if (!a || !big(a)) return toast('합칠 칸들을 마우스로 끌어서 고른 뒤 눌러 주세요. 폰에서는 칸을 길게 누른 뒤 끌어요.'); const l = Md.inside(a).map(([r, c]) => cells[r][c]), s = l.map(b => b.value.trim()).filter(Boolean).join('\n'); l.forEach(b => { b.value = ''; }); l[0].value = s;
+    merged = merged.filter(m => !Md.meets(m, a)); merged.push(a); row = a.r; col = a.c; stay = Math.max(stay, a.r + a.h);
+  }
+  function split() { const a = chosen || of(row, col), n = merged.length; merged = merged.filter(m => !Md.meets(m, a)); if (merged.length === n) toast('합친 칸이 아니에요. 합쳐 둔 칸을 누른 뒤 눌러 주세요.'); row = a.r; col = a.c; }
+  const tools = h('div', { className: 'chips' }, tool('+ 줄 추가', '지금 칸 아래에 한 줄', () => { if (full(cells.length + 1, align.length)) return; const m = of(row, col), at = m.r + m.h; for (const x of merged) if (x.r >= at) x.r++; else if (x.r + x.h > at) x.h++; cells.splice(row = at, 0, fresh()); stay++; }), tool('+ 칸 추가', '지금 칸 오른쪽에 한 칸', () => { if (full(cells.length, align.length + 1)) return; const m = of(row, col), at = m.c + m.w; for (const x of merged) if (x.c >= at) x.c++; else if (x.c + x.w > at) x.w++; col = at; align.splice(col, 0, ''); cells.forEach(r => r.splice(col, 0, cell(''))); }),
+    tool('줄 지우기', '지금 칸이 있는 가로줄', () => { if (cells.length > 1) { for (const m of merged) { if (m.r === row && m.h > 1) cells[row + 1][m.c].value = cells[row][m.c].value; if (m.r > row) m.r--; else if (m.r + m.h > row) m.h--; } cells.splice(row, 1); merged = merged.filter(big); stay = Math.max(1, stay - 1); } }), tool('칸 지우기', '지금 칸이 있는 세로줄', () => { if (align.length > 1) { for (const m of merged) { if (m.c === col && m.w > 1) cells[m.r][col + 1].value = cells[m.r][col].value; if (m.c > col) m.c--; else if (m.c + m.w > col) m.w--; } align.splice(col, 1); cells.forEach(r => r.splice(col, 1)); merged = merged.filter(big); } }),
+    tool('칸 합치기', '합칠 칸들을 마우스로 끌어 고른 뒤 누르세요 (Shift를 누른 채 눌러도 골라져요)', join), tool('칸 나누기', '합친 칸을 원래대로 나눠요', split));
   body.addEventListener('keydown', e => {
-    if (e.isComposing) return; const b = e.target, r = row, c = col, w = align.length, grow = () => { cells.push(fresh()); lay(); };
-    if (e.key === 'Tab') { const n = r * w + c + (e.shiftKey ? -1 : 1); if (n < 0) return; e.preventDefault(); if (n >= cells.length * w) { if (full(cells.length + 1, w)) return; grow(); } go(Math.floor(n / w), n % w); }
-    else if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (e.altKey || e.shiftKey) { b.setRangeText('\n', b.selectionStart, b.selectionEnd, 'end'); changed = true; fit(b); return; } if (r + 1 >= cells.length) { if (full(cells.length + 1, w)) return; grow(); } go(r + 1, c); }
+    if (e.isComposing) return; const b = e.target, r = row, c = col, w = align.length, me = of(r, c); if (e.key === 'Delete' && chosen) { e.preventDefault(); for (const [y, x] of Md.inside(chosen)) cells[y][x].value = ''; changed = true; return drop(); } if (e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Alt') drop(); const grow = () => { cells.push(fresh()); lay(); };
+    if (e.key === 'Tab') { const d = e.shiftKey ? -1 : 1; let n = r * w + c + d; while (n >= 0 && n < cells.length * w) { const m = of(Math.floor(n / w), n % w); if (m.r * w + m.c === n) break; n += d; } if (n < 0) return; e.preventDefault(); if (n >= cells.length * w) { if (full(cells.length + 1, w)) return; grow(); } go(Math.floor(n / w), n % w); }
+    else if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (e.altKey || e.shiftKey) { b.setRangeText('\n', b.selectionStart, b.selectionEnd, 'end'); changed = true; fit(b); return; } if (r + me.h >= cells.length) { if (full(cells.length + 1, w)) return; grow(); } go(r + me.h, c); }
     else if (e.key === 'Enter') { e.preventDefault(); b.closest('.box').querySelector('.main1').click(); }
     else if (e.key === 'ArrowUp' && r && !b.value.slice(0, b.selectionStart).includes('\n')) { e.preventDefault(); go(r - 1, c); }
-    else if (e.key === 'ArrowDown' && r + 1 < cells.length && !b.value.slice(b.selectionEnd).includes('\n')) { e.preventDefault(); go(r + 1, c); }
+    else if (e.key === 'ArrowDown' && r + me.h < cells.length && !b.value.slice(b.selectionEnd).includes('\n')) { e.preventDefault(); go(r + me.h, c); }
   });
+  // 누른 채 다른 칸으로 가면 글이 아니라 칸을 고른다. 폰에서는 길게 누른 뒤 끈다
+  const hit = e => { const b = document.elementFromPoint(e.clientX, e.clientY)?.closest('.sheet td')?.firstChild; return b && body.contains(b) ? b : null; }, stop = () => { from = null; sweep = false; clearTimeout(hold); body.classList.remove('sweep'); }; let hold = 0;
+  body.addEventListener('pointerdown', e => {
+    const b = hit(e); if (!b || e.button) return; if (e.shiftKey && b.at !== undefined && document.activeElement !== b) { e.preventDefault(); return choose(of(row, col), of(...b.at)); }
+    drop(); if (e.pointerType === 'mouse') from = b; else { const x = e.clientX, y = e.clientY; hold = setTimeout(() => { from = b; sweep = true; body.classList.add('sweep'); choose(of(...b.at), of(...b.at)); navigator.vibrate?.(15); }, 450); body.onpointermove = m => { if (!sweep && Math.hypot(m.clientX - x, m.clientY - y) > 8) clearTimeout(hold); }; }
+  });
+  body.addEventListener('dragstart', e => e.preventDefault());   // 골라진 글이 다른 칸으로 끌려가지 않게
+  body.addEventListener('touchmove', e => { if (sweep) e.preventDefault(); }, { passive: false }); body.addEventListener('contextmenu', e => { if (sweep) e.preventDefault(); });
+  body.addEventListener('pointermove', e => {
+    if (!from || e.pointerType === 'mouse' && !(e.buttons & 1)) return; const b = hit(e); if (!b || b === from && !sweep) return;
+    if (!sweep) { sweep = true; body.classList.add('sweep'); from.setSelectionRange(from.selectionStart, from.selectionStart); } e.preventDefault(); choose(of(...from.at), of(...b.at)); if (b === from && e.pointerType === 'mouse') drop();
+  });
+  for (const k of ['pointerup', 'pointercancel']) body.addEventListener(k, stop); body.addEventListener('input', drop);
   // 엑셀에서 복사한 여러 칸은 지금 칸부터 펼쳐 넣는다
   body.addEventListener('paste', e => {
-    const s = Md.tabs(e.clipboardData.getData('text/plain')); if (s.length === 1 && s[0].length === 1) return; e.preventDefault(); const r0 = row, c0 = col, w = Math.max(align.length, c0 + s[0].length);
+    const s = Md.tabs(e.clipboardData.getData('text/plain'), e.clipboardData.getData('text/html')); if (s.length === 1 && s[0].length === 1) return; e.preventDefault(); const r0 = row, c0 = col, w = Math.max(align.length, c0 + s[0].length);
     if (full(Math.max(cells.length, r0 + s.length), w)) return; while (align.length < w) { align.push(''); cells.forEach(r => r.push(cell(''))); } while (cells.length < r0 + s.length) cells.push(fresh());
-    s.forEach((l, i) => l.forEach((v, k) => { cells[r0 + i][c0 + k].value = v; })); changed = true; lay();
+    s.forEach((l, i) => l.forEach((v, k) => { cells[r0 + i][c0 + k].value = v; })); const here = { r: r0, c: c0, h: s.length, w: s[0].length }; merged = [...merged.filter(m => !Md.meets(m, here)), ...s.merged.map(m => ({ ...m, r: m.r + r0, c: m.c + c0 }))]; changed = true; lay();
   });
   lay();
-  const v = h('div', { onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); v.closest('.box').querySelector('.acts button').click(); } } }, tools, h('div', { className: 'sheet' }, h('table', {}, body)), h('p', { className: 'tip' }, 'Tab: 다음 칸, Enter: 아래 칸, Alt+Enter: 칸 안에서 줄 바꾸기'));
+  const v = h('div', { onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); v.closest('.box').querySelector('.acts button').click(); } } }, tools, h('div', { className: 'sheet' }, h('table', {}, body)), h('p', { className: 'tip' }, 'Tab: 다음 칸, Enter: 아래 칸, Alt+Enter: 칸 안에서 줄 바꾸기. 칸 합치기: 마우스로 여러 칸을 끌어 고른 뒤 단추를 눌러요'));
   const p = box(made ? '표 넣기' : '표 고치기', v, [['취소', async () => !changed || await sure('저장하지 않고 닫을까요?', '표에 적은 내용이 사라져요.', '닫기') ? null : undefined], ['확인', () => {
-    const rows = cells.map(r => r.map(b => b.value.trim())); while (rows.length > stay && rows.at(-1).every(x => !x)) rows.pop(); return Md.toTable(rows, align);
+    const rows = cells.map(r => r.map(b => b.value.trim())); while (rows.length > stay && !merged.some(m => m.r + m.h === rows.length) && rows.at(-1).every(x => !x)) rows.pop(); return Md.toTable(rows, align, merged);
   }, 1]], 1);
   cells.flat().forEach(fit); go(0, 0); return p;
 }

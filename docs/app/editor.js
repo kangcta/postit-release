@@ -224,8 +224,7 @@ class Editor {
     const d = e.clipboardData, text = Md.norm(d.getData('text/plain')), web = d.getData('text/html'); e.preventDefault();
     if (d.files.length && !text) return this.files([...d.files]);
     if (text.includes('\t') && /<table\b/i.test(web)) {   // 엑셀에서 복사한 칸은 표로
-      const t = new DOMParser().parseFromString(web, 'text/html').querySelector('table'), rows = [...t.rows].map(r => [...r.cells].map(c => c.innerText.trim().replace(/\|/g, '\\|').replace(/\s*\n\s*/g, '<br>'))), n = Math.max(...rows.map(r => r.length));
-      if (n > 1 && rows.length * n <= 2000) return this.insert([rows[0], Array(n).fill('---'), ...rows.slice(1)].map(r => '| ' + Array.from({ length: n }, (_, i) => r[i] ?? '').join(' | ') + ' |').join('\n'));
+      const rows = Md.tabs(text, web), n = rows[0].length; if (n > 1 && rows.length * n <= 2000) return this.insert(Md.toTable(rows, Array(n).fill(''), rows.merged));
     }
     if (text) this.insert(text.replace(/\n$/, ''));
   }

@@ -33,30 +33,49 @@ const Md = (() => {
     if (rows[0].length !== rule.length) return null;
     while (last + 1 < lines.length && lines[last + 1].trim() && lines[last + 1].includes('|')) rows.push(split(lines[++last]));
     const n = Math.max(...rows.map(r => r.length)), align = rule.map(s => s.endsWith(':') ? s.startsWith(':') ? 'center' : 'right' : s.startsWith(':') ? 'left' : '');
-    rows.forEach(r => { while (r.length < n) r.push(''); });
-    for (let c = 0; c < n; c++) if (!align[c]) {
-      const all = rows.slice(1).map(r => r[c].replace(/\*/g, '').trim()).filter(s => s && s !== '-');
-      align[c] = all.length && all.every(s => NumCell.test(s)) ? 'right' : 'left';
-    }
-    return { rows, align, last };
+    rows.forEach(r => { while (r.length < n) r.push(''); }); const merged = findMerged(rows);
+    for (let c = 0; c < n; c++) if (!align[c]) align[c] = isNum(rows, merged, c) ? 'right' : 'left';
+    return { rows, align, last, merged };
+  }
+  // 제목 아래가 모두 숫자인 칸인지. 빈칸과 줄표, 가로로 합친 칸은 세지 않는다
+  function isNum(rows, merged, c) { const all = rows.slice(1).filter((_, i) => !merged.some(m => m.w > 1 && has(m, i + 1, c))).map(r => r[c].replace(/\*/g, '').trim()).filter(s => s && s !== '-'); return all.length > 0 && all.every(s => NumCell.test(s)); }
+
+  // ---- 합친 칸 { r, c, h, w }: 글은 왼쪽 위 칸에만 있고, 가려진 칸에는 <(왼쪽 칸과 합침)나 ^(위 칸과 합침)를 적는다. docs-format.md, PC용 Table.cs와 같은 규칙 ----
+  const has = (m, r, c) => r >= m.r && r < m.r + m.h && c >= m.c && c < m.c + m.w, meets = (a, b) => a.r < b.r + b.h && b.r < a.r + a.h && a.c < b.c + b.w && b.c < a.c + a.w;
+  const inside = m => { const o = []; for (let r = m.r; r < m.r + m.h; r++) for (let c = m.c; c < m.c + m.w; c++) o.push([r, c]); return o; }, first = (m, r, c) => r === m.r && c === m.c;
+  function findMerged(rows) {
+    const by = rows.map(() => []), n = new Map();
+    rows.forEach((l, r) => l.forEach((s, c) => { let m = s === '<' && c ? by[r][c - 1] : s === '^' && r ? by[r - 1][c] : null; if (!m) n.set(m = { r, c, h: 1, w: 1 }, 0); by[r][c] = m; n.set(m, n.get(m) + 1); m.h = Math.max(m.h, r - m.r + 1); m.w = Math.max(m.w, c - m.c + 1); }));
+    const o = [...n.keys()].filter(m => m.h * m.w > 1 && n.get(m) === m.h * m.w && inside(m).every(([r, c]) => by[r][c] === m));   // 네모가 아니면 그냥 글자
+    for (const m of o) for (const [r, c] of inside(m)) if (!first(m, r, c)) rows[r][c] = '';
+    for (const l of rows) l.forEach((s, c) => { if (s === '\\<' || s === '\\^') l[c] = s[1]; }); return o;
+  }
+  // 보이는 칸들. 합치지 않은 칸은 크기가 1
+  const spotAt = (merged, r, c) => merged.find(m => has(m, r, c)) || { r, c, h: 1, w: 1 };
+  // 엑셀이 함께 복사해 둔 웹문서의 합친 칸. 글이 옆 칸으로 넘쳐 보이는 것(mso-ignore)은 합친 것이 아니다
+  function spans(web) {
+    const t = web && new DOMParser().parseFromString(web, 'text/html').querySelector('table'), o = [], full = new Set(); if (!t) return o;
+    for (const [r, l] of [...t.rows].entries()) { let c = 0; for (const x of l.cells) { while (full.has(r + ' ' + c)) c++; let w = Math.max(1, x.colSpan), h = Math.max(1, x.rowSpan); if (w * h > 2000) return []; for (let y = 1; y < h; y++) for (let k = 0; k < w; k++) full.add((r + y) + ' ' + (c + k)); const at = c; c += w; const cut = /mso-ignore\s*:\s*([a-z-]+)/i.exec(x.getAttribute('style') || '')?.[1] || ''; if (/colspan/i.test(cut)) w = 1; if (/rowspan/i.test(cut)) h = 1; if (w * h > 1) o.push({ r, c: at, h, w }); } } return o;
   }
 
   // 표 창에서 쓰는 모양: 칸의 글과, 정해 둔 맞춤만(정하지 않은 칸은 빈 글)
-  function grid(raw) { const l = raw.split('\n'), t = table(l, 0); if (!t) return null; const r = split(l[1]); return { rows: t.rows, align: t.align.map((_, i) => { const s = r[i] || ''; return s.endsWith(':') ? s.startsWith(':') ? 'center' : 'right' : s.startsWith(':') ? 'left' : ''; }) }; }
-  function toTable(rows, align) {
+  function grid(raw) { const l = raw.split('\n'), t = table(l, 0); if (!t) return null; const r = split(l[1]); return { rows: t.rows, merged: t.merged, align: t.align.map((_, i) => { const s = r[i] || ''; return s.endsWith(':') ? s.startsWith(':') ? 'center' : 'right' : s.startsWith(':') ? 'left' : ''; }) }; }
+  function toTable(rows, align, merged = []) {
     const safe = s => s.replace(/\r/g, '').trim().replace(/\|/g, '\\|').replace(/[ \t]*\n[ \t]*/g, '<br>').replace(/\t/g, ' '), row = c => '| ' + c.join(' | ') + ' |';
-    const num = c => { const all = rows.slice(1).map(r => r[c].replace(/\*/g, '').trim()).filter(s => s && s !== '-'); return all.length && all.every(s => NumCell.test(s)); };
-    return [row(rows[0].map(safe)), row(align.map((a, c) => a === 'center' ? ':---:' : a === 'right' || !a && num(c) ? '---:' : a === 'left' ? ':---' : '---')), ...rows.slice(1).map(r => row(r.map(safe)))].join('\n');
+    const num = c => isNum(rows, merged, c), all = rows.map(r => r.map(safe).map(s => s === '<' || s === '^' ? '\\' + s : s)); for (const m of merged) for (const [r, c] of inside(m)) if (!first(m, r, c)) all[r][c] = c === m.c ? '^' : '<';
+    return [row(all[0]), row(align.map((a, c) => a === 'center' ? ':---:' : a === 'right' || !a && num(c) ? '---:' : a === 'left' ? ':---' : '---')), ...all.slice(1).map(row)].join('\n');
   }
   // 엑셀에서 복사한 글: 탭과 줄바꿈으로 나뉘고, 줄바꿈이 든 칸은 "로 묶여 온다
-  function tabs(s) {
+  function tabs(s, web) {
     s = norm(s).replace(/[\n\0]+$/, ''); const rows = [[]]; let i = 0;
     for (;;) {
       const q = /^"((?:[^"]|"")*)"(?=[\t\n]|$)/.exec(s.slice(i)); let v;
       if (q && /[\n\t"]/.test(q[1])) { v = q[1].replace(/""/g, '"'); i += q[0].length; } else { const m = /[\t\n]/.exec(s.slice(i)), e = m ? i + m.index : s.length; v = s.slice(i, e); i = e; }
       rows.at(-1).push(v.trim()); if (i >= s.length) break; if (s[i++] === '\n') rows.push([]);
     }
-    const n = Math.max(...rows.map(r => r.length)); rows.forEach(r => { while (r.length < n) r.push(''); }); return rows;
+    const n = Math.max(...rows.map(r => r.length)); rows.forEach(r => { while (r.length < n) r.push(''); });
+    // 가려진 칸 자리에 글이 있으면 줄이 어긋난 것이라 합치지 않는다
+    rows.merged = spans(web).filter(m => m.r < rows.length && m.c < n).map(m => ({ ...m, h: Math.min(m.h, rows.length - m.r), w: Math.min(m.w, n - m.c) })).filter(m => m.h * m.w > 1 && inside(m).every(([r, c]) => first(m, r, c) || !rows[r][c])); return rows;
   }
 
   // ---- 줄 안의 꾸밈: {t, b, i, s, m(형광펜), c(글씨 색), k(코드), u(주소), a(자동으로 파란 글), x(통째로 다루는 것)} ----
@@ -215,7 +234,7 @@ const Md = (() => {
     if (m = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(x)) return `<span class="atom file" contenteditable="false" data-x="${esc(x)}" data-file="${esc(fileOf(m[2]) || '')}">${esc(m[1])}</span>`;
     if (Rule.test(x)) return `<span class="atom rule" contenteditable="false" data-x="${esc(x)}"></span>`;
     const t = table(x.split('\n'), 0);
-    if (t) return `<div class="atom table" contenteditable="false" data-x="${esc(x)}"><table>${t.rows.map((r, i) => '<tr>' + r.map((c, k) => `<t${i ? 'd' : 'h'} style="text-align:${t.align[k]}">${c.split('\n').map(s => html(inline(s))).join('<br>')}</t${i ? 'd' : 'h'}>`).join('') + '</tr>').join('')}</table></div>`;
+    if (t) return `<div class="atom table" contenteditable="false" data-x="${esc(x)}"><table>${t.rows.map((r, i) => '<tr>' + r.map((c, k) => { const m = spotAt(t.merged, i, k); return !first(m, i, k) ? '' : `<t${i ? 'd' : 'h'}${m.w > 1 ? ` colspan="${m.w}"` : ''}${m.h > 1 ? ` rowspan="${m.h}"` : ''} style="text-align:${t.align[k]}">${c.split('\n').map(s => html(inline(s))).join('<br>')}</t${i ? 'd' : 'h'}>`; }).join('') + '</tr>').join('')}</table></div>`;
     return `<span class="atom" contenteditable="false" data-x="${esc(x)}">${esc(x)}</span>`;
   }
   function html(segs) {
@@ -275,7 +294,7 @@ const Md = (() => {
     for (const one of text.replace(/\[📎 /g, '[').split('\n')) {
       let l = one.trim();
       if (!l || onlyTags(l) || l.startsWith('```') || /^[-*_]{3,}$/.test(l) || isRuler(l)) continue;
-      if (l[0] === '|') l = split(l).filter(Boolean).join('  ').replace(/\n/g, ' ');
+      if (l[0] === '|') l = split(l).filter(c => c && c !== '<' && c !== '^').join('  ').replace(/\n/g, ' ');
       l = strip(l.replace(ImgAll, '[사진]').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^(#{1,6}|[-*+]|\d+\.|>)\s+(\[[ xX]\]\s*)?/, '')).trim();
       if (!l) continue;
       if (first && isTitle(name, sanitize(l))) { first = false; continue; }
@@ -288,6 +307,6 @@ const Md = (() => {
   const escFile = f => f.replace(/[%\s()#[\]]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
   const sameText = (a, b) => fixLinks(a, '') === fixLinks(b, '');
   const locked = t => /^```thync-lock$/m.test(t);
-  return { read, write, one, inline, html, render, row, cls, esc, norm, title, isTitle, sanitize, tags, brief, fixLinks, sameText, locked, table, escFile, style, add, safe, deep, urls, lone, grid, toTable, tabs, look };
+  return { read, write, one, inline, html, render, row, cls, esc, norm, title, isTitle, sanitize, tags, brief, fixLinks, sameText, locked, table, escFile, style, add, safe, deep, urls, lone, grid, toTable, tabs, spotAt, meets, inside, look };
 })();
 if (typeof module !== 'undefined') module.exports = Md;

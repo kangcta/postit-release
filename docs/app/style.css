@@ -226,6 +226,7 @@ mark{color:inherit;border-radius:2px}mark.yellow{background:#FFE033}mark.pink{ba
 .tagpop{min-width:150px;padding:5px}.tagpop>button{min-height:0;padding:6px 12px 6px 9px;font-size:15px}.tagpop>.on{background:var(--pick);font-weight:700}
 /* 제작자 로고 */
 .maker{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}.maker img{display:block;height:36px;width:auto}.hello .maker{border:0}.hello .maker img{height:40px;width:auto;margin:auto}
+.chk{width:26px;height:26px;margin-right:4px;border-radius:50%;border:2px solid #0006;background:#fff8;display:grid;place-items:center;flex:none}.chk.yes{background:var(--blue);border-color:var(--blue);color:#fff}.row .chk:not(.yes){border-color:var(--dim)}.pickBar .pill{min-height:40px;font-size:15px}.pickBar h1{flex:1}
 
 /* 카테고리와 태그 접기 */
 .lab{gap:0}.lab>button:first-child{flex:1;display:flex;align-items:center;justify-content:space-between;min-height:40px;text-align:left}.lab .ib{width:34px;height:34px}.lab>button:last-child{margin-right:0}.lab>button:only-child{padding-right:14px}.lab .foldl svg{width:14px;height:14px}

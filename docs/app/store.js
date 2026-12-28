@@ -316,6 +316,7 @@ class Store {
       await this._order(); await this._scan();
     });
   }
+  catIcon(cat, name) { return this.run(async () => { await this._color(cat + '/*icon', name); this.changed(); }); }
   catColorSet(cat, c) { return this.run(async () => { await this._color(cat + '/', c); this.notes.forEach(x => this.dress(x)); this.changed(); }); }
 
   // 화면 설정: { 이름: { v: 값, t: 바꾼 시각 } }. 이름마다 늦게 바꾼 쪽이 이기고, 모르는 이름은 그대로 둔다

@@ -41,6 +41,24 @@ const Md = (() => {
     return { rows, align, last };
   }
 
+  // 표 창에서 쓰는 모양: 칸의 글과, 정해 둔 맞춤만(정하지 않은 칸은 빈 글)
+  function grid(raw) { const l = raw.split('\n'), t = table(l, 0); if (!t) return null; const r = split(l[1]); return { rows: t.rows, align: t.align.map((_, i) => { const s = r[i] || ''; return s.endsWith(':') ? s.startsWith(':') ? 'center' : 'right' : s.startsWith(':') ? 'left' : ''; }) }; }
+  function toTable(rows, align) {
+    const safe = s => s.replace(/\r/g, '').trim().replace(/\|/g, '\\|').replace(/[ \t]*\n[ \t]*/g, '<br>').replace(/\t/g, ' '), row = c => '| ' + c.join(' | ') + ' |';
+    const num = c => { const all = rows.slice(1).map(r => r[c].replace(/\*/g, '').trim()).filter(s => s && s !== '-'); return all.length && all.every(s => NumCell.test(s)); };
+    return [row(rows[0].map(safe)), row(align.map((a, c) => a === 'center' ? ':---:' : a === 'right' || !a && num(c) ? '---:' : a === 'left' ? ':---' : '---')), ...rows.slice(1).map(r => row(r.map(safe)))].join('\n');
+  }
+  // 엑셀에서 복사한 글: 탭과 줄바꿈으로 나뉘고, 줄바꿈이 든 칸은 "로 묶여 온다
+  function tabs(s) {
+    s = norm(s).replace(/[\n\0]+$/, ''); const rows = [[]]; let i = 0;
+    for (;;) {
+      const q = /^"((?:[^"]|"")*)"(?=[\t\n]|$)/.exec(s.slice(i)); let v;
+      if (q && /[\n\t"]/.test(q[1])) { v = q[1].replace(/""/g, '"'); i += q[0].length; } else { const m = /[\t\n]/.exec(s.slice(i)), e = m ? i + m.index : s.length; v = s.slice(i, e); i = e; }
+      rows.at(-1).push(v.trim()); if (i >= s.length) break; if (s[i++] === '\n') rows.push([]);
+    }
+    const n = Math.max(...rows.map(r => r.length)); rows.forEach(r => { while (r.length < n) r.push(''); }); return rows;
+  }
+
   // ---- 줄 안의 꾸밈: {t, b, i, s, m(형광펜), c(글씨 색), k(코드), u(주소), a(자동으로 파란 글), x(통째로 다루는 것)} ----
   function close(s, mk, from) {
     for (let i = from; i + mk.length <= s.length; i++) { if (s[i] === '\\') { i++; continue; } if (s.startsWith(mk, i)) return i; }
@@ -270,6 +288,6 @@ const Md = (() => {
   const escFile = f => f.replace(/[%\s()#[\]]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
   const sameText = (a, b) => fixLinks(a, '') === fixLinks(b, '');
   const locked = t => /^```thync-lock$/m.test(t);
-  return { read, write, one, inline, html, render, row, cls, esc, norm, title, isTitle, sanitize, tags, brief, fixLinks, sameText, locked, table, escFile, style, add, safe, deep, urls, lone, look };
+  return { read, write, one, inline, html, render, row, cls, esc, norm, title, isTitle, sanitize, tags, brief, fixLinks, sameText, locked, table, escFile, style, add, safe, deep, urls, lone, grid, toTable, tabs, look };
 })();
 if (typeof module !== 'undefined') module.exports = Md;

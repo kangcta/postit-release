@@ -149,7 +149,7 @@ class Editor {
     if (e.isComposing) return; const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && !e.altKey) {
       if (k === 'z') { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); } else if (k === 'y') { e.preventDefault(); this.redo(); }
-      else if (k === 'b') { e.preventDefault(); this.style('b'); } else if (k === 'i') { e.preventDefault(); this.style('i'); }
+      else if (k === 'b') { e.preventDefault(); this.style('b'); } else if (k === 'i') { e.preventDefault(); this.style('i'); } else if (k === 'k') { e.preventDefault(); this.onlink?.(); }
     } else if (e.key === 'Tab') {
       const s = this.sel(); if (!s) return; e.preventDefault(); const us = this.all();
       for (let i = s.a[0]; i <= s.b[0]; i++) { const u = us[i]; if (!/bullet|num|task/.test(u.kind)) continue; this.replace(i, 1, [{ ...u, raw: null, pre: e.shiftKey ? u.pre.replace(/^( {1,2}|\t)/, '') : '  ' + u.pre }]); }
@@ -183,6 +183,32 @@ class Editor {
     const s = this.sel() || { a: [this.root.children.length - 1, 0], b: [this.root.children.length - 1, 0] }, us = this.all(), list = us.slice(s.a[0], s.b[0] + 1).filter(u => !/block|code/.test(u.kind)), on = list.length && list.every(u => u.kind === kind && (kind !== 'head' || u.pre.trim() === pre.trim())); let n = 0;
     for (let i = s.a[0]; i <= s.b[0]; i++) { const u = us[i]; if (/block|code/.test(u.kind)) continue; this.replace(i, 1, [on ? { kind: 'text', pre: '', segs: u.segs } : { kind, pre: kind === 'num' ? ++n + '. ' : pre, segs: u.segs }]); }
     this.put(s.a, s.b); this.touched();
+  }
+  heading() {   // 누를 때마다 크게, 중간, 작게, 보통
+    const s = this.sel() || { a: [this.root.children.length - 1, 0], b: [this.root.children.length - 1, 0] }, us = this.all(), ok = i => !/block|code/.test(us[i].kind); let n = 0;
+    for (let i = s.a[0]; i <= s.b[0]; i++) { if (!ok(i)) continue; n ||= us[i].kind === 'head' ? /#+/.exec(us[i].pre)[0].length + 1 : 1; this.replace(i, 1, [n > 3 ? { kind: 'text', pre: '', segs: us[i].segs } : { kind: 'head', pre: '#'.repeat(n) + ' ', segs: us[i].segs }]); }
+    this.put(s.a, s.b); this.touched();
+  }
+  // 커서가 있는 표의 글. 없으면 null
+  tableNow() { const s = this.sel(), u = s && this.all()[s.a[0]], x = u?.kind === 'block' && u.segs[0]?.x; return x && x.includes('\n') && Md.grid(x) ? x : null; }
+  putTable(old, md) {
+    const us = this.all(), at = this.sel()?.a[0] ?? us.length - 1, is = i => us[i]?.kind === 'block' && us[i].segs[0]?.x === old, i = old == null ? -1 : is(at) ? at : us.findIndex((_, k) => is(k)), t = { kind: 'block', pre: '', segs: [{ x: md }] }, gap = () => ({ kind: 'text', pre: '', segs: [] });
+    if (i >= 0) { this.replace(i, 1, [t]); this.put([i, 1]); return this.touched(); }
+    // 표 앞뒤는 한 줄 띄운다: 다른 프로그램에서 옆의 글까지 표로 읽지 않게
+    const bare = us[at].kind === 'text' && !us[at].segs.length, prev = bare ? us[at - 1] : us[at], next = us[at + 1], fresh = [...bare ? [] : [us[at]], ...prev && (prev.kind === 'block' || prev.segs.length) ? [gap()] : [], t, ...next?.kind === 'text' && !next.segs.length ? [] : [gap()], ...next ? [] : [gap()]];
+    this.replace(at, 1, fresh); this.put([at + fresh.indexOf(t) + (next ? 1 : 2), 0]); this.touched();
+  }
+  // 커서가 있는 링크나 고른 글. 여러 줄이면 첫 줄 자리에 새로 넣는다
+  linkNow() {
+    const s = this.sel() || { a: [this.root.children.length - 1, 1e9], one: true }, i = s.a[0], u = this.all()[i]; let at = 0;
+    for (const g of u.segs) { const n = g.x != null ? 1 : g.t.length; if (g.u && s.a[1] >= at && s.a[1] <= at + n && (s.one || s.b[0] === i && s.b[1] <= at + n)) return { i, from: at, to: at + n, name: g.t, url: g.u }; at += n; }
+    const same = !s.one && s.b[0] === i, t = same ? this.cut(u.segs, s.a[1], s.b[1]).map(g => g.x != null ? '' : g.t).join('').trim() : '', from = Math.min(s.a[1], this.len(u.segs)), w = /^https?:\/\/\S+$/.test(t);
+    return { i, from, to: same ? s.b[1] : from, name: w ? '' : t, url: w ? t : '' };
+  }
+  putLink(k, name, url) {
+    let i = k.i, u = this.all()[i]; if (!u) return; if (u.kind === 'block') { this.replace(i, 1, [u, { kind: 'text', pre: '', segs: [] }]); u = this.all()[++i]; k = { from: 0, to: 0 }; }
+    const segs = [], g = url ? { t: name.replace(/\[/g, '(').replace(/\]/g, ')'), u: url } : { t: name }; for (const x of [...this.cut(u.segs, 0, k.from), g, ...this.cut(u.segs, k.to)]) Md.add(segs, x);
+    this.replace(i, 1, [{ ...u, segs }]); this.put([i, k.from + g.t.length]); this.touched();
   }
   insert(md) {   // 커서 자리에 넣는다. 표와 여러 줄은 새 줄로
     const at = this.drop() || [this.root.children.length - 1, 1e9], us = Md.read(md), all = this.all(), [i, x] = at, u = all[i];

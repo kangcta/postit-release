@@ -178,3 +178,13 @@ mark{color:inherit;border-radius:2px}mark.yellow{background:#FFE033}mark.pink{ba
 /* 형광펜과 글씨 색 고르기 */
 .dot1{display:inline-block;width:18px;height:18px;border-radius:9px;margin-right:10px;vertical-align:-4px;border:1px solid #0003}
 .dot1.none1{background:linear-gradient(135deg,#fff 45%,#D9423C 45% 55%,#fff 55%)}
+
+/* 표, 이모티콘 창 */
+.size8{display:grid;grid-template-columns:repeat(8,24px);gap:4px;margin:8px 0}.size8 button{height:22px;border:1px solid #9a9a9a;background:#fff}.size8 .on{background:#BBD6F5}.size8 .on:nth-child(-n+8){background:#6FA3E0}
+.menu small{display:block;color:var(--dim);max-width:220px}
+.sheet{overflow:auto;max-height:55dvh;margin-top:10px;padding:1px}.sheet table{border-collapse:collapse}.sheet td{padding:0;border:1px solid #8c8c8c;vertical-align:top;height:1px}
+.box .sheet textarea{display:block;field-sizing:content;width:auto;min-width:120px;max-width:320px;min-height:38px;height:100%;box-sizing:border-box;border:0;border-radius:0;padding:7px 8px;resize:none;overflow:hidden;color:var(--ink)}
+@supports not (field-sizing:content){.box .sheet textarea{width:140px;height:auto}}
+.sheet tr:first-child td,.box .sheet tr:first-child textarea{background:var(--pick);font-weight:700}.sheet textarea:focus{outline:2px solid var(--blue);outline-offset:-1px}
+.faces{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:2px;max-height:45dvh;overflow-y:auto;margin-top:10px}.faces button{height:46px;font-size:27px;line-height:1;border-radius:8px;font-family:"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif}.faces button:hover{background:var(--hover)}.faces .on{background:#FBE9A0}.faces p{grid-column:1/-1}
+.doc .atom.table{cursor:pointer}

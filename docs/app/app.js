@@ -71,6 +71,7 @@ function menu(e, items, still) {
 document.addEventListener('pointerdown', e => { if (menuEl && !menuEl.contains(e.target)) shut(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
 const palette = (now, go) => h('div', { className: 'pals' }, COLORS.map(c => h('button', { title: c[1], ariaLabel: c[1], className: c[0] === now ? 'on' : '', style: `background:${c[3]}`, onclick: () => { shut(); go(c[0]); } })));
+const { tableSize, tableBox, emojiBox, linkBox } = sheets({ h, box, menu, shut, toast, sure });
 
 // 구글과 주고받는 일을 감싼다: 로그인이 풀리면 위쪽에 "다시 연결"이 나온다
 async function work(job, say) {
@@ -110,7 +111,7 @@ async function start() {
 }
 async function startDemo() { demo = true; const s = new Store(new DemoDrive(demoFiles())); await s.scan(); enter(s); }
 function enter(s) {
-  store = s; synced = Date.now(); s.onchange = () => { synced = Date.now(); if (!demo && takePrefs(s)) wear(); draw(); ring(); }; if (!demo) { takePrefs(s); theme(); } s.onstate = t => toast(t); s.busy = n => n === open && document.querySelector('.pane').contains(document.activeElement); Md.look.cardOf = u => set.noPreview ? null : s.cards.get(u);
+  store = s; synced = Date.now(); s.onchange = () => { synced = Date.now(); if (!demo && takePrefs(s)) wear(); draw(); ring(); }; if (!demo) { takePrefs(s); theme(); } s.onstate = t => toast(t); s.busy = n => n === open && !!(document.querySelector('.pane').contains(document.activeElement) || document.querySelector('.veil')); Md.look.cardOf = u => set.noPreview ? null : s.cards.get(u);
   s.oncards = () => { if (store !== s) return; draw(); if (open && !document.querySelector('.pane').contains(document.activeElement)) pane(); }; shell(); draw(); ring();
   if (scrap) { const x = scrap; scrap = null; scrapBox(x); } else if (location.hash === '#new') { history.replaceState(null, '', location.pathname); fresh(); }
 }
@@ -180,6 +181,7 @@ async function newCat(top) { const n = await askText(top ? '서브 카테고리 
 function catMenu(e, c) {
   menu(e, [!topOf(c) && ['서브 카테고리 만들기', () => newCat(c)],
     ['이름 바꾸기', async () => { const n = await askText('카테고리 이름 바꾸기', '', shortOf(c)), s = n && Md.sanitize(n.replace(/›/g, ' ')); if (s) await work(async () => { await store.renameCat(c, s); if (sel === c) pick(topOf(c) ? topOf(c) + SEP + s : s); }, '바꾸는 중'); }],
+    ['아이콘 변경', () => emojiBox(`'${shortOf(c)}' 아이콘 변경`, f => work(() => store.catIcon(c, f?.name)), true, store.colors[c + '/*icon'])],
     ['카테고리 없애기', async () => { if (await sure(`'${shortOf(c)}' 카테고리를 없앨까요?`, '안에 있는 문서는 미분류로 옮겨져요.', '없애기')) { await work(() => store.dropCat(c), '옮기는 중'); if (sel === c) pick('*'); } }], '-',
     h('div', { style: 'padding:4px 12px;font-size:13.5px' }, '카테고리 색'), palette(store.colors[c + '/'], k => work(() => store.catColorSet(c, k))), store.colors[c + '/'] && ['색 없애기', () => work(() => store.catColorSet(c, null))]]);
 }
@@ -321,7 +323,7 @@ function pane() {
   if (!n) return el.replaceChildren(h('p', {}, '문서를 누르면 여기에 통째로 보여요.', h('br'), '바로 고칠 수도 있어요.'));
   el.dataset.kind = String([n.locked, n.todo]);
   const body = h('div', { className: 'body' }), ro = store.readOnly(n), attach = async f => { if (f.size > 100e6) return toast('100MB보다 큰 파일은 붙일 수 없어요.'); const md = await work(() => store.attach(f), '올리는 중'); return md && Md.fixLinks(md, catOf(n.name)); };
-  el.replaceChildren(h('div', { className: 'head' }, ib('Close', '닫기', () => close(), 'backBtn'), h('b', {}, leafOf(n.name)), n.todo && !n.alarm ? null : ib(n.alarm ? 'BellOn' : 'Bell', bellTip(n), () => alarmBox(n), 'bell' + (n.alarm ? ' on1' : '')), ib('More', '메뉴', e => noteMenu(e, n)), ib('Trash', '휴지통으로 보내기', () => toss(n))), body,
+  el.replaceChildren(h('div', { className: 'head' }, ib('Close', '닫기', () => close(), 'backBtn'), h('b', {}, leafOf(n.name)), n.todo && !n.alarm ? null : ib(n.alarm ? 'BellOn' : 'Bell', bellTip(n), () => alarmBox(n), 'bell' + (n.alarm ? ' on1' : '')), ib('Trash', '휴지통으로 보내기', () => toss(n)), ib('More', '메뉴', e => noteMenu(e, n))), body,
     h('div', { className: 'foot' }, h('span', {}, '작성 ' + when(n.born)), h('span', {}, '수정 ' + when(n.edited))));
   const doc = h('div', { className: 'doc' });
   if (ro) {
@@ -338,9 +340,15 @@ function pane() {
       const s = ed.sel(); if (!s || s.one) return need(false);
       menu(e, list.map(([name, v = null, c]) => { const b = h('button', { role: 'menuitem', onclick: () => { shut(); ed.style(key, v); } }, h('i', { className: 'dot1' + (c ? '' : ' none1'), style: c ? 'background:' + c : '' }), name); b.onpointerdown = e => e.preventDefault(); return b; }), 1);
     }, 'hl', k);
-    const file = h('input', { type: 'file', multiple: true, hidden: true, onchange: e => { ed.files([...e.target.files]); e.target.value = ''; } });
-    body.before(h('div', { className: 'tools', role: 'toolbar', ariaLabel: '서식' }, t('Heading', '제목', () => ed.kind('head', '# ')), t('Bold', '굵게', () => need(ed.style('b'))), t('Strike', '취소선', () => need(ed.style('s'))), pens('Marker', '형광펜', 'm', '#FFE033', [['노랑 형광펜', 'yellow', '#FFE033'], ['분홍 형광펜', 'pink', '#FF96C2'], ['형광펜 지우기']]), pens('Ink', '글씨 색', 'c', '#D32F2F', [['빨강 글씨', 'red', '#D32F2F'], ['파랑 글씨', 'blue', '#1565C0'], ['글씨 색 지우기']]),
-      t('Task', '할일 네모', () => ed.kind('task', '- [ ] ')), t('Bullets', '점 목록', () => ed.kind('bullet', '- ')), t('Clip', '그림이나 파일 붙이기', () => file.click()), file));
+    const pick = accept => h('input', { type: 'file', multiple: true, accept, hidden: true, onchange: e => { ed.files([...e.target.files]); e.target.value = ''; } }), file = pick(''), pic = pick('image/*');
+    const sheet = async (old, t) => { const md = await tableBox(t, old == null); if (md && editor === ed) ed.putTable(old, md); };
+    const link = ed.onlink = async () => { const k = ed.linkNow(), r = await linkBox(k.name, k.url); if (r && editor === ed) ed.putLink(k, r.name, r.url); };
+    doc.addEventListener('dblclick', e => { const x = e.target.closest('.atom.table')?.dataset.x; if (x) sheet(x, Md.grid(x)); });
+    doc.addEventListener('click', e => { const l = e.target.closest('.atom.table') && e.target.closest('.l'); if (l) ed.put([[...doc.children].indexOf(l), 1]); });
+    // 단추의 종류와 차례는 PC용과 같다
+    body.before(h('div', { className: 'tools', role: 'toolbar', ariaLabel: '서식' }, t('Heading', '제목 (누를 때마다 크기가 바뀌어요)', () => ed.heading()), t('Bold', '굵게 (Ctrl+B)', () => need(ed.style('b'))), t('Strike', '취소선', () => need(ed.style('s'))), pens('Marker', '형광펜', 'm', '#FFE033', [['노랑 형광펜', 'yellow', '#FFE033'], ['분홍 형광펜', 'pink', '#FF96C2'], ['형광펜 지우기']]), pens('Ink', '글씨 색', 'c', '#D32F2F', [['빨강 글씨', 'red', '#D32F2F'], ['파랑 글씨', 'blue', '#1565C0'], ['글씨 색 지우기']]),
+      t('Task', '할일 (체크박스)', () => ed.kind('task', '- [ ] ')), t('Bullets', '목록', () => ed.kind('bullet', '- ')), t('Table', '표 (표를 누르고 이 단추를 누르면 그 표를 고쳐요)', e => { const x = ed.tableNow(); if (x) sheet(x, Md.grid(x)); else tableSize(e, (r, c) => sheet(null, { rows: Array.from({ length: r }, () => Array(c).fill('')), align: Array(c).fill('') })); }),
+      t('Smile', '이모티콘', () => emojiBox('이모티콘 넣기', f => ed.insert(f.text))), t('Link', '링크 (Ctrl+K)', link), t('Picture', '이미지 넣기', () => pic.click()), t('Clip', '파일 붙이기', () => file.click()), pic, file));
   }
   paint();
 }

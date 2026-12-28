@@ -160,6 +160,8 @@ class Store {
     const has = n => [...this.files.keys()].some(p => low(p) === low(n + '.md')) && low(n) !== low(self || '') || this.notes.some(o => !o.id && !o.dead && o.name !== self && low(o.name) === low(n));
     let n = want; for (let i = 2; has(n); i++) n = want + ' ' + i; return n;
   }
+  // 아직 아무것도 적지 않은 새 문서. given: 고른 태그처럼 처음부터 넣어 준 글
+  blank(n) { return !n.id && (!n.text.trim() || n.text === n.given); }
   create(cat, text = '', name = '') {   // name: 첫 줄 대신 쓸 제목
     const d = new Date(), two = x => String(x).padStart(2, '0');
     const base = name && Md.sanitize(name) || Md.title(text) || `메모 ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
@@ -182,7 +184,7 @@ class Store {
       }
     }
     if (!n.id) {
-      if (!text.trim()) return;   // 빈 새 문서는 올리지 않는다
+      if (this.blank(n)) return;   // 빈 새 문서는 올리지 않는다
       const temp = Temp.test(leafOf(n.name)), t = temp && Md.title(text);
       const name = this.free(t ? join(catOf(n.name), t) : n.name, n.name); n.name = name;
       await this.edit(Names.born, d => { d[name] = n.born; });   // 만든 시각과 색을 먼저 적어, PC에 뜰 때 맞아 있게 한다

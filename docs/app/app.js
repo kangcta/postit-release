@@ -84,7 +84,7 @@ async function work(job, say) {
 function status(s) { state = s; const b = document.querySelector('.again'); if (b) b.hidden = s !== 'login'; const f = document.querySelector('.sync'); if (f) f.textContent = line(); }
 const two = x => String(x).padStart(2, '0'), when = t => { const d = new Date(t); return `${d.getMonth() + 1}.${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`; };
 let synced = 0;
-const dirty = () => store ? store.waiting.size > 0 || store.notes.some(n => n.fresh || n.text !== n.base && !(n.base == null && !n.text.trim())) : false;
+const dirty = () => store ? store.waiting.size > 0 || store.notes.some(n => n.fresh || n.text !== n.base && !store.blank(n)) : false;
 const line = () => demo ? '연습용 메모예요. 저장되지 않아요.' : state === 'login' ? '다시 연결해야 해요' : state === 'bad' ? '아직 동기화하지 못했어요' : state || (dirty() ? '저장하는 중' : synced ? '동기화 완료 ' + when(synced).split(' ')[1] : '');
 
 // ---- 첫 화면 ----
@@ -95,10 +95,10 @@ function hello(err) {
     err ? h('div', { className: 'err', role: 'alert' }, err) : null,
     CONFIG.clientId ? h('button', { className: 'btn main1', onclick: signIn }, '구글 아이디로 로그인') : h('div', { className: 'err' }, '구글 로그인은 준비하는 중이에요.'),
     h('button', { className: 'btn', onclick: startDemo }, '연습용 메모로 둘러보기'),
-    h('small', {}, 'PC용 싱크메모와 같은 구글 아이디로 로그인하세요. 메모는 내 구글드라이브에만 저장되고, 싱크메모가 만든 파일만 볼 수 있어요. ', h('a', { href: 'https://memo.officeapplab.com/privacy.html', target: '_blank', rel: 'noopener' }, '개인정보처리방침')), maker())));
+    h('small', {}, 'PC용 싱크메모와 같은 구글 아이디로 로그인하세요. 메모는 내 구글드라이브에만 저장되고, 싱크메모가 만든 파일만 볼 수 있어요. ', h('a', { href: 'https://memo.officeapplab.com/privacy.html', target: '_blank', rel: 'noopener' }, '개인정보처리방침')), maker('-yellow'))));
 }
-// 만든 곳
-const maker = () => h('div', { className: 'maker' }, h('span', {}, '제작'), h('img', { src: 'icons/office.png', alt: 'Office App Lab' }));
+// 만든 곳의 로고. on: 바탕에 맞춘 것 ('' 밝은 바탕, '-dark' 어두운 바탕, '-yellow' 노란 바탕)
+const maker = on => h('div', { className: 'maker' }, h('img', { src: `icons/office${on}.png`, alt: 'Office App Lab' }));
 async function signIn() { try { await Login.ask(set.email); } catch (e) { return hello(e.message); } start(); }
 async function reconnect() { try { await Login.ask(set.email); } catch (e) { return toast(e.message); } if (await work(() => flush(), '맞추는 중') !== null) sync(); }
 async function start() {
@@ -160,13 +160,16 @@ const inCat = n => sel === '*' || sel[0] === '?' ? true : sel === '' ? !catOf(n.
 const dayKey = t => { const d = new Date(t); return d.getFullYear() * 1e4 + d.getMonth() * 100 + d.getDate(); };
 const seen = n => n.locked ? leafOf(n.name) : n.text;
 
+const Names1 = new Intl.Collator('ko', { numeric: true }), nameless = n => /^메모 \d{4}-\d\d-\d\d \d{6}( \d+)?$/.test(leafOf(n.name));   // 2월이 10월보다 앞에 오고, 제목 없는 메모가 맨 앞이다
 function shown() {
   let l = store.notes.filter(inCat); const q = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const has = t => q.every(w => t.toLowerCase().includes(w));
+  if (sel === '?trash') return store.bin.filter(t => has(t.from + '\n' + (Md.locked(t.text) ? '' : t.text)));
+  if (q.length) l = l.filter(n => has(n.name + '\n' + seen(n)));
   if (sel === '?alarm') return l.filter(n => n.alarm).sort((a, b) => Alarm.at(a.alarm) - Alarm.at(b.alarm));
   if (picks.length) l = l.filter(n => { const t = Md.tags(seen(n)).map(low); return picks.every(p => t.includes(low(p))); });
   if (day) l = l.filter(n => dayKey(n.born) === day);
-  if (q.length) l = l.filter(n => { const t = (n.name + '\n' + seen(n)).toLowerCase(); return q.every(w => t.includes(w)); });
-  const by = [(a, b) => a.edited < b.edited ? 1 : -1, (a, b) => a.born < b.born ? 1 : -1, (a, b) => leafOf(a.name).localeCompare(leafOf(b.name), 'ko')][set.sort];
+  const by = [(a, b) => a.edited < b.edited ? 1 : -1, (a, b) => a.born < b.born ? 1 : -1, (a, b) => { const [x, y] = [a, b].map(n => nameless(n) ? '' : leafOf(n.name)); return Names1.compare(x, y); }][set.sort];
   return l.sort((a, b) => (a.star || 1e9) - (b.star || 1e9) || by(a, b));
 }
 function draw() { if (!store || !document.querySelector('.shell')) return; side(); main(); head(); }
@@ -175,7 +178,7 @@ function side() {
   const el = document.querySelector('.side'), top = el.querySelector('.cats')?.scrollTop || 0, count = c => store.notes.filter(n => catOf(n.name) === c || c && topOf(catOf(n.name)) === c).length;
   const own = key => key && !/^[?*]/.test(key), cat = (key, icon, name, n, dot, cls = '') => { const b = h('button', { className: 'cat ' + cls + (sel === key ? ' on' : ''), onclick: () => pick(key), oncontextmenu: e => { if (own(key)) catMenu(e, key); } }, icon, h('span', { className: 'n' }, name), dot ? h('span', { className: 'd', style: 'background:' + dot }) : null, h('span', { className: 'c' }, n || '')); b.dataset.key = key; if (!own(key)) return b; b.draggable = true; b.drag = { cat: key }; return h('div', { className: 'catw' }, b, ib('More', shortOf(key) + ' 메뉴', e => catMenu(e, key))); };
   const ic = (n, c) => h('span', { html: svg(n), style: c ? 'color:' + c : '' });
-  const cats = h('div', { className: 'cats', role: 'group' }, cat('*', ic('Stack'), '전체', store.notes.length), cat('', ic('Tray'), '미분류', store.notes.filter(n => !catOf(n.name)).length, colorOf('gray')[4]),
+  const cats = h('div', { className: 'cats', role: 'group' }, cat('*', ic('Stack'), '전체', store.notes.length), cat('', ic('Tray'), '미분류', store.notes.filter(n => !catOf(n.name) && !n.todo).length, colorOf('gray')[4]),
     cat('?alarm', ic('Bell'), '알람', store.notes.filter(n => n.alarm).length), cat('?trash', ic('Trash'), '휴지통', store.bin.length),
     h('div', { className: 'lab' }, '카테고리', ib('Add', '카테고리 만들기', () => newCat(''))),
     store.tree().map(c => { const k = store.catColor(c), e = store.icon(c); return cat(c, e ? h('span', { className: 'e' }, e) : ic('FolderOn', colorOf(k || 'yellow')[4]), shortOf(c), count(c), k ? colorOf(k)[4] : null, topOf(c) ? 'sub' : ''); }));
@@ -236,7 +239,7 @@ function main() {
   const el = document.querySelector('.main'), was = el.querySelector('.list')?.scrollTop || 0, input = el.querySelector('.find input'), focus = input && document.activeElement === input;
   const trash = sel === '?trash', name = sel === '*' ? '전체' : sel === '' ? '미분류' : trash ? '휴지통' : sel === '?alarm' ? '알람' : sel;
   const top = h('header', { className: 'top' }, ib('Bullets', '카테고리', () => document.querySelector('.shell').classList.add('open'), 'menuBtn'), ib(set.fold ? 'MenuOpen' : 'MenuShut', '왼쪽 메뉴 접기', () => { set.fold = !set.fold; keep(); document.querySelector('.shell').classList.toggle('fold', set.fold); main(); }, 'foldBtn'), h('h1', {}, name),
-    trash ? store.bin.length ? h('button', { className: 'pill', onclick: async () => { if (await sure('휴지통을 비울까요?', '비운 문서는 구글드라이브의 휴지통에 30일 동안 남아 있어요.', '비우기')) work(() => store.purge(store.bin), '비우는 중'); } }, '비우기') : null
+    trash ? store.bin.length ? h('button', { className: 'pill', onclick: async () => { if (await sure(`휴지통의 문서 ${store.bin.length}개를 모두 비울까요?`, '비운 문서는 구글드라이브의 휴지통에 30일 동안 남아 있어요.', '비우기')) work(() => store.purge(store.bin), '비우는 중'); } }, '비우기') : null
       : [ib('Sort', '정렬', e => menu(e, ['최근 수정순', '최근 작성순', '제목 가나다순'].map((t, i) => [(set.sort === i ? '✓ ' : '') + t, () => { set.sort = i; keep(); main(); }]))), ib(set.rows ? 'Grid' : 'Bullets', set.rows ? '미리보기로 보기' : '제목으로 보기', () => { set.rows = !set.rows; keep(); main(); })],
     h('button', { className: 'sideBtn', type: 'button', role: 'switch', onclick: () => { set.side = !set.side; keep(); if (!set.side && open) close(); sided(); }, html: svg('Side', 20) + '<i></i>' }));
   const tags = new Map(); if (!trash && sel !== '?alarm') for (const n of store.notes.filter(inCat)) for (const t of Md.tags(seen(n))) { const k = low(t); tags.has(k) ? tags.get(k)[1]++ : tags.set(k, [t, 1]); }
@@ -248,8 +251,8 @@ function main() {
   el.replaceChildren(h('div', { className: 'again', hidden: state !== 'login' }, h('span', {}, '구글 연결 시간이 끝났어요.'), h('button', { onclick: reconnect }, '다시 연결')), top, ...find ? [find] : [], bar, box1); sided(); list(); box1.scrollTop = was; if (focus) input.focus();
 }
 function list() {
-  const el = document.querySelector('.list'), trash = sel === '?trash', l = trash ? store.bin : shown(); el.className = 'list' + (set.rows || trash ? '' : ' cards');
-  if (!l.length) return el.replaceChildren(h('div', { className: 'none' }, trash ? '휴지통이 비어 있어요.' : query || picks.length || day ? '찾는 문서가 없어요.' : sel === '?alarm' ? '알람을 맞춘 문서가 없어요. 문서를 열고 종을 눌러 맞춰 보세요.' : '아직 문서가 없어요. 노란 단추를 눌러 새 문서를 만들어 보세요.'));
+  const el = document.querySelector('.list'), trash = sel === '?trash', l = shown(); el.className = 'list' + (set.rows || trash ? '' : ' cards');
+  if (!l.length) return el.replaceChildren(h('div', { className: 'none' }, trash && !store.bin.length ? '휴지통이 비어 있어요.' : query.trim() || picks.length || day ? '찾는 문서가 없어요.' : sel === '?alarm' ? '알람을 맞춘 문서가 없어요. 문서를 열고 종을 눌러 맞춰 보세요.' : '아직 문서가 없어요. 노란 단추를 눌러 새 문서를 만들어 보세요.'));
   if (sel === '?alarm') {
     let g = -1; const now = new Date();
     el.replaceChildren(...l.flatMap(n => { const k = Alarm.group(n.alarm, now), one = (set.rows ? row : card)(n); return k === g ? [one] : [h('h2', { className: 'grp' + (k ? '' : ' late') }, Alarm.groups[g = k]), one]; }), store.ringing.some(a => a.todo != null) ? h('p', { className: 'none', style: 'padding:24px 0' }, '할일마다 맞춘 알람은 PC용에서 볼 수 있어요.') : '');
@@ -281,7 +284,7 @@ async function toss(n) {
 }
 // ---- 공유와 불러오기 ----
 const shareItems = n => {
-  const name = /^메모 \d{4}-\d\d-\d\d \d{6}( \d+)?$/.test(leafOf(n.name)) ? '메모' : leafOf(n.name), go = f => () => bodyOf(n).trim() ? f(name, bodyOf(n)) : toast('빈 메모예요. 내용을 적은 뒤 공유해 주세요.');
+  const name = nameless(n) ? '메모' : leafOf(n.name), go = f => () => bodyOf(n).trim() ? f(name, bodyOf(n)) : toast('빈 메모예요. 내용을 적은 뒤 공유해 주세요.');
   return [['싱크메모로 보내기 (파일로 저장)', go((a, t) => share.send(a, t, store.colorOf(n.name, n.own)))], '-', ['그림으로 복사 (카톡에 Ctrl+V)', go(share.picture)], ['PDF로 저장 (인쇄 창에서 "PDF로 저장")', go(share.pdf)], ['웹문서(html)로 저장', go(share.html)]];
 };
 // 받은 파일(싱크메모에서 보낸 파일, md, txt)로 새 메모를 만든다. 원래 있던 메모는 건드리지 않는다
@@ -414,10 +417,11 @@ function ring() {
 setInterval(ring, 3000);
 
 // ---- 문서 칸 ----
-function fresh() { const c = sel === '*' || sel[0] === '?' ? '' : sel, n = store.create(c); show(n); editor?.put([0, 0]); document.querySelector('textarea.raw')?.focus(); }
+// 태그를 고른 채 만들면 그 태그를 붙이고, 날짜와 검색은 푼다. 그래야 새 문서가 목록에 보인다
+function fresh() { const c = sel === '*' || sel[0] === '?' ? '' : sel, n = store.create(c); if (picks.length) n.text = n.given = '\n\n#' + picks.join(' #'); day = null; query = ''; const q = document.querySelector('.find input'); if (q) q.value = ''; show(n); editor?.put([0, 0]); document.querySelector('textarea.raw')?.focus(); }
 function close(redraw = true) {
   const n = open; open = null; editor = null; clearTimeout(saveTimer); if (!n) return;
-  if (!n.id && !n.text.trim()) { n.dead = true; store.notes = store.notes.filter(x => x !== n); } else if (!n.dead && !store.readOnly(n)) work(() => store.finish(n)).then(() => { if (open !== n && !n.fresh) store.forget(n); });
+  if (store.blank(n)) { n.dead = true; store.notes = store.notes.filter(x => x !== n); } else if (!n.dead && !store.readOnly(n)) work(() => store.finish(n)).then(() => { if (open !== n && !n.fresh) store.forget(n); });
   if (redraw) { pane(); draw(); }
 }
 function show(n, again) { if (open === n && !again) return; if (open && open !== n) close(false); open = n; pane(); draw(); }
@@ -562,9 +566,10 @@ function howTo() {
 
 // ---- 옵션 ----
 function options() {
-  const c = (k, t, go) => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: set[k], onchange: e => { set[k] = e.target.checked; keep(); go(); } }), t);
-  box('옵션', h('div', {}, c('dark', '블랙모드', () => { theme(); document.querySelector('.sun').innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); }), c('raw', '마크다운 문법으로 편집하기 (저장은 항상 .md로 됩니다.)', () => { if (open) pane(); }), c('quiet', '알람이 울릴 때 소리 내지 않기', () => { if (set.quiet) hush(); }), c('noPreview', '링크 미리보기 카드 보이지 않기', () => { draw(); if (open) pane(); }), h('p', { style: 'font-size:13.5px;margin:6px 0 0' }, '설정은 구글드라이브에 저장돼서 다른 기기에서도 같아요.'),
-    h('div', { className: 'chips', style: 'margin-top:10px' }, h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); howTo(); } }, '스크랩 단추 만들기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); importPick(); } }, '문서 불러오기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); masterBox(); } }, '마스터 비밀번호')), maker()), [['닫기', null, 1]]);
+  // not: 저장하는 값과 문구의 뜻이 반대인 것(quiet, noPreview). PC용의 문구와 같다
+  const c = (k, t, go, not) => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: set[k] !== !!not, onchange: e => { set[k] = e.target.checked !== !!not; keep(); go(); } }), t);
+  box('옵션', h('div', {}, c('dark', '블랙모드', () => { theme(); document.querySelector('.sun').innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); document.querySelector('.maker').replaceWith(maker(set.dark ? '-dark' : '')); }), c('raw', '마크다운 문법으로 편집하기 (저장은 항상 .md로 됩니다.)', () => { if (open) pane(); }), c('quiet', '알람이 울릴 때 소리 내기', () => { if (set.quiet) hush(); }, true), c('noPreview', '링크를 붙이면 미리보기 카드로 보이기', () => { draw(); if (open) pane(); }, true), h('p', { style: 'font-size:13.5px;margin:6px 0 0' }, '설정은 구글드라이브에 저장돼서 다른 기기에서도 같아요.'),
+    h('div', { className: 'chips', style: 'margin-top:10px' }, h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); howTo(); } }, '스크랩 단추 만들기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); importPick(); } }, '문서 불러오기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); masterBox(); } }, '마스터 비밀번호')), maker(set.dark ? '-dark' : '')), [['닫기', null, 1]]);
 }
 
 // ---- 시작 ----

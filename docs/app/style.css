@@ -155,12 +155,13 @@ mark{color:inherit;border-radius:2px}mark.yellow{background:#FFE033}mark.pink{ba
 .hello small{display:block;margin-top:22px;font-size:14px;line-height:1.6}.hello a{color:inherit}
 .err{background:#fff;border-radius:9px;padding:10px 14px;margin:12px 0;color:#A3201B}
 
-.menuBtn,.backBtn{display:none!important}
+.menuBtn{display:none!important}
+@media(min-width:1081px){.backBtn{order:9}}
 /* 오른쪽 문서 칸 단추. 끄면 문서가 옆에서 나온다 */
 .sideBtn{display:flex;align-items:center;gap:7px;padding:8px 4px;flex:none}.sideBtn i{width:42px;height:22px;border-radius:11px;background:#B9B4A5;position:relative}.dark .sideBtn i{background:#5A5A5A}
 .sideBtn i::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:8px;background:#fff;transition:left .15s}.sideBtn.on i{background:#3B6FB5}.sideBtn.on i::after{left:23px}
-.noside .pane{position:fixed;inset:0 0 0 auto;width:min(620px,100%);z-index:20;box-shadow:-8px 0 30px #0003}.noside .pane.empty{display:none}.noside .backBtn{display:grid!important}
-@media(max-width:1080px){.sideBtn{display:none}.shell,.shell.fold{grid-template-columns:56px 220px minmax(0,1fr)}.shell.noside{grid-template-columns:56px 220px minmax(0,1fr)}.shell.fold,.shell.noside.fold{grid-template-columns:56px 0 minmax(0,1fr)}.pane{position:fixed;inset:0 0 0 auto;width:min(620px,100%);z-index:20;box-shadow:-8px 0 30px #0003}.pane.empty{display:none}.backBtn{display:grid!important}}
+.noside .pane{position:fixed;inset:0 0 0 auto;width:min(620px,100%);z-index:20;box-shadow:-8px 0 30px #0003}.noside .pane.empty{display:none}
+@media(max-width:1080px){.sideBtn{display:none}.shell,.shell.fold{grid-template-columns:56px 220px minmax(0,1fr)}.shell.noside{grid-template-columns:56px 220px minmax(0,1fr)}.shell.fold,.shell.noside.fold{grid-template-columns:56px 0 minmax(0,1fr)}.pane{position:fixed;inset:0 0 0 auto;width:min(620px,100%);z-index:20;box-shadow:-8px 0 30px #0003}.pane.empty{display:none}}
 @media(max-width:720px){
   .shell,.shell.fold,.shell.noside,.shell.noside.fold{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 58px}
   .rail{grid-row:2;flex-direction:row;justify-content:space-around;padding:0 6px;border-top:1px solid var(--line)}.rail .gap,.rail .wide{display:none}
@@ -210,4 +211,4 @@ mark{color:inherit;border-radius:2px}mark.yellow{background:#FFE033}mark.pink{ba
 .ghost{position:fixed;left:-999px;top:0;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:7px 12px;border-radius:7px;background:#FBE98A;color:#282828;font-weight:700}
 .tagpop{min-width:150px;padding:5px}.tagpop>button{min-height:0;padding:6px 12px 6px 9px;font-size:15px}.tagpop>.on{background:var(--pick);font-weight:700}
 /* 제작자 로고 */
-.maker{display:flex;align-items:center;gap:12px;margin-top:22px;padding-top:14px;border-top:1px solid var(--line);font-size:13px;color:var(--dim)}.maker img{height:36px!important;width:auto!important;box-sizing:content-box;padding:6px 12px;background:#fff;border-radius:9px}.hello .maker{justify-content:center;border:0;color:inherit}
+.maker{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}.maker img{display:block;height:36px;width:auto}.hello .maker{border:0}.hello .maker img{height:40px;width:auto;margin:auto}

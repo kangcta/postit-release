@@ -365,6 +365,7 @@ async function tap(e) {   // 글 안의 링크, 태그, 그림, 파일
 
 // ---- 스크랩 ----
 async function scrapBox(x) {
+  if (x.archive) return archiveBox(x);
   let { title = '', text = '', url = '', pics = [] } = x; text = Md.norm(text).trim();
   if (!url) { const m = /https?:\/\/[^\s<>"]+/.exec(text); if (m) { url = m[0]; text = text.replace(url, '').trim(); } }   // 안드로이드는 주소를 글 속에 넣어 보내기도 한다
   if (!title && url && text && !text.includes('\n') && text.length < 120) { title = text; text = ''; } if (title && text === title) text = '';
@@ -390,6 +391,25 @@ async function scrapBox(x) {
   if (info && md.url === url) await work(() => store.saveCard(Store.link('x', url).slice(4, -1), info));
   const n = store.create(md.cat, [md.head, md.quote, ...shots, md.link, md.tags].filter(Boolean).join('\n\n')); sel = sel[0] === '?' ? '*' : sel; picks = []; query = ''; day = null;
   const ok = await work(async () => { await store.save(n); return true; }, '저장하는 중'); draw(); if (ok) toast('스크랩을 저장했어요.', '열기', () => show(n));
+}
+// 크롬 확장앱이 페이지를 통째로 담아 보낸 것: archive { at, parts: [마크다운], missed }. 본문의 pic:번호 자리에 올린 그림의 경로를 넣는다. 긴 글은 parts대로 문서를 나눈다.
+async function archiveBox(x) {
+  const { url = '', pics = [], archive: a } = x, parts = (Array.isArray(a.parts) ? a.parts : []).map(p => Md.norm(String(p)).trim()).filter(Boolean); if (!parts.length) return toast('이 페이지에서 담을 글을 찾지 못했어요.');
+  const f = { title: h('input', { value: x.title || '', maxLength: 200 }), cat: catSelect(x.cat ?? (store.cats.includes(set.scrapCat) ? set.scrapCat : '')), tags: h('input', { value: x.tags || '', placeholder: '띄어쓰기로 여러 개', autocapitalize: 'off' }) }, lab = (t, e) => h('label', {}, t, e);
+  const size = parts.join('').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\s/g, '').length, miss = +a.missed || 0;
+  const md = await box('아카이브', h('div', {}, h('p', {}, `본문 약 ${size.toLocaleString()}자, 그림 ${pics.length}장` + (miss ? ` (${miss}장은 못 가져옴)` : '') + (parts.length > 1 ? `. 글이 길어서 문서 ${parts.length}개로 나눠요.` : '')), lab('제목', f.title), lab('카테고리', f.cat), lab('태그', f.tags)),
+    [['그만두기', null], ['저장', () => ({ title: f.title.value.trim().replace(/\s+/g, ' ') || (/^https?:/i.test(url) ? new URL(url).hostname : '아카이브'), cat: f.cat.value, tags: f.tags.value.split(/[\s,#]+/).map(k => k.replace(/[^\p{L}\p{M}\p{N}_/-]/gu, '')).filter(k => /\p{L}/u.test(k)).map(k => '#' + k).join(' ') }), 1]]);
+  if (!md) return; set.scrapCat = md.cat; keep();
+  const again = { ...x, title: md.title, cat: md.cat, tags: f.tags.value, done: x.done || [] }, two = n => String(n).padStart(2, '0'), d = new Date(a.at), at = isNaN(d) ? new Date() : d;
+  // 끊기면 이미 올린 그림은 두고 이어서 올린다
+  if (pics.length && !await work(async () => { for (let i = again.done.length; i < pics.length; i++) { toast(`그림을 올리는 중이에요 (${i + 1}/${pics.length}). 창을 닫지 마세요.`); again.done.push(await store.attach(pics[i])); } return true; }, '그림을 올리는 중')) return scrapBox(again);
+  const head = `> 보관한 날: ${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}` + (/^https?:/i.test(url) ? '\n> 원본: ' + Store.link(md.title, url) : ''), made = [];
+  for (const [i, p] of parts.entries()) {
+    const body = p.replace(/!\[([^\]]*)\]\(pic:(\d+)\)/g, (_, t, k) => { const m = /\]\((.+)\)$/.exec(again.done[k] || ''); return m ? `![${t || '이미지'}](${m[1]})` : ''; }), name = parts.length > 1 ? `${md.title} (${i + 1}/${parts.length})` : md.title;
+    made.push(store.create(md.cat, Md.fixLinks([Md.write([{ kind: 'head', pre: '# ', segs: [{ t: name }] }]), head, body, md.tags].filter(Boolean).join('\n\n'), md.cat)));
+  }
+  sel = sel[0] === '?' ? '*' : sel; picks = []; query = ''; day = null;
+  const ok = await work(async () => { for (const n of made) await store.save(n); return true; }, '저장하는 중'); draw(); if (ok) toast('아카이브를 저장했어요.', '열기', () => show(made[0]));
 }
 // 즐겨찾기 단추나 공유 메뉴로 들어온 것. 주소의 # 뒤는 서버로 가지 않는다.
 async function incoming() {

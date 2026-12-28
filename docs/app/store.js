@@ -1,0 +1,328 @@
+// 저장 폴더의 규칙: 문서, 카테고리, 색, 별표, 만든 시각, 휴지통, 수정기록. PC용 Store.cs, Cloud.cs와 같은 파일을 읽고 쓴다.
+// 여기는 화면을 모른다. 바뀌면 onchange를 부른다.
+const Names = {
+  color: '포스트잇 색상.json', born: '포스트잇 만든 시각.json', order: '포스트잇 카테고리.json', alarm: '싱크메모 알람.json', tasks: '싱크메모 구글할일.json',
+  lock: '싱크메모 잠금.json', trash: '휴지통', trashInfo: '휴지통/휴지통 정보.json', history: '.포스트잇 수정기록', mark: '.싱크메모 폴더'
+};
+const OURS = ['images', 'files', '포스트잇_이미지', '싱크메모_첨부파일'], SEP = ' › ';
+const catOf = n => n.includes('/') ? n.slice(0, n.lastIndexOf('/')) : '', leafOf = n => n.slice(n.lastIndexOf('/') + 1), join = (c, l) => c ? c + '/' + l : l;
+const topOf = c => { const i = c.indexOf(SEP); return i <= 0 ? '' : c.slice(0, i); }, shortOf = c => topOf(c) ? c.slice(topOf(c).length + SEP.length) : c;
+const Temp = /^메모 \d{4}-\d\d-\d\d \d{6}( \d+)?$/;   // 아직 제목이 없는 메모의 이름
+const stamp = d => d.toISOString().slice(0, 19) + 'Z';
+const low = s => s.normalize('NFC').toLowerCase();
+
+class Store {
+  notes = []; cats = []; colors = {}; bornMap = {}; alarms = {}; tasks = {}; trashInfo = {}; bin = [];
+  files = new Map(); dirs = new Map(); texts = new Map(); pics = new Map();
+  onchange = () => { }; onstate = () => { }; token = null; ready = false;
+  constructor(drive) { this.drive = drive; }
+
+  // ---- 읽기 ----
+  // 구글에 쓰는 일과 읽는 일은 모두 한 줄로 세운다
+  line = Promise.resolve();
+  run(job) { const p = this.line.then(job); this.line = p.catch(() => { }); return p; }
+
+  scan() { return this.run(() => this._scan()); }
+  async poll() {
+    return this.run(async () => {
+      const c = await this.drive.changes(this.token);
+      if (c.any) await this._scan(); else this.token = c.token;
+    });
+  }
+  async _scan() {
+    const token = await this.drive.mark(), all = await this.drive.list();
+    const kids = new Map(); all.sort((a, b) => a.createdTime < b.createdTime ? -1 : a.createdTime > b.createdTime ? 1 : a.id < b.id ? -1 : 1);
+    for (const i of all) { const p = i.parents?.[0]; if (p) kids.has(p) ? kids.get(p).push(i) : kids.set(p, [i]); }
+    // 표시(appProperties)가 있는 폴더가 먼저다. 안 보이면 이름으로 찾는다.
+    const isDir = i => i.mimeType === FOLDER, ids = new Set(all.map(i => i.id));
+    const root = all.find(i => isDir(i) && i.appProperties?.thync) || all.find(i => isDir(i) && i.name === '싱크메모' && !ids.has(i.parents?.[0]));
+    if (!root) { const e = new Error('nofolder'); e.nofolder = true; throw e; }
+    this.files = new Map(); this.dirs = new Map([['', root]]);
+    const walk = (d, at) => {
+      for (const i of kids.get(d.id) || []) {
+        const p = join(at, i.name);
+        if (isDir(i)) { if (!this.dirs.has(p)) this.dirs.set(p, i); walk(i, p); }   // 이름이 같은 폴더가 둘이면 먼저 것으로 모아 본다
+        else if (i.md5Checksum && !this.files.has(p)) this.files.set(p, i);
+      }
+    };
+    walk(root, '');
+    const [colors, born, order, alarms, tasks, info] = await Promise.all([Names.color, Names.born, Names.order, Names.alarm, Names.tasks, Names.trashInfo].map(p => this.map(p)));
+    // 읽지 못한 것(undefined)은 앞서 읽은 것을 그대로 쓴다
+    this.colors = colors ?? this.colors; this.bornMap = born ?? this.bornMap; this.alarms = alarms ?? this.alarms; this.tasks = tasks ?? this.tasks; this.trashInfo = info ?? this.trashInfo;
+    const at = Array.isArray(order) ? order.map(low) : [];
+    const rank = c => { const i = at.indexOf(low(c)); return i < 0 ? 1e9 : i; };
+    this.cats = [...this.dirs.keys()].filter(d => d && !d.includes('/') && d !== Names.trash && !/^[.$]/.test(d) && !OURS.includes(d)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, 'ko'));
+    const list = [...this.files].filter(([p, i]) => /\.md$/i.test(p) && (i.size || 0) <= 300000 && (!p.includes('/') || this.cats.includes(catOf(p))));
+    const gone = [...this.files].filter(([p]) => /\.md$/i.test(p) && catOf(p) === Names.trash);
+    await this.each([...list, ...gone], async ([p, i]) => { await this.text(i); });
+
+    const old = new Map(this.notes.map(n => [n.id, n]));
+    const next = list.map(([p, i]) => {
+      const name = p.slice(0, -3), n = old.get(i.id) || { id: i.id }; old.delete(i.id);
+      n.name = name; n.born = this.bornMap[name] || n.born || i.createdTime; n.edited = i.modifiedTime;
+      const text = this.texts.get(i.id).text;
+      // 여기서 고치는 중인 문서는 덮어쓰지 않는다. 저장할 때 견준다(save).
+      if (n.text === undefined || n.text === n.base) n.text = text, n.base = text, n.md5 = i.md5Checksum;
+      return this.dress(n);
+    });
+    // 드라이브에서 사라졌지만 여기서 고치던 문서와, 아직 올리지 못한 새 문서는 남긴다
+    for (const n of old.values()) if (!n.dead && n.text !== n.base) { n.id = null; n.base = null; next.push(n); }
+    for (const n of this.notes) if (!n.id && !n.dead && !next.includes(n)) next.push(n);
+    this.notes = next;
+    this.bin = gone.map(([p, i]) => { const leaf = leafOf(p).slice(0, -3), [from, color, born] = (this.trashInfo[leaf] || leaf).split('\n'); return { leaf, from, color: color || null, born: born || null, text: this.texts.get(i.id).text, item: i, path: p }; }).sort((a, b) => a.item.modifiedTime < b.item.modifiedTime ? 1 : -1);
+    this.token = token; this.ready = true; this.onchange();
+  }
+  async each(list, job) { let k = 0; await Promise.all(Array.from({ length: 8 }, async () => { while (k < list.length) await job(list[k++]); })); }
+  async text(i) {
+    const had = this.texts.get(i.id); if (had && had.md5 === i.md5Checksum) return had.text;
+    const text = Md.norm(await (await this.drive.blob(i.id)).text()); this.texts.set(i.id, { md5: i.md5Checksum, text }); return text;
+  }
+  async map(p) {
+    const i = this.files.get(p); if (!i) return p === Names.order ? [] : {};
+    try { return JSON.parse(await this.text(i)); } catch (e) { if (e instanceof SyntaxError) return undefined; throw e; }
+  }
+  // 색, 별표, 알람을 문서에 입힌다
+  dress(n) {
+    n.own = this.colors[n.name]; n.star = +this.colors[n.name + '*star'] || 0; n.todo = n.born in this.tasks;
+    n.locked = Md.locked(n.text);
+    n.alarm = null; for (const v of Object.values(this.alarms)) { const p = String(v).split('\n'); if (p[0] !== 'todo' && p.length > 5 && (p[1] ? p[1] === n.born : p[0] === n.name)) n.alarm = { due: p[3] || p[2], repeat: p[4] }; }
+    return n;
+  }
+  catColor(c) { return c ? this.colors[c + '/'] || (topOf(c) ? this.colors[topOf(c) + '/'] : null) || null : null; }
+  colorOf(name, own) { return own && own !== 'cat' ? own : this.catColor(catOf(name)) || (catOf(name) ? 'yellow' : 'gray'); }
+  icon(c) { const v = this.colors[c + '/*icon']; try { return v ? String.fromCodePoint(...v.split('-').map(h => parseInt(h, 16))) + (v.includes('-') ? '' : '\uFE0F') : null; } catch { return null; } }
+  tree() { const tops = []; for (const c of this.cats) { const t = topOf(c) || c; if (!tops.includes(t)) tops.push(t); } return tops.flatMap(t => [t, ...this.cats.filter(c => topOf(c) === t)]); }
+  readOnly(n) { return n.locked || n.todo; }
+
+  // ---- 쓰기 ----
+  async dirId(p) {
+    if (this.dirs.has(p)) return this.dirs.get(p).id;
+    const d = await this.drive.dir(leafOf(p), await this.dirId(catOf(p))); this.dirs.set(p, d);
+    // PC용은 이 표시가 없는 images, files를 카테고리로 볼 수 있다
+    if (p === 'images' || p === 'files') this.files.set(p + '/' + Names.mark, await this.drive.put('싱크메모가 문서에 붙인 그림과 파일을 모아 두는 폴더예요. 이 파일은 지우지 마세요.\r\n', { name: Names.mark, parent: d.id, type: 'application/octet-stream' }));
+    return d.id;
+  }
+  async write(p, data, type) {
+    const had = this.files.get(p), i = await this.drive.put(data, had ? { id: had.id, type } : { name: leafOf(p), parent: await this.dirId(catOf(p)), type });
+    this.files.set(p, i); if (typeof data === 'string') this.texts.set(i.id, { md5: i.md5Checksum, text: Md.norm(data) }); return i;
+  }
+  // 여러 기기가 함께 쓰는 파일: 가장 새 내용을 받아 그 항목만 고친다. 읽지 못하면 덮어쓰지 않는다.
+  async edit(p, change, empty = {}) {
+    const had = this.files.get(p); let d = empty;
+    if (had) {
+      const now = await this.drive.find(had.id);
+      if (now) { this.files.set(p, now); d = JSON.parse(await this.text(now)); } else this.files.delete(p);
+    }
+    const was = JSON.stringify(d); d = change(d) || d;
+    if (JSON.stringify(d) !== was) await this.write(p, JSON.stringify(d), 'application/json');
+    return d;
+  }
+  async shift(from, to) {   // 파일을 옮긴다
+    const i = this.files.get(from); if (!i) return;
+    const old = this.files.get(to); if (old && old.id !== i.id) await this.drive.trash(old.id);
+    const m = await this.drive.move(i, leafOf(to), await this.dirId(catOf(to))); this.files.delete(from); this.files.set(to, m); return m;
+  }
+  free(want, self) {
+    const has = n => [...this.files.keys()].some(p => low(p) === low(n + '.md')) && low(n) !== low(self || '') || this.notes.some(o => !o.id && !o.dead && o.name !== self && low(o.name) === low(n));
+    let n = want; for (let i = 2; has(n); i++) n = want + ' ' + i; return n;
+  }
+  create(cat, text = '') {
+    const d = new Date(), two = x => String(x).padStart(2, '0');
+    const base = Md.title(text) || `메모 ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
+    const n = this.dress({ id: null, name: this.free(join(cat, base)), text, base: null, born: stamp(d), edited: d.toISOString() });
+    this.notes.push(n); this.onchange(); return n;
+  }
+
+  save(n) { return this.run(() => this._save(n)); }
+  async _save(n) {
+    if (n.dead || n.text === n.base || this.readOnly(n)) return;
+    const text = n.text;
+    if (n.id) {
+      const now = await this.drive.find(n.id);
+      if (!now) { n.id = null; n.base = null; this.files.delete(n.name + '.md'); }   // 다른 곳에서 지웠지만 여기서 고쳤으면 고친 쪽을 남긴다
+      else if (now.md5Checksum !== n.md5) {
+        const theirs = await this.text(now);
+        if (Md.locked(theirs)) throw Object.assign(new Error('이 문서는 다른 기기에서 잠겼어요. 여기서 고친 내용은 올리지 않았어요.'), { stop: true });
+        if (theirs.trim() && !Md.sameText(theirs, text) && !Md.sameText(theirs, n.base || '')) await this.copy(n, theirs);
+      }
+    }
+    if (!n.id) {
+      if (!text.trim()) return;   // 빈 새 문서는 올리지 않는다
+      const temp = Temp.test(leafOf(n.name)), t = temp && Md.title(text);
+      const name = this.free(t ? join(catOf(n.name), t) : n.name, n.name); n.name = name;
+      await this.edit(Names.born, d => { d[name] = n.born; });   // 만든 시각과 색을 먼저 적어, PC에 뜰 때 맞아 있게 한다
+      if (n.own) await this._color(name, n.own);
+      const i = await this.write(name + '.md', text, 'text/markdown'); n.id = i.id; n.md5 = i.md5Checksum; n.edited = i.modifiedTime;
+    } else {
+      if (n.base != null && !n.kept) { await this.keep(n.name, n.base, n.edited); n.kept = true; }
+      this.files.set(n.name + '.md', this.files.get(n.name + '.md') || { id: n.id });
+      const i = await this.write(n.name + '.md', text, 'text/markdown'); n.md5 = i.md5Checksum; n.edited = i.modifiedTime;
+    }
+    n.follow ||= n.base != null && Md.title(n.base) !== Md.title(text) || Temp.test(leafOf(n.name));
+    n.base = text; this.dress(n); this.onchange();
+  }
+  async copy(n, text) {
+    const name = this.free(n.name + ' (다른 기기 내용)'); await this.edit(Names.born, d => { d[name] = stamp(new Date()); });
+    const i = await this.write(name + '.md', text, 'text/markdown'); this.notes.push(this.dress({ id: i.id, name, text, base: text, md5: i.md5Checksum, born: this.bornMap[name] || stamp(new Date()), edited: i.modifiedTime })); this.onstate('다른 기기에서도 고친 문서라 둘 다 남겼어요.');
+  }
+  // 고치기 전 내용을 수정기록에 남긴다 (문서마다 50개, PC용과 같은 파일)
+  keep(name, text, time) {
+    if (!text.trim()) return;
+    return this.edit(Names.history + '/' + name + '.json', d => [{ Text: text, Time: stamp(new Date(time)) }, ...d].filter((o, i, a) => a.findIndex(x => x.Time === o.Time && x.Text === o.Text) === i).sort((a, b) => a.Time < b.Time ? 1 : -1).slice(0, 50), []);
+  }
+  async history(n) { const i = this.files.get(Names.history + '/' + n.name + '.json'); return i ? JSON.parse(await this.text(await this.drive.find(i.id) || i)) : []; }
+
+  // 고치기를 마쳤을 때: 첫 줄을 고쳤으면 파일 이름도 따라 바꾼다
+  finish(n) { return this.run(async () => { await this._save(n); n.kept = false; await this._follow(n); }); }
+  async _follow(n) {
+    if (n.dead || !n.id || !n.follow) return;
+    const t = Md.title(n.text); if (t && !Md.isTitle(leafOf(n.name), t)) await this._rename(n, join(catOf(n.name), t)); n.follow = false;
+  }
+  async _rename(n, want) {
+    const old = n.name, name = this.free(want, old); if (name === old) return;
+    const own = n.own, star = n.star;
+    await this.shift(old + '.md', name + '.md'); n.name = name;
+    if (catOf(old) !== catOf(name) && !n.locked) {
+      const t = Md.fixLinks(n.text, catOf(name)); if (t !== n.text) { n.text = n.base = t; const i = await this.write(name + '.md', t, 'text/markdown'); n.md5 = i.md5Checksum; }
+    }
+    await this.shift(`${Names.history}/${old}.json`, `${Names.history}/${name}.json`);
+    this.bornMap = await this.edit(Names.born, d => { d[name] = d[old] || n.born; delete d[old]; });
+    if (own || star) this.colors = await this.edit(Names.color, d => { if (own) d[name] = own; if (star) d[name + '*star'] = String(star); delete d[old]; delete d[old + '*star']; });
+    this.dress(n); this.onchange();
+  }
+  move(n, cat) {
+    return this.run(async () => {
+      if (n.todo || catOf(n.name) === cat) return;
+      if (!n.id) { n.name = this.free(join(cat, leafOf(n.name))); this.dress(n); return this.onchange(); }
+      await this._save(n); await this._follow(n);
+      const follow = n.own && n.own !== 'cat' && this.catColor(cat) && !this.catColor(catOf(n.name));
+      await this._rename(n, join(cat, leafOf(n.name)));
+      if (follow) await this._color(n.name, 'cat');
+      this.notes.forEach(x => this.dress(x)); this.onchange();
+    });
+  }
+  color(n, c) { return this.run(async () => { if (!n.id) { n.own = c; this.colors[n.name] = c; } else await this._color(n.name, c); this.notes.forEach(x => this.dress(x)); this.onchange(); }); }
+  async _color(key, c) { this.colors = await this.edit(Names.color, d => { if (c) d[key] = c; else delete d[key]; }); }
+  star(n) {
+    return this.run(async () => {
+      if (!n.id) return;
+      const on = !n.star, list = this.notes.filter(x => x.star && x !== n).sort((a, b) => a.star - b.star); if (on) list.push(n);
+      this.colors = await this.edit(Names.color, d => { for (const k of Object.keys(d)) if (k.endsWith('*star')) delete d[k]; list.forEach((x, i) => d[x.name + '*star'] = String(i + 1)); });
+      this.notes.forEach(x => this.dress(x)); this.onchange();
+    });
+  }
+
+  // ---- 휴지통 ----
+  throw(n) {
+    return this.run(async () => {
+      if (n.id) {
+        await this._save(n);
+        const leaf = leafOf(this.files.has(`${Names.trash}/${leafOf(n.name)}.md`) ? leafOf(n.name) + ' ' + stamp(new Date()).replace('T', ' ').replace(/[:Z]/g, '') : leafOf(n.name));
+        await this.edit(Names.trashInfo, d => { d[leaf] = [n.name, n.own || '', n.born].join('\n'); });
+        await this.shift(n.name + '.md', `${Names.trash}/${leaf}.md`);
+        await this.shift(`${Names.history}/${n.name}.json`, `${Names.history}/${Names.trash}/${leaf}.json`);
+        await this.edit(Names.born, d => { delete d[n.name]; });
+      }
+      n.dead = true; this.notes = this.notes.filter(x => x !== n); if (n.id) await this._scan(); else this.onchange();
+    });
+  }
+  restore(t) {
+    return this.run(async () => {
+      const name = this.free(t.from), cat = catOf(name);
+      const text = Md.locked(t.text) ? t.text : Md.fixLinks(t.text, cat);
+      if (t.born) await this.edit(Names.born, d => { d[name] = t.born; });
+      if (t.color) await this._color(name, t.color);
+      await this.shift(t.path, name + '.md'); if (text !== t.text) await this.write(name + '.md', text, 'text/markdown');
+      await this.shift(`${Names.history}/${Names.trash}/${t.leaf}.json`, `${Names.history}/${name}.json`);
+      await this.edit(Names.trashInfo, d => { delete d[t.leaf]; }); await this._scan();
+    });
+  }
+  purge(list) {
+    return this.run(async () => {
+      for (const t of list) { await this.drive.trash(t.item.id); const h = this.files.get(`${Names.history}/${Names.trash}/${t.leaf}.json`); if (h) await this.drive.trash(h.id); }
+      await this.edit(Names.trashInfo, d => { for (const t of list) delete d[t.leaf]; }); await this._scan();
+    });
+  }
+
+  // ---- 카테고리 ----
+  async _order() { await this.edit(Names.order, () => this.tree().filter(c => this.cats.includes(c)), []); }
+  addCat(name, top) {
+    return this.run(async () => {
+      const c = top ? top + SEP + name : name; if (this.cats.some(x => low(x) === low(c))) throw new Error('같은 이름의 카테고리가 있어요.');
+      await this.dirId(c); this.cats.push(c); await this._order(); this.onchange(); return c;
+    });
+  }
+  async _renameCat(old, now) {
+    const d = this.dirs.get(old); if (d) this.dirs.set(now, await this.drive.move(d, now, this.dirs.get('').id));
+    const h = this.dirs.get(Names.history + '/' + old); if (h) await this.drive.move(h, now, h.parents[0]);
+    const swap = m => { for (const k of Object.keys(m)) if (k.includes('/') && catOf(k) === old) { m[now + '/' + leafOf(k)] = m[k]; delete m[k]; } };
+    await this.edit(Names.born, swap); await this.edit(Names.color, swap);
+    this.cats = this.cats.map(c => c === old ? now : c);
+  }
+  renameCat(old, name) {
+    return this.run(async () => {
+      const now = topOf(old) ? topOf(old) + SEP + name : name; if (now === old) return;
+      if (this.tree().some(x => low(x) === low(now) && x !== old)) throw new Error('같은 이름의 카테고리가 있어요.');
+      for (const n of this.notes) await this._save(n);
+      for (const c of this.cats.filter(c => c === old || topOf(c) === old)) await this._renameCat(c, c === old ? now : now + SEP + shortOf(c));
+      await this._order(); await this._scan();
+    });
+  }
+  // 카테고리를 없앤다. 안의 문서는 미분류로, 서브 카테고리는 밖으로 나온다.
+  dropCat(cat) {
+    return this.run(async () => {
+      for (const n of this.notes) await this._save(n);
+      for (const c of this.cats.filter(c => topOf(c) === cat)) { let s = shortOf(c), k = 2; while (this.cats.includes(s)) s = shortOf(c) + ' ' + k++; await this._renameCat(c, s); }
+      if (this.cats.includes(cat)) {
+        for (const n of this.notes.filter(n => catOf(n.name) === cat)) await this._rename(n, leafOf(n.name));
+        const left = [...this.files.keys(), ...this.dirs.keys()].some(p => p.startsWith(cat + '/')); if (left) throw new Error('카테고리 안에 다른 파일이 있어 없애지 않았어요. 문서는 미분류로 옮겼어요.');
+        await this.drive.trash(this.dirs.get(cat).id); this.cats = this.cats.filter(c => c !== cat);
+        await this.edit(Names.color, d => { delete d[cat + '/']; delete d[cat + '/*icon']; });
+      }
+      await this._order(); await this._scan();
+    });
+  }
+  catColorSet(cat, c) { return this.run(async () => { await this._color(cat + '/', c); this.notes.forEach(x => this.dress(x)); this.onchange(); }); }
+
+  // ---- 그림과 첨부파일 ----
+  async blobOf(p) {
+    const i = this.files.get(p) || this.files.get(p.replace(/^images/, '포스트잇_이미지').replace(/^files/, '싱크메모_첨부파일')) || this.files.get(p.replace(/^포스트잇_이미지/, 'images').replace(/^싱크메모_첨부파일/, 'files'));
+    return i ? this.drive.blob(i.id) : null;
+  }
+  async pic(p) {
+    if (!/\.(png|jpe?g|gif|bmp|webp)$/i.test(p)) return null;
+    if (this.pics.has(p)) return this.pics.get(p);
+    const b = await this.blobOf(p); if (!b) return null;
+    const type = { png: 'image/png', gif: 'image/gif', bmp: 'image/bmp', webp: 'image/webp' }[p.split('.').pop().toLowerCase()] || 'image/jpeg';
+    const u = URL.createObjectURL(new Blob([b], { type })); this.pics.set(p, u); return u;
+  }
+  attach(file) {   // 올리고 문서에 적을 글을 돌려준다. 앞의 ../ 는 넣는 쪽에서 맞춘다
+    return this.run(async () => {
+      const ext0 = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/bmp': '.bmp' }[file.type], pic = !!ext0, e = ext0 || (/\.[^.]+$/.exec(file.name) || [''])[0];
+      const two = x => String(x).padStart(2, '0'), d = new Date(), dir = pic ? 'images' : 'files';
+      const base = pic ? `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`
+        : file.name.slice(0, file.name.length - e.length).replace(/[\x00-\x1f\\/:*?"<>|]/g, ' ').slice(0, 80).trim() || '파일';
+      let n = base + e; for (let k = 2; [...this.files.keys()].some(p => low(p) === low(dir + '/' + n)); k++) n = base + (pic ? '-' + k : ' (' + k + ')') + e;
+      await this.write(dir + '/' + n, file, file.type || 'application/octet-stream');
+      return pic ? `![이미지](images/${n})` : `[📎 ${n.replace(/\[/g, '(').replace(/\]/g, ')')}](files/${Md.escFile(n)})`;
+    });
+  }
+}
+
+// ---- 잠긴 문서 열기 (docs-format.md). 연 내용은 이 화면의 메모리에만 두고 저장하지 않는다 ----
+async function openLock(text, secret, ring) {
+  secret = secret.normalize('NFC');
+  const box = JSON.parse(/```thync-lock\n([\s\S]*?)\n```/.exec(text)[1]), bin = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), utf = s => new TextEncoder().encode(s), S = crypto.subtle;
+  // 비밀번호를 바꾸면 잠금.json의 것이 나중 것이다
+  const late = ring?.[box.id]; if (late) try { const r = JSON.parse(late); if (r.ps && r.pk) Object.assign(box, { ps: r.ps, pk: r.pk, n: r.n || box.n }); } catch { }
+  const mac = async (k, d) => new Uint8Array(await S.sign('HMAC', await S.importKey('raw', k, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), d));
+  const undo = async (k, b) => {
+    const body = b.slice(0, -32), sum = b.slice(-32), my = await mac(await mac(k, utf('thync-mac')), body); let bad = 0; my.forEach((x, i) => bad |= x ^ sum[i]); if (bad) return null;
+    return new Uint8Array(await S.decrypt({ name: 'AES-CBC', iv: body.slice(0, 16) }, await S.importKey('raw', await mac(k, utf('thync-enc')), 'AES-CBC', false, ['decrypt']), body.slice(16)));
+  };
+  const make = async (pw, salt) => new Uint8Array(await S.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: bin(salt), iterations: box.n }, await S.importKey('raw', utf(pw), 'PBKDF2', false, ['deriveBits']), 256));
+  if (!(box.n > 0 && box.n <= 5e6)) throw new Error('모르는 잠금 형식이에요.');
+  let key = await undo(await make(secret, box.ps), bin(box.pk)); const digits = secret.replace(/\D/g, '');
+  if (!key && digits.length === 24) key = await undo(await make(digits, box.rs), bin(box.rk));
+  const out = key && await undo(key, bin(box.data)); return out ? Md.norm(new TextDecoder().decode(out)) : null;
+}

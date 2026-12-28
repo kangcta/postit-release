@@ -9,6 +9,23 @@ const catOf = n => n.includes('/') ? n.slice(0, n.lastIndexOf('/')) : '', leafOf
 const topOf = c => { const i = c.indexOf(SEP); return i <= 0 ? '' : c.slice(0, i); }, shortOf = c => topOf(c) ? c.slice(topOf(c).length + SEP.length) : c;
 const Temp = /^메모 \d{4}-\d\d-\d\d \d{6}( \d+)?$/;   // 아직 제목이 없는 메모의 이름
 const stamp = d => d.toISOString().slice(0, 19) + 'Z';
+// 같은 링크인지 견줄 때 쓰는 모양. 인터넷 주소가 아니면 ''. PC용과 같은 규칙이다(docs-format.md "같은 링크로 보는 규칙")
+const Tails = new Set('fbclid gclid dclid msclkid igshid igsh mc_cid mc_eid _ga _gl n_media n_query n_rank n_ad_group n_ad n_keyword n_keyword_id n_campaign_type NaPm'.split(' '));
+function linkKey(link) {
+  let u; try { u = new URL(link); } catch { return ''; } if (!/^https?:$/.test(u.protocol)) return '';
+  const open = s => { try { return decodeURIComponent(s); } catch { return s; } }, cut = u.hostname.toLowerCase().replace(/^(www|m)\./, ''), host = cut.includes('.') ? cut : u.hostname.toLowerCase(), port = u.port && u.port !== '80' && u.port !== '443' ? ':' + u.port : '', path = open(u.pathname).replace(/\/+$/, '');
+  const tube = host === 'youtube.com' || host === 'music.youtube.com', id = host === 'youtu.be' ? path.split('/')[1] : tube ? path === '/watch' ? u.searchParams.get('v') : /^\/(?:shorts|live|embed)\/([^/]+)/.exec(path)?.[1] : ''; if (id) return 'youtube.com/watch?v=' + id;
+  const q = u.search.slice(1).split('&').filter(Boolean).map(s => { const i = s.indexOf('='), f = t => open(t.replace(/\+/g, ' ')); return i < 0 ? [f(s), ''] : [f(s.slice(0, i)), f(s.slice(i + 1))]; }).filter(([k]) => !k.startsWith('utm_') && !Tails.has(k) && !(tube && (k === 'si' || k === 'feature'))).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  return host + port + path + (q.length ? '?' + q.map(p => p.join('=')).join('&') : '') + (/^#[/!]/.test(u.hash) ? open(u.hash) : '');
+}
+// 문서에 저장된 링크들. 아카이브는 원본 주소만 본다(본문에 다른 글의 링크가 많다). 코드 칸은 뺀다
+function linksIn(text) {
+  if (!text.includes('://')) return [];
+  const tidy = u => { for (;;) { const v = u.replace(/[.,;:!?'*]+$/, '').replace(/\)$/, m => u.split('(').length < u.split(')').length ? '' : m); if (v === u) return u; u = v; } };   // 글에 적은 주소 뒤의 마침표와 닫는 괄호
+  const all = s => { const l = []; s = s.replace(/\]\((https?:\/\/[^)\s]+)\)/gi, (_, u) => { l.push(u); return '] '; }); return [...l, ...(s.match(/https?:\/\/[^\s<>\]"]+/gi) || []).map(tidy)]; }, ls = text.split('\n'), at = ls.findIndex(l => l.startsWith('> 보관한 날: '));
+  if (at >= 0 && ls[at + 1]?.startsWith('> 원본: ')) return all(ls[at + 1]).slice(0, 1);
+  let code = false; return ls.flatMap(l => l.trimStart().startsWith('```') ? (code = !code, []) : code ? [] : all(l));
+}
 const placeOf = n => n.going ?? n.name;   // 화면에 보일 자리. 옮기는 중이면 옮겨 갈 곳
 const low = s => s.normalize('NFC').toLowerCase();
 
@@ -171,6 +188,8 @@ class Store {
     let n = want; for (let i = 2; has(n); i++) n = want + ' ' + i; return n;
   }
   // 아직 아무것도 적지 않은 새 문서. given: 고른 태그처럼 처음부터 넣어 준 글
+  // 이 주소를 이미 저장한 문서. 여럿이면 가장 최근에 고친 것. 휴지통과 잠긴 문서는 보지 않는다
+  savedAt(url, but) { const k = linkKey(url); return k ? this.notes.filter(n => n !== but && !n.locked && !n.dead && linksIn(n.text).some(u => linkKey(u) === k)).sort((a, b) => a.edited < b.edited ? 1 : -1)[0] || null : null; }
   blank(n) { return !n.id && (!n.text.trim() || n.text === n.given); }
   create(cat, text = '', name = '') {   // name: 첫 줄 대신 쓸 제목
     const d = new Date(), two = x => String(x).padStart(2, '0');
@@ -270,10 +289,10 @@ class Store {
     return this.quick(() => { n.own = c || undefined; }, async () => { if (!n.id) { n.own = c; this.colors[n.name] = c; } else await this._color(n.name, c); again(); }, again);
   }
   async _color(key, c) { this.colors = await this.edit(Names.color, d => { if (c) d[key] = c; else delete d[key]; }); }
-  star(n) {
-    if (!n.id) return; const on = !n.star, again = () => this.notes.forEach(x => this.dress(x));
-    return this.quick(() => { n.star = on ? Math.max(0, ...this.notes.map(x => x.star || 0)) + 1 : 0; }, async () => {
-      const list = this.notes.filter(x => x.star && x !== n).sort((a, b) => a.star - b.star); if (on) list.push(n);
+  star(some, on) {   // 문서 하나나 여럿. on이 없으면 지금과 반대로
+    const l = [].concat(some).filter(n => n.id); if (!l.length) return; on ??= !l[0].star; const go = l.filter(n => !!n.star !== on); if (!go.length) return; const again = () => this.notes.forEach(x => this.dress(x));
+    return this.quick(() => { for (const n of go) n.star = on ? Math.max(0, ...this.notes.map(x => x.star || 0)) + 1 : 0; }, async () => {
+      const list = this.notes.filter(x => x.star && !go.includes(x)).sort((a, b) => a.star - b.star); if (on) list.push(...go);
       this.colors = await this.edit(Names.color, d => { for (const k of Object.keys(d)) if (k.endsWith('*star')) delete d[k]; list.forEach((x, i) => d[x.name + '*star'] = String(i + 1)); }); again();
     }, again);
   }

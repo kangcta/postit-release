@@ -106,6 +106,10 @@ class GoogleDrive {
   async trash(id) { try { this.learn(await this.json(this.api + '/files/' + id + '?fields=id,version,trashed', { method: 'PATCH', ...this.body({ trashed: true }) })); } catch (e) { if (e.code !== 404) throw e; this.lost(id); } }
   // id가 있으면 내용을 바꾸고, 없으면 새로 만든다
   async put(data, { id, name, parent, type = 'text/markdown' }) {
+    if ((data.size ?? data.length) > 5e6) {   // 한 번에 보내는 방식은 5MB까지다. 큰 파일은 자리를 먼저 받고 거기로 보낸다
+      const r = await this.send(this.up + '/files' + (id ? '/' + id : '') + '?uploadType=resumable&fields=' + this.fields, { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': type }, body: JSON.stringify(id ? {} : { name, mimeType: type, parents: [parent] }) }), to = r.headers.get('Location');
+      if (to?.startsWith(this.up + '/')) return this.learn(await this.json(to, { method: 'PUT', headers: { 'Content-Type': type }, body: data })); throw new Error('구글드라이브가 큰 파일을 받을 자리를 주지 않았어요. 잠시 뒤 다시 해 주세요.');
+    }
     const mark = 'thync' + crypto.randomUUID().replace(/-/g, ''), info = id ? {} : { name, mimeType: type, parents: [parent] };
     const body = new Blob([`--${mark}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(info)}\r\n--${mark}\r\nContent-Type: ${type}\r\n\r\n`, data, `\r\n--${mark}--\r\n`]);
     return this.learn(await this.json(this.up + '/files' + (id ? '/' + id : '') + '?uploadType=multipart&fields=' + this.fields, { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + mark }, body }));

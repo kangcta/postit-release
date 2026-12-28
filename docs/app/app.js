@@ -11,8 +11,8 @@ const ib = (icon, tip, click, cls = '') => h('button', { className: 'ib ' + cls,
 
 // 화면 설정(Prefs)은 저장 폴더의 "싱크메모 설정.json"에 PC용과 함께 두어 어느 기기에서나 같게 하고(docs-format.md), 이 브라우저에도 남겨 로그인하기 전부터 쓴다.
 // email, whose(누구의 설정인지), wait(드라이브에 아직 못 적은 것과 바꾼 시각)는 이 브라우저에만 둔다. 메모 내용은 남기지 않는다.
-const SKey = 'thync-view', Prefs = { dark: false, rows: false, sort: 0, raw: false, fold: false, side: true, days: true, quiet: false, noPreview: false, scrapCat: '', tagsShut: false, catsHid: false, catsShut: [] }, set = { ...Prefs, email: '', whose: '', wait: {} };
-const PrefName = { dark: 'dark', rows: 'titles', sort: 'sort', raw: 'mdEdit', fold: 'menuShut', side: 'side', days: 'daysFold', quiet: 'alarmQuiet', noPreview: 'noPreview', scrapCat: 'webScrapCat', tagsShut: 'tagsShut', catsHid: 'catListShut', catsShut: 'catsShut' }, turn = (k, v) => k === 'days' ? !v : v;   // 파일에는 PC용의 이름과 뜻으로 적는다
+const SKey = 'thync-view', Prefs = { dark: false, rows: false, sort: 0, raw: false, fold: false, side: true, days: true, quiet: false, noPreview: false, noDup: false, scrapCat: '', tagsShut: false, catsHid: false, catsShut: [] }, set = { ...Prefs, email: '', whose: '', wait: {} };
+const PrefName = { dark: 'dark', rows: 'titles', sort: 'sort', raw: 'mdEdit', fold: 'menuShut', side: 'side', days: 'daysFold', quiet: 'alarmQuiet', noPreview: 'noPreview', noDup: 'noDupCheck', scrapCat: 'webScrapCat', tagsShut: 'tagsShut', catsHid: 'catListShut', catsShut: 'catsShut' }, turn = (k, v) => k === 'days' ? !v : v;   // 파일에는 PC용의 이름과 뜻으로 적는다
 try { Object.assign(set, JSON.parse(localStorage.getItem(SKey))); } catch { }
 const alike = (a, b) => JSON.stringify(a) === JSON.stringify(b);   // catsShut은 배열이라 늘 새로 만들어 바꾼다
 let last = { ...set }, prefTimer = 0;
@@ -56,13 +56,13 @@ function box(title, body, acts, wide) {
     const b = h('div', { className: 'box', role: 'dialog', ariaModal: 'true', ariaLabel: title }, h('h2', {}, title), body, h('div', { className: 'acts' }, acts.map(([t, v, main]) => h('button', { className: 'btn' + (main ? ' main1' : ''), type: 'button', onclick: async () => { const r = typeof v === 'function' ? await v(b) : v; if (r !== undefined) done(r); } }, t))));
     if (wide) b.style.width = 'min(720px,100%)';
     const veil = h('div', { className: 'veil', onpointerdown: e => { if (e.target === veil && !b.querySelector('textarea')) done(null); }, onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) { e.preventDefault(); b.querySelector('.main1')?.click(); } } }, b);
-    document.body.append(veil); (b.querySelector('input,textarea,select') || b.querySelector('.main1') || b.querySelector('button')).focus();
+    document.body.append(veil); (b.querySelector('[data-first]') || b.querySelector('input,textarea,select') || b.querySelector('.main1') || b.querySelector('button')).focus();
   });
 }
 const sure = (t, p, yes) => box(t, h('p', {}, p), [['그만두기', null], [yes, true, 1]]);
 const askText = (t, p, v = '', type = 'text') => box(t, h('div', {}, p ? h('p', {}, p) : null, h('input', { value: v, type, maxLength: 120, ariaLabel: t, autocomplete: 'off' })), [['그만두기', null], ['확인', b => b.querySelector('input').value.trim() || undefined, 1]]);
 let toastEl, toastT;
-function toast(text, act, go) { toastEl?.remove(); clearTimeout(toastT); toastEl = h('div', { className: 'toast', role: 'status' }, text, act ? h('button', { onclick: () => { toastEl.remove(); go(); } }, act) : null); document.body.append(toastEl); toastT = setTimeout(() => toastEl.remove(), act ? 7000 : 4000); }
+function toast(text, act, go, act2, go2) { toastEl?.remove(); clearTimeout(toastT); toastEl = h('div', { className: 'toast', role: 'status' }, text, act ? h('button', { onclick: () => { toastEl.remove(); go(); } }, act) : null, act2 ? h('button', { onclick: () => { toastEl.remove(); go2(); } }, act2) : null); document.body.append(toastEl); toastT = setTimeout(() => toastEl.remove(), act2 ? 12000 : act ? 7000 : 4000); }
 let menuEl; const shut = () => { menuEl?.remove(); menuEl = null; };
 function menu(e, items, still) {
   shut(); e.preventDefault(); e.stopPropagation();
@@ -132,10 +132,37 @@ async function signOut() {
 async function sync(full) { if (!store || !store.ready) return; await work(() => full ? store.scan() : store.poll(), full ? '맞추는 중' : ''); if (state === '') synced = Date.now(); status(state); if (full && tasks) { tasks.fresh(); tasks.tick(); } }
 setInterval(() => { if (document.visibilityState === 'visible') tasks?.tick(); if (store && !demo && document.visibilityState === 'visible' && state !== 'login') { pushPrefs(); if (failed && dirty()) work(() => flush()); else sync(); } }, 20000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') todoView?.leave(); else tasks?.tick(); if (!store || demo || state === 'login') return; if (document.visibilityState === 'hidden') { pushPrefs(); if (dirty()) work(() => flush()); } else sync(); });
-addEventListener('beforeunload', e => { if (!demo && dirty()) e.preventDefault(); });
+let leaving = false; addEventListener('beforeunload', e => { if (!demo && !leaving && dirty()) e.preventDefault(); });
 async function flush() { clearTimeout(saveTimer); for (const n of [...store.notes]) if ((n.fresh || n.text !== n.base) && !n.todo) await store.save(n); await store.saveAlarms(); }
 const bodyOf = n => n.key ? n.plain : n.text, kindOf = n => String([n.locked, !!n.key, n.todo]);   // 잠긴 문서를 열었으면 풀린 글
 function edited(n, t) { if (n.key) { n.plain = t; n.fresh = true; } else n.text = t; status(''); clearTimeout(saveTimer); saveTimer = setTimeout(() => work(() => store.save(n)), 1500); }
+
+// ---- 새 버전 알리기 ----
+// 열어 둔 화면은 새로고침해야 새것이 된다. 우리 파일의 내용이 처음 연 때와 달라지면 아래쪽에 알리고, 적던 글을 저장한 뒤 새로고침한다
+let mark = null, askedAt = 0, renewing = false;
+async function printOf(cache) {
+  const all = ['./', ...[...document.querySelectorAll('script[src],link[rel=stylesheet]')].map(e => e.src || e.href).filter(u => new URL(u).origin === location.origin)];
+  const text = await Promise.all(all.map(async u => { const r = await fetch(u, { cache }); if (!r.ok) throw Error(r.status); return r.text(); }));
+  return String(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text.join('\n')))));
+}
+async function lookNew() {
+  askedAt = Date.now(); let now; try { now = await printOf(mark ? 'no-cache' : 'force-cache'); } catch { return; }
+  if (!mark) { mark = now; return; } if (now === mark) return; mark = now; document.querySelector('.newer')?.remove();
+  const el = h('div', { className: 'newer', role: 'status' }, h('span', {}, '새 버전이 있어요.'), h('button', { className: 'go1', type: 'button', onclick: renew }, '새로고침'), ib('Close', '나중에', () => el.remove())); document.body.append(el);
+}
+async function renew() {
+  if (renewing) return; renewing = true; document.activeElement?.blur(); todoView?.leave();
+  const left = () => store && !demo && (store.waiting.size > 0 || store.moving > 0 || store.notes.some(n => n.fresh || n.text !== n.base && !store.blank(n)));
+  try {
+    if (store && !demo && dirty()) { await work(() => flush(), '저장하는 중'); for (let i = 0; i < 40 && dirty() && state !== 'login' && !failed; i++) await new Promise(k => setTimeout(k, 250)); }
+    if (left()) return toast(state === 'login' ? '구글에 다시 연결해 글을 저장한 뒤 새로고침해 주세요.' : '아직 저장하지 못한 글이 있어요. 잠시 뒤 다시 눌러 주세요.');
+    leaving = true; location.reload();   // 못 보낸 할일은 이 기기에 간직되어 있어 다시 열면 이어서 보낸다
+  } finally { renewing = false; }
+}
+if (!CONFIG.app && !CONFIG.demo && location.protocol !== 'file:') {
+  addEventListener('load', lookNew); addEventListener('online', lookNew); setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - askedAt > 10 * 60e3) lookNew(); }, 60e3);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - askedAt > 2 * 60e3) lookNew(); });
+}
 
 // ---- 전체보기 틀 ----
 function shell() {
@@ -288,18 +315,26 @@ function choose(n) { chosen ||= new Set(); chosen.has(n) ? chosen.delete(n) : ch
 function pickBar() {
   const l = picking(), all = shown(), whole = all.length && all.every(n => chosen.has(n)), stop = () => { chosen = null; main(); }, some = f => () => l.length ? f(l) : toast('문서를 하나 이상 골라 주세요.');
   return h('header', { className: 'top pickBar' }, ib('Close', '고르기 그만두기', stop, 'stop'), h('h1', { ariaLive: 'polite' }, l.length + '개'), h('button', { className: 'pill', type: 'button', onclick: () => { chosen = new Set(whole ? [] : all); main(); } }, whole ? '모두 풀기' : '모두'),
-    h('button', { className: 'pill', type: 'button', onclick: some(moveMany) }, '카테고리'), h('button', { className: 'pill', type: 'button', onclick: some(l => { chosen = null; toss(l); main(); }) }, '휴지통'));
+    h('button', { className: 'pill', type: 'button', onclick: some(moveMany) }, '카테고리'), ib(l.length && l.every(n => n.star) ? 'StarOn' : 'Star', l.length && l.every(n => n.star) ? '별 빼기' : '별 넣기', some(starMany), 'star3'), ib('Trash', '휴지통으로 보내기', some(l => { chosen = null; toss(l); main(); }), 'toss3'));
 }
+function starMany(l) { const on = !l.every(n => n.star); chosen = null; work(() => store.star(l, on)); main(); starHead(); toast(on ? `${l.length}개에 별을 넣었어요. 맨 위에 모여요.` : `${l.length}개의 별을 뺐어요.`); }
 async function moveMany(l) {
   const go = l.filter(n => !n.todo), rest = l.length - go.length; if (!go.length) return toast('할일 문서는 카테고리를 옮길 수 없어요.');
   const at = new Set(go.map(n => catOf(placeOf(n)))), s = catSelect(at.size === 1 ? [...at][0] : ''), r = await box(`문서 ${go.length}개 옮기기`, h('div', {}, s, rest ? h('p', { className: 'tip' }, `할일 문서 ${rest}개는 옮기지 않고 그대로 둬요.`) : null), [['그만두기', null], ['옮기기', () => s.value || '\0', 1]]);
   if (!r) return; const to = r === '\0' ? '' : r, now = go.filter(n => store.notes.includes(n)); chosen = null; const done = work(() => Promise.all(now.map(n => store.move(n, to)))); main(); toast(`${now.length}개를 ${to ? shortOf(to) : '미분류'}(으)로 옮겼어요.`); await done; if (now.includes(open)) pane();
 }
+// 별: 맨 위에 고정한다. 열어 둔 문서의 별 단추도 함께 바꾼다
+const starTip = n => n.star ? '고정 풀기' : '맨 위에 고정하기';
+async function starred(n) {
+  if (!n.id) { if (store.blank(n)) return toast('글을 적은 뒤에 별을 눌러 주세요.'); if (!await work(async () => { await store.save(n); return true; }) || !n.id) return; }
+  const p = work(() => store.star(n)); starHead(); await p; starHead();
+}
+function starHead() { const b = document.querySelector('.pane .star2'); if (b && open) { b.innerHTML = svg(open.star ? 'StarOn' : 'Star', 20); b.classList.toggle('on2', !!open.star); b.title = b.ariaLabel = starTip(open); } }
 function marks(n) {
   if (chosen) return [h('span', { className: 'chk' + (chosen.has(n) ? ' yes' : ''), html: chosen.has(n) ? svg('Check', 18) : '' })];
   const stop = f => e => { e.stopPropagation(); f(); };
   return [n.todo && !n.alarm ? null : h('button', { className: 'mk' + (n.alarm ? ' keep ring' : ''), title: bellTip(n), ariaLabel: bellTip(n), onclick: stop(() => alarmBox(n)), html: svg(n.alarm ? 'BellOn' : 'Bell', 18) }),
-    h('button', { className: 'mk' + (n.star ? ' keep star' : ''), title: n.star ? '고정 풀기' : '맨 위에 고정하기', ariaLabel: n.star ? '고정 풀기' : '맨 위에 고정하기', onclick: stop(() => work(() => store.star(n))), html: svg(n.star ? 'StarOn' : 'Star', 18) }),
+    h('button', { className: 'mk star1' + (n.star ? ' keep star' : ''), title: n.star ? '고정 풀기' : '맨 위에 고정하기', ariaLabel: n.star ? '고정 풀기' : '맨 위에 고정하기', onclick: stop(() => starred(n)), html: svg(n.star ? 'StarOn' : 'Star', 18) }),
     n.todo ? null : h('button', { className: 'mk' + (n.locked ? ' keep' : ''), title: n.locked ? '잠금 없애기' : '문서 잠그기', ariaLabel: n.locked ? '잠금 없애기' : '문서 잠그기', onclick: stop(() => n.locked ? unlockNote(n) : lockNote(n)), html: svg(n.locked ? 'LockClosed' : 'LockOpen', 18) }),
     h('button', { className: 'mk', title: '휴지통으로 보내기', ariaLabel: '휴지통으로 보내기', onclick: stop(() => toss(n)), html: svg('Trash', 18) }), h('button', { className: 'mk more', title: '더 보기', ariaLabel: '더 보기', onclick: e => noteMenu(e, n), html: svg('More', 18) })];
 }
@@ -341,7 +376,7 @@ async function importFiles(list) {
 function noteMenu(e, n) {
   const own = n.own && n.own !== 'cat';
   // 할일 문서에는 PC용처럼 공유, 글 복사하기, 카테고리 옮기기가 없다
-  menu(e, [!n.todo && ['카테고리 옮기기', () => moveBox(n)], [n.star ? '고정 풀기' : '맨 위에 고정하기', () => work(() => store.star(n))], (!n.todo || n.alarm) && [n.alarm ? '알람 바꾸기' : '알람 맞추기', () => alarmBox(n)], n.id && (!n.locked || n.key) && ['수정기록', () => past(n)], ...lockItems(n), !n.todo && (!n.locked || n.key) && ['글 복사하기', () => navigator.clipboard.writeText(bodyOf(n)).then(() => toast('마크다운 글을 복사했어요.'), () => toast('복사하지 못했어요.'))],
+  menu(e, [!n.todo && ['카테고리 옮기기', () => moveBox(n)], [n.star ? '고정 풀기' : '맨 위에 고정하기', () => starred(n)], (!n.todo || n.alarm) && [n.alarm ? '알람 바꾸기' : '알람 맞추기', () => alarmBox(n)], n.id && (!n.locked || n.key) && ['수정기록', () => past(n)], ...lockItems(n), !n.todo && (!n.locked || n.key) && ['글 복사하기', () => navigator.clipboard.writeText(bodyOf(n)).then(() => toast('마크다운 글을 복사했어요.'), () => toast('복사하지 못했어요.'))],
     n.todo && tasks?.link(n)?.email && ['할일 목록 바꾸기', () => todo.change(n)], n.todo && tasks?.link(n)?.email && ['Google Tasks와 연결 끊기', () => unlink(n)], ['휴지통으로 보내기', () => toss(n)], '-',
     [(own ? '' : '✓ ') + (catOf(n.name) ? '카테고리 색 따르기' : '기본(현재 카테고리 없음)'), () => work(async () => { await store.color(n, 'cat'); paint(); })], palette(own ? n.own : null, c => work(async () => { await store.color(n, c); paint(); }))]);
 }
@@ -495,7 +530,8 @@ function withUrl(n, url) {
     out = true; const l = n.text.split('\n').filter((x, i, all) => !has(x) && !(x === head && all.findIndex(y => y.trim()) === i)), t = l.join('\n').replace(/^\n+/, ''); if (!t.trim()) n.given = t; else if (before && t === before.trimStart()) n.given = t; swap(t);
   };
   const go = async () => {
-    toast('복사한 주소를 넣었어요.', '빼기', drop); if (set.noPreview) return; const i = await window.lookUp(url); if (!i?.Title || out || store !== mine) return;
+    const had = !set.noDup && store.savedAt(url, n); if (had) toast('이미 저장한 링크예요.', '그 문서 열기', () => { drop(); if (store === mine && store.notes.includes(had)) show(had); }, '빼기', drop); else toast('복사한 주소를 넣었어요.', '빼기', drop);
+    if (set.noPreview) return; const i = await window.lookUp(url); if (!i?.Title || out || store !== mine) return;
     const info = { Title: i.Title, Text: i.Text, Image: i.Image }, key = Store.link('x', url).slice(4, -1); store.cards.set(url, info); work(() => store.saveCard(key, info)); if (n.dead) return;
     if (open !== n) { store.nameScraps(); draw(); return; }
     const t = Store.named(n.text, u => u === url || u === key ? info : null); head = Md.write([{ kind: 'head', pre: '# ', segs: [{ t: i.Title }] }]); if (t !== n.text) swap(t);
@@ -520,8 +556,8 @@ function pane() {
   const el = document.querySelector('.pane'), n = open; editor = null; el.style.background = ''; el.className = 'pane' + (n ? '' : ' empty');
   if (!n) return el.replaceChildren(h('p', {}, '문서를 누르면 여기에 통째로 보여요.', h('br'), '바로 고칠 수도 있어요.'));
   el.dataset.kind = kindOf(n); todoView?.leave(); todoView = null;
-  const body = h('div', { className: 'body' }), ro = store.readOnly(n), attach = async f => { if (f.size > 100e6) return toast('100MB보다 큰 파일은 붙일 수 없어요.'); const md = await work(() => store.attach(f), '올리는 중'); return md && Md.fixLinks(md, catOf(n.name)); };
-  el.replaceChildren(h('div', { className: 'head' }, ib('Close', '닫기', () => close(), 'backBtn'), h('b', {}, leafOf(n.name)), n.todo && !n.alarm ? null : ib(n.alarm ? 'BellOn' : 'Bell', bellTip(n), () => alarmBox(n), 'bell' + (n.alarm ? ' on1' : '')), n.key ? ib('LockOpen', '지금 다시 잠그기', () => shutNow(n)) : null, !n.todo && (!n.locked || n.key) ? ib('Share', '공유', e => menu(e, shareItems(n))) : null, ib('Trash', '휴지통으로 보내기', () => toss(n)), ib('More', '메뉴', e => noteMenu(e, n))), body,
+  const body = h('div', { className: 'body' }), ro = store.readOnly(n), attach = async f => { if (!await bigOk(f)) return; const md = await work(() => store.attach(f), '올리는 중'); return md && Md.fixLinks(md, catOf(n.name)); };
+  el.replaceChildren(h('div', { className: 'head' }, ib('Close', '닫기', () => close(), 'backBtn'), h('b', {}, leafOf(n.name)), n.todo && !n.alarm ? null : ib(n.alarm ? 'BellOn' : 'Bell', bellTip(n), () => alarmBox(n), 'bell' + (n.alarm ? ' on1' : '')), n.key ? ib('LockOpen', '지금 다시 잠그기', () => shutNow(n)) : null, !n.todo && (!n.locked || n.key) ? ib('Share', '공유', e => menu(e, shareItems(n))) : null, ib(n.star ? 'StarOn' : 'Star', starTip(n), () => starred(n), 'star2' + (n.star ? ' on2' : '')), ib('Trash', '휴지통으로 보내기', () => toss(n)), ib('More', '메뉴', e => noteMenu(e, n))), body,
     h('div', { className: 'foot' }, h('span', {}, '작성 ' + when(n.born)), h('span', {}, '수정 ' + when(n.edited))));
   const doc = h('div', { className: 'doc' });
   if (ro) {
@@ -581,39 +617,69 @@ async function clipUrl() {
     t = t.trim(); if (t.length > 2000 || !/^https?:\/\/[^\s<>"\\]+$/i.test(t) || t === clipUsed) return ''; const u = new URL(t); return u.hostname.includes('.') && !u.username && !u.password ? t : '';
   } catch { return ''; }
 }
+// 이미 저장한 링크면 주소 아래에 알린다. 막지는 않고 "저장"이 "그래도 저장"으로 바뀐다. at(): 지금 적힌 주소
+function dupNote(at) {
+  const el = h('div', { className: 'dup', role: 'status', hidden: true });
+  const look = () => {
+    const n = set.noDup ? null : store.savedAt(at()), main1 = el.closest('.box')?.querySelector('.acts .main1'); if (main1) main1.textContent = n ? '그래도 저장' : '저장'; el.hidden = !n; if (!n) return el.replaceChildren();
+    el.replaceChildren(h('b', {}, '이미 저장한 링크예요'), h('span', {}, leafOf(placeOf(n))), h('small', {}, `${catOf(placeOf(n)) || '미분류'} · ${new Date(n.edited).getFullYear()}.${when(n.edited)}`), h('button', { className: 'btn', type: 'button', onclick: () => { el.closest('.box').querySelector('.acts .btn').click(); show(n); } }, '그 문서 열기'));
+  };
+  setTimeout(look); return { el, look };
+}
+// 함께 저장할 그림과 파일을 미리 보인다. 그림은 누르면 크게 보고, 파일은 이름과 크기를 보인다. ×로 뺀다. off: 뺀 것의 번호
+const sizeOf = n => n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + 'KB' : (n / 1024 / 1024).toFixed(1).replace(/\.0$/, '') + 'MB', isPic = p => /^image\//.test(p.type);
+// 큰 파일은 PC용처럼 물어본 뒤에 올린다
+const bigOk = async f => f.size <= 100 * 1024 * 1024 || !!await sure('큰 파일이에요', `'${f.name}' 파일은 ${sizeOf(f.size)}예요. 구글드라이브 공간을 그만큼 쓰고, 올리고 받는 데 오래 걸려요. 그래도 붙일까요?`, '붙이기');
+const allOk = async (pics, off) => { for (const [i, p] of pics.entries()) if (!off.has(i) && !await bigOk(p)) return false; return true; };
+function picsNote(pics, off) {
+  const urls = pics.map(p => isPic(p) ? URL.createObjectURL(p) : ''), bad = new Set(), el = h('div', { className: 'shots' });
+  const cut = (i, name) => h('button', { className: 'cut1', type: 'button', title: '빼기', ariaLabel: name + ' 빼기', html: svg('Close', 18), onclick: () => { off.add(i); draw(); toast('뺐어요.', '되돌리기', () => { off.delete(i); draw(); }); } });
+  const draw = () => {
+    const l = pics.map((p, i) => i).filter(i => !off.has(i)), a = l.filter(i => urls[i] && !bad.has(i)), b = l.filter(i => !a.includes(i)); el.classList.toggle('one', a.length === 1); el.hidden = !l.length;
+    const n1 = l.filter(i => isPic(pics[i])).length, n2 = l.length - n1;
+    el.replaceChildren(h('b', {}, '함께 저장할 ' + [n1 && `그림 ${n1}장`, n2 && `파일 ${n2}개`].filter(Boolean).join(', ')), a.length ? h('div', {}, a.map((i, k) => h('figure', {},
+      h('button', { type: 'button', ariaLabel: `그림 ${k + 1} 크게 보기`, onclick: () => box('그림', h('img', { className: 'view1', src: urls[i], alt: '' }), [['닫기', null]], 1) }, h('img', { src: urls[i], alt: '', loading: a.length > 12 ? 'lazy' : 'eager', onerror: () => { bad.add(i); draw(); } })), cut(i, '그림 ' + (k + 1))))) : '',
+      ...b.map(i => h('figure', { className: 'file1' }, h('span', { html: svg('Clip', 22) }), h('span', {}, h('b', {}, pics[i].name || '파일'), h('small', {}, sizeOf(pics[i].size))), cut(i, pics[i].name || '파일'))));
+  };
+  draw(); if (pics.length) { const e = el.querySelector('figure>button') || el; e.tabIndex = 0; e.dataset.first = 1; } return { el, end: () => setTimeout(() => urls.forEach(u => u && URL.revokeObjectURL(u)), 1000) };
+}
 async function scrapBox(x) {
   if (x.archive) return archiveBox(x);
-  let { title = '', text = '', url = '', pics = [] } = x; const whole = t => t.replace(/\ufffd/g, ''); title = whole(title); text = whole(Md.norm(text)).trim();   // 글자 중간에서 잘린 설명을 주는 사이트가 있다
+  // up: 이미 올린 것. 끊겼다가 다시 저장할 때 두 번 올리지 않는다
+  let { title = '', text = '', url = '', pics = [] } = x; const off = x.off || new Set(), up = x.up || new Map(), shows = picsNote(pics, off); const whole = t => t.replace(/\ufffd/g, ''); title = whole(title); text = whole(Md.norm(text)).trim();   // 글자 중간에서 잘린 설명을 주는 사이트가 있다
   if (!url) { const m = /https?:\/\/[^\s<>"]+/.exec(text); if (m) { url = m[0]; text = text.replace(url, '').trim(); } }   // 안드로이드는 주소를 글 속에 넣어 보내기도 한다
   if (!title && url && text && !text.includes('\n') && text.length < 120) { title = text; text = ''; } if (title && text === title) text = '';
+  if (!title && !url && !text) title = (pics.find(p => !isPic(p))?.name || '').replace(/\.[^.]+$/, '').slice(0, 200);   // PDF 같은 파일만 받았으면 그 이름을 제목으로
   const f = { title: h('input', { value: title, maxLength: 200 }), url: h('input', { value: url, type: 'url', inputMode: 'url', placeholder: 'https://' }), text: h('textarea', { value: text }), cat: catPick(store.cats.includes(set.scrapCat) ? set.scrapCat : store.cats.includes('스크랩') ? '스크랩' : '', x.newCat), tags: h('input', { value: x.tags || '', placeholder: '띄어쓰기로 여러 개', autocapitalize: 'off' }) };
   const count = new Map(); for (const n of store.notes) for (const t of Md.tags(seen(n))) count.set(t, (count.get(t) || 0) + 1);
   const chips = h('div', { className: 'chips' }, [...count].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t]) => h('button', { type: 'button', className: 'pill', onclick: () => { const l = f.tags.value.split(/[\s,#]+/).filter(Boolean); f.tags.value = (l.includes(t) ? l.filter(k => k !== t) : [...l, t]).join(' '); } }, '#' + t)));
-  const lab = (t, e) => h('label', {}, t, e);
+  const lab = (t, e) => h('label', {}, t, e), dup = dupNote(() => f.url.value.trim());
   let info = null, infoUrl = ''; const look = h('div', { className: 'v', style: 'pointer-events:none' }), hint = h('p', { className: 'tip' });
   const card = (i, u) => { info = i; infoUrl = u; look.innerHTML = Md.render(Store.link(i.Title, u), 1, k => k === Store.link('x', u).slice(4, -1) ? i : null); look.hidden = false; };
   look.hidden = true; if (x.card && title) card({ Title: title, Text: whole(x.card.text || ''), Image: x.card.pic }, url);
-  const tell = () => { hint.hidden = !!f.title.value.trim(); }; hint.append('주소만 넣으면 우선 사이트 이름으로 저장되고, 켜져 있는 PC용 싱크메모가 제목을 찾으면 바뀌어요. ' + (CONFIG.app ? '다른 앱에서 "공유"로 보내면 제목과 그림이 바로 들어와요. ' : '스크랩 단추를 쓰면 제목과 그림이 바로 들어와요. '), h('button', { type: 'button', onclick: howTo }, HowTo)); f.url.addEventListener('input', tell); f.title.addEventListener('input', tell); tell();
+  const tell = () => { hint.hidden = !!f.title.value.trim() || !f.url.value.trim() && pics.length > 0; }; hint.append('주소만 넣으면 우선 사이트 이름으로 저장되고, 켜져 있는 PC용 싱크메모가 제목을 찾으면 바뀌어요. ' + (CONFIG.app ? '다른 앱에서 "공유"로 보내면 제목과 그림이 바로 들어와요. ' : '스크랩 단추를 쓰면 제목과 그림이 바로 들어와요. '), h('button', { type: 'button', onclick: howTo }, HowTo)); f.url.addEventListener('input', () => { tell(); dup.look(); }); f.title.addEventListener('input', tell); tell();
   // 폰 앱은 주소만 있어도 제목과 그림을 바로 찾는다
   const find = async () => {
     const u = f.url.value.trim(); if (!window.lookUp || set.noPreview || f.title.value.trim() || !/^https?:\/\/\S+$/i.test(u)) return;
     const i = await window.lookUp(u); if (!i?.Title || !f.url.isConnected || f.url.value.trim() !== u || f.title.value.trim()) return; card({ Title: i.Title, Text: i.Text, Image: i.Image }, u); f.title.value = i.Title; tell();
   };
-  f.url.addEventListener('change', find); if (x.clip && !url) clipUrl().then(u => { if (u && f.url.isConnected && !f.url.value.trim()) { f.url.value = u; tell(); find(); } });
-  const md = await box('스크랩', h('div', {}, look, lab('주소', f.url), lab('제목', f.title), hint, lab('내용', f.text), pics.length ? h('p', {}, `그림 ${pics.length}장을 함께 저장해요.`) : null, f.cat.el, lab('태그', f.tags), chips),
-    [['그만두기', null], ['저장', () => {
-      const u = f.url.value.trim(), t = f.title.value.trim().replace(/\s+/g, ' '), b = f.text.value.trim(); if (!u && !t && !b && !pics.length) { toast('저장할 내용이 없어요.'); return; }
+  f.url.addEventListener('change', find); if (x.clip && !url) clipUrl().then(u => { if (u && f.url.isConnected && !f.url.value.trim()) { f.url.value = u; tell(); dup.look(); find(); } });
+  // 그림만 받았으면 주소 칸은 접어 두고 그림을 크게 보인다
+  const where = lab('주소', f.url), more = h('button', { className: 'pill', type: 'button', onclick: () => { more.hidden = true; where.hidden = false; f.url.focus(); } }, '+ 주소 넣기'); where.hidden = pics.length > 0 && !url; more.hidden = !where.hidden; f.text.classList.toggle('low', pics.length > 0 && !text);
+  const md = await box('스크랩', h('div', { className: 'long1' }, shows.el, look, where, more, dup.el, lab('제목', f.title), hint, lab('내용', f.text), f.cat.el, lab('태그', f.tags), chips),
+    [['그만두기', null], ['저장', async () => {
+      const u = f.url.value.trim(), t = f.title.value.trim().replace(/\s+/g, ' '), b = f.text.value.trim(); if (!u && !t && !b && off.size === pics.length) { toast('저장할 내용이 없어요.'); return; }
       if (u && !/^https?:\/\/\S+$/i.test(u)) { toast('주소는 https:// 로 시작해야 해요.'); return; }
-      const c = f.cat.get(); if (!c) return;
+      const c = f.cat.get(); if (!c || !await allOk(pics, off)) return;
       const known = u && store.cards.get(Store.link('x', u).slice(4, -1)) || store.cards.get(u), T = t || (known && !/^https?:/i.test(known.Title) ? known.Title : ''), safeT = Md.write([{ kind: 'head', pre: '# ', segs: [{ t: T || (u ? new URL(u).hostname : b.split('\n')[0].slice(0, 40)) || '스크랩' }] }]);
       const tags = f.tags.value.split(/[\s,#]+/).map(k => k.replace(/[^\p{L}\p{M}\p{N}_/-]/gu, '')).filter(k => /\p{L}/u.test(k)).map(k => '#' + k).join(' ');
       const quote = b.split('\n').map(s => s.trim() ? Md.write([{ kind: 'quote', pre: '> ', segs: [{ t: s.trim() }] }]) : '>').join('\n');
       return { head: safeT, quote: b ? quote : '', link: u ? Store.link(T, u) : '', url: u, tags, ...c };
     }, 1]]);
-  if (!md) return;
-  if (!await catMake(md.fresh)) return scrapBox({ ...x, title: f.title.value, url: f.url.value, text: f.text.value, tags: f.tags.value, newCat: md.fresh, clip: false });
+  shows.end(); if (!md) return;
+  if (!await catMake(md.fresh)) return scrapBox({ ...x, title: f.title.value, url: f.url.value, text: f.text.value, tags: f.tags.value, newCat: md.fresh, clip: false, off, up });
   clipUsed = md.url; set.scrapCat = md.cat; keep(); let shots = [];
-  if (pics.length) { shots = await work(async () => { const r = []; for (const p of pics) r.push(Md.fixLinks(await store.attach(p), md.cat)); return r; }, '그림을 올리는 중'); if (!shots) return scrapBox(x); }
+  if (pics.length) { shots = await work(async () => { const r = []; for (const [i, p] of pics.entries()) if (!off.has(i)) { if (!up.has(i)) { if (pics.length > 1) toast(`파일을 올리는 중이에요 (${i + 1}/${pics.length}). 창을 닫지 마세요.`); up.set(i, await store.attach(p)); } r.push(Md.fixLinks(up.get(i), md.cat)); } return r; }, '파일을 올리는 중'); if (!shots) return scrapBox({ ...x, title: f.title.value, url: f.url.value, text: f.text.value, tags: f.tags.value, clip: false, off, up }); }
   if (info && md.url === infoUrl) await work(() => store.saveCard(Store.link('x', infoUrl).slice(4, -1), info));
   const n = store.create(md.cat, [md.head, md.quote, ...shots, md.link, md.tags].filter(Boolean).join('\n\n')); sel = sel[0] === '?' ? '*' : sel; picks = []; query = ''; day = null;
   const ok = await work(async () => { await store.save(n); return true; }, '저장하는 중'); draw(); if (ok) toast('스크랩을 저장했어요.', '열기', () => show(n));
@@ -621,14 +687,14 @@ async function scrapBox(x) {
 // 크롬 확장앱이 페이지를 통째로 담아 보낸 것: archive { at, parts: [마크다운], missed }. 본문의 pic:번호 자리에 올린 그림의 경로를 넣는다. 긴 글은 parts대로 문서를 나눈다.
 async function archiveBox(x) {
   const { url = '', pics = [], archive: a } = x, parts = (Array.isArray(a.parts) ? a.parts : []).map(p => Md.norm(String(p)).trim()).filter(Boolean); if (!parts.length) return toast('이 페이지에서 담을 글을 찾지 못했어요.');
-  const f = { title: h('input', { value: x.title || '', maxLength: 200 }), cat: catPick(x.cat ?? (store.cats.includes(set.scrapCat) ? set.scrapCat : ''), x.newCat), tags: h('input', { value: x.tags || '', placeholder: '띄어쓰기로 여러 개', autocapitalize: 'off' }) }, lab = (t, e) => h('label', {}, t, e);
+  const f = { title: h('input', { value: x.title || '', maxLength: 200 }), cat: catPick(x.cat ?? (store.cats.includes(set.scrapCat) ? set.scrapCat : ''), x.newCat), tags: h('input', { value: x.tags || '', placeholder: '띄어쓰기로 여러 개', autocapitalize: 'off' }) }, lab = (t, e) => h('label', {}, t, e), off = x.off || new Set(), shows = picsNote(pics, off), dup = dupNote(() => url);
   const size = parts.join('').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\s/g, '').length, miss = +a.missed || 0;
-  const md = await box('아카이브', h('div', {}, h('p', {}, `본문 약 ${size.toLocaleString()}자, 그림 ${pics.length}장` + (miss ? ` (${miss}장은 못 가져옴)` : '') + (parts.length > 1 ? `. 글이 길어서 문서 ${parts.length}개로 나눠요.` : '')), lab('제목', f.title), f.cat.el, lab('태그', f.tags)),
-    [['그만두기', null], ['저장', () => { const c = f.cat.get(); return c ? { title: f.title.value.trim().replace(/\s+/g, ' ') || (/^https?:/i.test(url) ? new URL(url).hostname : '아카이브'), ...c, tags: f.tags.value.split(/[\s,#]+/).map(k => k.replace(/[^\p{L}\p{M}\p{N}_/-]/gu, '')).filter(k => /\p{L}/u.test(k)).map(k => '#' + k).join(' ') } : undefined; }, 1]]);
-  if (!md) return; if (!await catMake(md.fresh)) return scrapBox({ ...x, title: md.title, tags: f.tags.value, newCat: md.fresh }); set.scrapCat = md.cat; keep();
-  const again = { ...x, title: md.title, cat: md.cat, tags: f.tags.value, newCat: '', done: x.done || [] }, two = n => String(n).padStart(2, '0'), d = new Date(a.at), at = isNaN(d) ? new Date() : d;
+  const md = await box('아카이브', h('div', { className: 'long1' }, dup.el, h('p', {}, `본문 약 ${size.toLocaleString()}자, 그림 ${pics.length}장` + (miss ? ` (${miss}장은 못 가져옴)` : '') + (parts.length > 1 ? `. 글이 길어서 문서 ${parts.length}개로 나눠요.` : '')), shows.el, lab('제목', f.title), f.cat.el, lab('태그', f.tags)),
+    [['그만두기', null], ['저장', async () => { const c = f.cat.get(); return c && await allOk(pics, off) ? { title: f.title.value.trim().replace(/\s+/g, ' ') || (/^https?:/i.test(url) ? new URL(url).hostname : '아카이브'), ...c, tags: f.tags.value.split(/[\s,#]+/).map(k => k.replace(/[^\p{L}\p{M}\p{N}_/-]/gu, '')).filter(k => /\p{L}/u.test(k)).map(k => '#' + k).join(' ') } : undefined; }, 1]]);
+  shows.end(); if (!md) return; if (!await catMake(md.fresh)) return scrapBox({ ...x, title: md.title, tags: f.tags.value, newCat: md.fresh, off }); set.scrapCat = md.cat; keep();
+  const again = { ...x, title: md.title, cat: md.cat, tags: f.tags.value, newCat: '', off, done: x.done || [] }, two = n => String(n).padStart(2, '0'), d = new Date(a.at), at = isNaN(d) ? new Date() : d;
   // 끊기면 이미 올린 그림은 두고 이어서 올린다
-  if (pics.length && !await work(async () => { for (let i = again.done.length; i < pics.length; i++) { toast(`그림을 올리는 중이에요 (${i + 1}/${pics.length}). 창을 닫지 마세요.`); again.done.push(await store.attach(pics[i])); } return true; }, '그림을 올리는 중')) return scrapBox(again);
+  if (pics.length && !await work(async () => { for (let i = again.done.length; i < pics.length; i++) { if (off.has(i)) { again.done.push(''); continue; } toast(`그림을 올리는 중이에요 (${i + 1}/${pics.length}). 창을 닫지 마세요.`); again.done.push(await store.attach(pics[i])); } return true; }, '그림을 올리는 중')) return scrapBox(again);
   const head = `> 보관한 날: ${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}` + (/^https?:/i.test(url) ? '\n> 원본: ' + Store.link(md.title, url) : ''), made = [];
   for (const [i, p] of parts.entries()) {
     const body = p.replace(/!\[([^\]]*)\]\(pic:(\d+)\)/g, (_, t, k) => { const m = /\]\((.+)\)$/.exec(again.done[k] || ''); return m ? `![${t || '이미지'}](${m[1]})` : ''; }), name = parts.length > 1 ? `${md.title} (${i + 1}/${parts.length})` : md.title;
@@ -675,7 +741,7 @@ function howTo() {
 function options() {
   // not: 저장하는 값과 문구의 뜻이 반대인 것(quiet, noPreview). PC용의 문구와 같다
   const c = (k, t, go, not) => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: set[k] !== !!not, onchange: e => { set[k] = e.target.checked !== !!not; keep(); go(); } }), t);
-  box('옵션', h('div', {}, c('dark', '블랙모드', () => { theme(); document.querySelector('.sun').innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); document.querySelector('.maker').replaceWith(maker(set.dark ? '-dark' : '')); }), c('raw', '마크다운 문법으로 편집하기 (저장은 항상 .md로 됩니다.)', () => { if (open) pane(); }), c('quiet', '알람이 울릴 때 소리 내기', () => { if (set.quiet) hush(); }, true), c('noPreview', '링크를 붙이면 미리보기 카드로 보이기', () => { draw(); if (open) pane(); }, true), h('p', { style: 'font-size:13.5px;margin:6px 0 0' }, '설정은 구글드라이브에 저장돼서 다른 기기에서도 같아요.'),
+  box('옵션', h('div', {}, c('dark', '블랙모드', () => { theme(); document.querySelector('.sun').innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); document.querySelector('.maker').replaceWith(maker(set.dark ? '-dark' : '')); }), c('raw', '마크다운 문법으로 편집하기 (저장은 항상 .md로 됩니다.)', () => { if (open) pane(); }), c('quiet', '알람이 울릴 때 소리 내기', () => { if (set.quiet) hush(); }, true), c('noPreview', '링크를 붙이면 미리보기 카드로 보이기', () => { draw(); if (open) pane(); }, true), c('noDup', '이미 저장한 링크면 스크랩할 때 알려 주기', () => { }, true), h('p', { style: 'font-size:15px;margin:6px 0 0' }, '설정은 구글드라이브에 저장돼서 다른 기기에서도 같아요.'),
     h('div', { className: 'chips', style: 'margin-top:10px' }, h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); howTo(); } }, HowTo), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); importPick(); } }, '문서 불러오기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); masterBox(); } }, '마스터 비밀번호')), CONFIG.app ? h('p', { style: 'font-size:13.5px;margin:16px 0 0' }, '안드로이드 시험판 ' + CONFIG.app) : null, maker(set.dark ? '-dark' : '')), [['닫기', null, 1]]);
 }
 

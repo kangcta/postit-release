@@ -25,15 +25,24 @@ class Store {
   line = Promise.resolve();
   run(job) { const p = this.line.then(job); this.line = p.catch(() => { }); return p; }
 
-  scan() { return this.run(() => this._scan()); }
+  scan() {
+    return this.run(async () => {
+      let c; try { c = this.token && await this.drive.changes(this.token); } catch (e) { if (![400, 404, 410].includes(e.code)) throw e; }   // 너무 오래된 표시면 처음부터
+      await this._scan(c?.token);
+    });
+  }
   async poll() {
     return this.run(async () => {
       const c = await this.drive.changes(this.token);
-      if (c.any) await this._scan(); else this.token = c.token;
+      if (c.any || Date.now() > this.again) await this._scan(c.token); else this.token = c.token;
     });
   }
-  async _scan() {
-    const token = await this.drive.mark(), all = await this.drive.list();
+  // from: 바뀐 것을 어디까지 들었는지. 그 뒤에 바뀐 것은 목록에 아직 없을 수 있어 다음에 다시 듣는다
+  // 처음 열 때는 바로 앞에 다른 기기에서 바뀐 것을 들은 적이 없다. 목록이 늦었을 수 있어 1분쯤 뒤에 한 번 더 읽는다
+  again = Infinity;
+  async _scan(from) {
+    const mark = await this.drive.mark(), token = from ?? mark; this.again = this.ready ? this.again > Date.now() ? this.again : Infinity : Date.now() + 60000;
+    const all = await this.drive.list();
     const kids = new Map(); all.sort((a, b) => a.createdTime < b.createdTime ? -1 : a.createdTime > b.createdTime ? 1 : a.id < b.id ? -1 : 1);
     for (const i of all) { const p = i.parents?.[0]; if (p) kids.has(p) ? kids.get(p).push(i) : kids.set(p, [i]); }
     // 표시(appProperties)가 있는 폴더가 먼저다. 안 보이면 이름으로 찾는다.

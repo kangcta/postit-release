@@ -38,7 +38,12 @@ const FOLDER = 'application/vnd.google-apps.folder';
 
 class GoogleDrive {
   api = 'https://www.googleapis.com/drive/v3'; up = 'https://www.googleapis.com/upload/drive/v3';
-  fields = 'id,name,mimeType,md5Checksum,modifiedTime,createdTime,parents,appProperties,trashed,size';
+  fields = 'id,name,mimeType,md5Checksum,modifiedTime,createdTime,parents,appProperties,trashed,size,version';
+  // 구글의 파일 목록(list)은 방금 바뀐 것을 늦게 보여 줄 때가 있다. 그대로 믿으면 새 카테고리가 사라지고 지운 것이 되살아난다.
+  // 그래서 방금 알게 된 것을 10분 동안 기억했다가, 목록에 없거나 목록의 것이 더 옛것(version)이면 기억한 것으로 바로잡는다
+  fresh = new Map();
+  learn(i) { const f = this.fresh.get(i.id); if (!f || !(+f.i.version > +i.version)) this.fresh.set(i.id, { i, t: Date.now() }); return i; }
+  lost(id) { this.fresh.set(id, { i: { id, trashed: true, version: Infinity }, t: Date.now() }); }
   async send(url, o = {}) {
     for (let n = 0; ; n++) {
       if (!Login.token) throw new NeedLogin('로그인이 필요해요');
@@ -62,25 +67,31 @@ class GoogleDrive {
       const p = await this.json(this.api + '/files?' + this.q({ q: "trashed = false and 'me' in owners", pageSize: 1000, spaces: 'drive', fields: `nextPageToken,files(${this.fields})`, ...(next && { pageToken: next }) }));
       all.push(...p.files || []); next = p.nextPageToken;
     } while (next);
-    return all;
+    const at = new Map(all.map(i => [i.id, i]));
+    for (const [id, { i, t }] of this.fresh) {
+      if (Date.now() - t > 6e5) { this.fresh.delete(id); continue; }
+      if (+at.get(id)?.version >= +i.version) continue; if (i.trashed) at.delete(id); else at.set(id, i);
+    }
+    return [...at.values()];
   }
   async mark() { return (await this.json(this.api + '/changes/startPageToken')).startPageToken; }
   async changes(token) {   // 바뀐 것이 있는지와 다음에 쓸 표시
     let any = false;
     for (;;) {
-      const c = await this.json(this.api + '/changes?' + this.q({ pageToken: token, pageSize: 1000, spaces: 'drive', fields: 'nextPageToken,newStartPageToken,changes(fileId)' }));
+      const c = await this.json(this.api + '/changes?' + this.q({ pageToken: token, pageSize: 1000, spaces: 'drive', fields: `nextPageToken,newStartPageToken,changes(fileId,removed,file(${this.fields},ownedByMe))` }));
+      for (const x of c.changes || []) if (x.removed) this.lost(x.fileId); else if (x.file && x.file.ownedByMe !== false) this.learn(x.file);
       any ||= !!c.changes?.length; if (!c.nextPageToken) return { any, token: c.newStartPageToken }; token = c.nextPageToken;
     }
   }
   async find(id) {
-    try { const i = await this.json(this.api + '/files/' + id + '?fields=' + this.fields); return i.trashed ? null : i; } catch (e) { if (e.code === 404) return null; throw e; }
+    try { const i = await this.json(this.api + '/files/' + id + '?fields=' + this.fields); this.learn(i); return i.trashed ? null : i; } catch (e) { if (e.code === 404) { this.lost(id); return null; } throw e; }
   }
   async blob(id) { return (await this.send(this.api + '/files/' + id + '?alt=media')).blob(); }
-  dir(name, parent) { return this.json(this.api + '/files?fields=' + this.fields, { method: 'POST', ...this.body({ name, mimeType: FOLDER, parents: [parent] }) }); }
+  async dir(name, parent) { return this.learn(await this.json(this.api + '/files?fields=' + this.fields, { method: 'POST', ...this.body({ name, mimeType: FOLDER, parents: [parent] }) })); }
   // 이름만 바꾼 것이므로 수정한 시각은 그대로 둔다
-  move(i, name, parent) {
+  async move(i, name, parent) {
     const from = i.parents?.[0];
-    return this.json(this.api + '/files/' + i.id + '?fields=' + this.fields + (from === parent ? '' : '&' + this.q({ addParents: parent, removeParents: from || '' })), { method: 'PATCH', ...this.body({ name, modifiedTime: i.modifiedTime }) });
+    return this.learn(await this.json(this.api + '/files/' + i.id + '?fields=' + this.fields + (from === parent ? '' : '&' + this.q({ addParents: parent, removeParents: from || '' })), { method: 'PATCH', ...this.body({ name, modifiedTime: i.modifiedTime }) }));
   }
   // 버전 관리에 남은 옛 내용을 지운다. 문서를 잠갔을 때 잠그기 전 글이 남지 않게
   async dropOld(id) {
@@ -92,12 +103,12 @@ class GoogleDrive {
       try { await drop(); } catch (e) { if (e.code !== 400 && e.code !== 403) throw e; await this.send(url, { method: 'PATCH', ...this.body({ keepForever: true }) }); await drop(); }
     }
   }
-  async trash(id) { try { await this.send(this.api + '/files/' + id + '?fields=id', { method: 'PATCH', ...this.body({ trashed: true }) }); } catch (e) { if (e.code !== 404) throw e; } }
+  async trash(id) { try { this.learn(await this.json(this.api + '/files/' + id + '?fields=id,version,trashed', { method: 'PATCH', ...this.body({ trashed: true }) })); } catch (e) { if (e.code !== 404) throw e; this.lost(id); } }
   // id가 있으면 내용을 바꾸고, 없으면 새로 만든다
-  put(data, { id, name, parent, type = 'text/markdown' }) {
+  async put(data, { id, name, parent, type = 'text/markdown' }) {
     const mark = 'thync' + crypto.randomUUID().replace(/-/g, ''), info = id ? {} : { name, mimeType: type, parents: [parent] };
     const body = new Blob([`--${mark}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(info)}\r\n--${mark}\r\nContent-Type: ${type}\r\n\r\n`, data, `\r\n--${mark}--\r\n`]);
-    return this.json(this.up + '/files' + (id ? '/' + id : '') + '?uploadType=multipart&fields=' + this.fields, { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + mark }, body });
+    return this.learn(await this.json(this.up + '/files' + (id ? '/' + id : '') + '?uploadType=multipart&fields=' + this.fields, { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + mark }, body }));
   }
 }
 

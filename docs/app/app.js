@@ -73,7 +73,7 @@ function menu(e, items, still) {
 document.addEventListener('pointerdown', e => { if (menuEl && !menuEl.contains(e.target)) shut(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
 const palette = (now, go) => h('div', { className: 'pals' }, COLORS.map(c => h('button', { title: c[1], ariaLabel: c[1], className: c[0] === now ? 'on' : '', style: `background:${c[3]}`, onclick: () => { shut(); go(c[0]); } })));
-const { tableSize, tableBox, emojiBox, linkBox } = sheets({ h, box, menu, shut, toast, sure }), locks = lockBoxes({ h, svg, keep: { known: m => store.known(m), trust: (who, m) => store.trust(who, m), save: m => store.saveMaster(m) } }), todo = todoScreen({ h, ib, svg, box, menu, toast, work: (...a) => work(...a), pictures: e => pictures(e) }, () => tasks), share = sharing({ h, sure, toast, work: (...a) => work(...a), blobOf: p => store.blobOf(p) });
+const { tableSize, tableBox, emojiBox, linkBox } = sheets({ h, box, menu, shut, toast, sure }), locks = lockBoxes({ h, svg, keep: { known: m => store.known(m), trust: (who, m) => store.trust(who, m), save: m => store.saveMaster(m) } }), todo = todoScreen({ h, ib, svg, box, menu, shut, toast, work: (...a) => work(...a), pictures: e => pictures(e) }, () => tasks), share = sharing({ h, sure, toast, work: (...a) => work(...a), blobOf: p => store.blobOf(p) });
 
 // 구글과 주고받는 일을 감싼다: 로그인이 풀리면 위쪽에 "다시 연결"이 나온다
 async function work(job, say) {
@@ -244,18 +244,18 @@ function dragging(root) {
   root.addEventListener('dragover', e => { if (!drag) return; aimAt(e); if (aim) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } });
   root.addEventListener('drop', e => { if (drag) { e.preventDefault(); e.stopPropagation(); dropped(); } }, true); document.addEventListener('dragend', () => { drag = null; unaim(); });
 }
+const putCat = (c, top, before) => { drag = { cat: c }; aim = { top, before }; dropped(); };
 async function putBox(c) {   // 끌 수 없는 폰에서도 옮길 수 있게 메뉴로도 둔다
-  const whole = store.tree().some(x => topOf(x) === c), s = h('select', { ariaLabel: '옮길 곳' }, h('option', { value: '' }, topOf(c) ? '밖으로 꺼내기' : '맨 아래로'), whole ? [] : store.tree().filter(x => !topOf(x) && x !== c && x !== topOf(c)).map(x => h('option', { value: x }, `'${x}' 안으로`)));
-  const to = await box(`'${shortOf(c)}' 옮기기`, h('div', {}, whole ? h('p', {}, '서브 카테고리가 있어서 다른 카테고리 안에는 넣을 수 없어요.') : null, s), [['취소', null], ['옮기기', () => s.value, 1]]); if (to == null) return; drag = { cat: c }; aim = { top: to, before: null }; dropped();
+  const s = h('select', { ariaLabel: '옮길 곳' }, store.tree().filter(x => !topOf(x) && x !== c && x !== topOf(c)).map(x => h('option', { value: x }, x))), to = await box(`'${shortOf(c)}' 옮기기`, h('div', {}, h('p', {}, '어느 카테고리 안에 넣을까요?'), s), [['취소', null], ['옮기기', () => s.value, 1]]); if (to) putCat(c, to, null);
 }
 async function newCat(top) { const n = await askText(top ? '서브 카테고리 만들기' : '카테고리 만들기', top ? `'${top}' 안에 만들어요.` : ''); const s = n && Md.sanitize(n.replace(/›/g, ' ')); if (s && await work(async () => { await store.addCat(s, top); return true; }) && (set.catsHid || set.catsShut.includes(top))) { set.catsHid = false; set.catsShut = set.catsShut.filter(c => c !== top); keep(); side(); } }
 function catMenu(e, c) {
   menu(e, [!topOf(c) && ['서브 카테고리 만들기', () => newCat(c)],
     ['이름 바꾸기', async () => { const n = await askText('카테고리 이름 바꾸기', '', shortOf(c)), s = n && Md.sanitize(n.replace(/›/g, ' ')); if (s) await work(async () => { await store.renameCat(c, s); if (set.catsShut.includes(c)) { set.catsShut = set.catsShut.map(x => x === c ? s : x); keep(); side(); } if (sel === c) pick(topOf(c) ? topOf(c) + SEP + s : s); }, '바꾸는 중'); }],
-    ['카테고리 옮기기', () => putBox(c)],
+    !store.tree().some(x => topOf(x) === c) && store.tree().some(x => !topOf(x) && x !== c && x !== topOf(c)) && ['다른 카테고리 안으로 옮기기', () => putBox(c)], topOf(c) && ['밖으로 꺼내기', () => putCat(c, '', null)],
     ['아이콘 변경', () => emojiBox(`'${shortOf(c)}' 아이콘 변경`, f => work(() => store.catIcon(c, f?.name)), true, store.colors[c + '/*icon'])],
-    ['카테고리 없애기', async () => { if (await sure(`'${shortOf(c)}' 카테고리를 없앨까요?`, '안에 있는 문서는 미분류로 옮겨져요.', '없애기')) { await work(() => store.dropCat(c), '옮기는 중'); if (sel === c) pick('*'); } }], '-',
-    h('div', { style: 'padding:4px 12px;font-size:13.5px' }, '카테고리 색'), palette(store.colors[c + '/'], k => work(() => store.catColorSet(c, k))), store.colors[c + '/'] && ['색 없애기', () => work(() => store.catColorSet(c, null))]]);
+    h('div', { style: 'padding:4px 12px;font-size:13.5px' }, '카테고리 색'), palette(store.colors[c + '/'], k => work(() => store.catColorSet(c, k))), store.colors[c + '/'] && [topOf(c) ? '위 카테고리 색 따르기' : '색 없음', () => work(() => store.catColorSet(c, null))], '-',
+    ['카테고리 삭제 (문서는 미분류로)', async () => { if (await sure(`'${shortOf(c)}' 카테고리를 삭제할까요?`, "안에 있는 문서는 지워지지 않고 '미분류'로 옮겨져요." + (store.tree().some(x => topOf(x) === c) ? ' 서브 카테고리와 그 안의 문서는 그대로 남고, 밖으로 나와요.' : ''), '삭제')) { await work(() => store.dropCat(c), '옮기는 중'); if (sel === c) pick('*'); } }]]);
 }
 
 function main() {
@@ -340,8 +340,14 @@ async function importFiles(list) {
 }
 function noteMenu(e, n) {
   const own = n.own && n.own !== 'cat';
-  menu(e, [n.todo && tasks?.link(n)?.email && ['목록 바꾸기', () => todo.change(n)], !n.todo && ['카테고리 옮기기', () => moveBox(n)], (!n.todo || n.alarm) && [n.alarm ? '알람 바꾸기' : '알람 맞추기', () => alarmBox(n)], [n.star ? '고정 풀기' : '맨 위에 고정하기', () => work(() => store.star(n))], n.id && (!n.locked || n.key) && ['수정기록', () => past(n)], ...lockItems(n), (!n.locked || n.key) && ['글 복사하기', () => navigator.clipboard.writeText(bodyOf(n)).then(() => toast('마크다운 글을 복사했어요.'), () => toast('복사하지 못했어요.'))], ['휴지통으로 보내기', () => toss(n)], '-',
+  // 할일 문서에는 PC용처럼 공유, 글 복사하기, 카테고리 옮기기가 없다
+  menu(e, [!n.todo && ['카테고리 옮기기', () => moveBox(n)], [n.star ? '고정 풀기' : '맨 위에 고정하기', () => work(() => store.star(n))], (!n.todo || n.alarm) && [n.alarm ? '알람 바꾸기' : '알람 맞추기', () => alarmBox(n)], n.id && (!n.locked || n.key) && ['수정기록', () => past(n)], ...lockItems(n), !n.todo && (!n.locked || n.key) && ['글 복사하기', () => navigator.clipboard.writeText(bodyOf(n)).then(() => toast('마크다운 글을 복사했어요.'), () => toast('복사하지 못했어요.'))],
+    n.todo && tasks?.link(n)?.email && ['할일 목록 바꾸기', () => todo.change(n)], n.todo && tasks?.link(n)?.email && ['Google Tasks와 연결 끊기', () => unlink(n)], ['휴지통으로 보내기', () => toss(n)], '-',
     [(own ? '' : '✓ ') + (catOf(n.name) ? '카테고리 색 따르기' : '기본(현재 카테고리 없음)'), () => work(async () => { await store.color(n, 'cat'); paint(); })], palette(own ? n.own : null, c => work(async () => { await store.color(n, c); paint(); }))]);
+}
+async function unlink(n) {
+  if (!await sure('이 문서와 Google Tasks의 연결을 끊을까요?', '문서는 보통 메모로 남고, 구글의 할일도 그대로 있어요. 서로 더 맞추지만 않아요.', '연결 끊기')) return;
+  if (open === n) todoView?.leave(); await work(() => store.unlinkTodo(n)); if (open === n) pane(); draw();
 }
 // ---- 문서 잠금 (안내와 차례는 PC용과 같다) ----
 const Broken = '이 문서의 암호 글자가 망가져 열 수 없어요. 수정기록이나 구글드라이브의 이전 버전에서 되돌려 보세요.';
@@ -515,7 +521,7 @@ function pane() {
   if (!n) return el.replaceChildren(h('p', {}, '문서를 누르면 여기에 통째로 보여요.', h('br'), '바로 고칠 수도 있어요.'));
   el.dataset.kind = kindOf(n); todoView?.leave(); todoView = null;
   const body = h('div', { className: 'body' }), ro = store.readOnly(n), attach = async f => { if (f.size > 100e6) return toast('100MB보다 큰 파일은 붙일 수 없어요.'); const md = await work(() => store.attach(f), '올리는 중'); return md && Md.fixLinks(md, catOf(n.name)); };
-  el.replaceChildren(h('div', { className: 'head' }, ib('Close', '닫기', () => close(), 'backBtn'), h('b', {}, leafOf(n.name)), n.todo && !n.alarm ? null : ib(n.alarm ? 'BellOn' : 'Bell', bellTip(n), () => alarmBox(n), 'bell' + (n.alarm ? ' on1' : '')), n.key ? ib('LockOpen', '지금 다시 잠그기', () => shutNow(n)) : null, !n.locked || n.key ? ib('Share', '공유', e => menu(e, shareItems(n))) : null, ib('Trash', '휴지통으로 보내기', () => toss(n)), ib('More', '메뉴', e => noteMenu(e, n))), body,
+  el.replaceChildren(h('div', { className: 'head' }, ib('Close', '닫기', () => close(), 'backBtn'), h('b', {}, leafOf(n.name)), n.todo && !n.alarm ? null : ib(n.alarm ? 'BellOn' : 'Bell', bellTip(n), () => alarmBox(n), 'bell' + (n.alarm ? ' on1' : '')), n.key ? ib('LockOpen', '지금 다시 잠그기', () => shutNow(n)) : null, !n.todo && (!n.locked || n.key) ? ib('Share', '공유', e => menu(e, shareItems(n))) : null, ib('Trash', '휴지통으로 보내기', () => toss(n)), ib('More', '메뉴', e => noteMenu(e, n))), body,
     h('div', { className: 'foot' }, h('span', {}, '작성 ' + when(n.born)), h('span', {}, '수정 ' + when(n.edited))));
   const doc = h('div', { className: 'doc' });
   if (ro) {

@@ -85,5 +85,5 @@ const TodoText = (() => {
   function redraw(text, seen, parts, todos) { const was = parse(withTitle(text), seen); name(was.todos, [...todos.values()].flat()); return write(was, parts, todos); }
   // 문서에 따로 적어 둔, 할일이 아닌 줄
   function rest(text, parts) { const p = parse(withTitle(text), parts); return [...p.top.slice(1), ...[...p.under.values()].flat(), ...p.todos.flatMap(t => t.free)].join('\n').trim(); }
-  return { Title, DoneHead, parse, write, redraw, rest, name, byDone, cleanTitle, cleanNotes, dueText, deadText, today };
+  return { Title, takeDates, DoneHead, parse, write, redraw, rest, name, byDone, cleanTitle, cleanNotes, dueText, deadText, today };
 })();

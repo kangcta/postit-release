@@ -217,6 +217,7 @@ class Store {
     });
   }
   linkTodo(n, link, want) { return this.run(async () => { this.tasks = await this.edit(Names.tasks, d => { d[n.born] = link; }); if (!n.dead && !Md.isTitle(leafOf(n.name), want)) await this._rename(n, join(catOf(n.name), want)); this.changed(); }); }
+  unlinkTodo(n) { return this.run(async () => { this.tasks = await this.edit(Names.tasks, d => { delete d[n.born]; }); this.dress(n); this.changed(); }); }
   drawTodo(n, make) {
     return this.run(async () => {
       const now = !n.dead && n.id && await this.drive.find(n.id); if (!now) return; const had = await this.text(now), text = make(had); let i = now;

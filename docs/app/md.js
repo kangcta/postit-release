@@ -231,7 +231,7 @@ const Md = (() => {
   function atom(x) {
     let m;
     if (m = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(x)) { const f = fileOf(m[2]); return `<span class="atom pic" contenteditable="false" data-x="${esc(x)}"${f ? ` data-pic="${esc(f)}"` : ''}>${f ? '그림을 불러오는 중' : '[이미지] ' + esc(m[1] || m[2])}</span>`; }
-    if (m = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(x)) return `<span class="atom file" contenteditable="false" data-x="${esc(x)}" data-file="${esc(fileOf(m[2]) || '')}">${esc(m[1])}</span>`;
+    if (m = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(x)) return `<span class="atom file" contenteditable="false" data-x="${esc(x)}" data-file="${esc(fileOf(m[2]) || '')}">${esc(m[1].replace(/^📎\s*/u, ''))}</span>`;
     if (Rule.test(x)) return `<span class="atom rule" contenteditable="false" data-x="${esc(x)}"></span>`;
     const t = table(x.split('\n'), 0);
     if (t) return `<div class="atom table" contenteditable="false" data-x="${esc(x)}"><table>${t.rows.map((r, i) => '<tr>' + r.map((c, k) => { const m = spotAt(t.merged, i, k); return !first(m, i, k) ? '' : `<t${i ? 'd' : 'h'}${m.w > 1 ? ` colspan="${m.w}"` : ''}${m.h > 1 ? ` rowspan="${m.h}"` : ''} style="text-align:${t.align[k]}">${c.split('\n').map(s => html(inline(s))).join('<br>')}</t${i ? 'd' : 'h'}>`; }).join('') + '</tr>').join('')}</table></div>`;

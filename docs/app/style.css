@@ -197,3 +197,5 @@ mark{color:inherit;border-radius:2px}mark.yellow{background:#FFE033}mark.pink{ba
 .lock1 .paper{background:#F1EEE2;color:#282828;border-radius:8px;padding:14px 10px;text-align:center;font-size:27px;font-weight:700;white-space:pre;user-select:text}
 /* 표 창에서 고른 칸 */
 .sheet td.on,.sheet td.on textarea{background:#BBD6F5!important;color:#1a1a1a}.sheet .sweep,.sheet .sweep textarea{user-select:none;cursor:cell;touch-action:none}
+/* PDF: 인쇄할 때는 공유할 종이만 보인다 */
+.print1{display:none}@media print{html:has(.print1),body:has(.print1){background:#fff!important;height:auto!important;overflow:visible!important;color-scheme:light}body:has(.print1)>:not(.print1){display:none!important}.print1{display:block}}

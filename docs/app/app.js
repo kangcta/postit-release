@@ -71,7 +71,7 @@ function menu(e, items, still) {
 document.addEventListener('pointerdown', e => { if (menuEl && !menuEl.contains(e.target)) shut(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
 const palette = (now, go) => h('div', { className: 'pals' }, COLORS.map(c => h('button', { title: c[1], ariaLabel: c[1], className: c[0] === now ? 'on' : '', style: `background:${c[3]}`, onclick: () => { shut(); go(c[0]); } })));
-const { tableSize, tableBox, emojiBox, linkBox } = sheets({ h, box, menu, shut, toast, sure }), locks = lockBoxes({ h, svg });
+const { tableSize, tableBox, emojiBox, linkBox } = sheets({ h, box, menu, shut, toast, sure }), locks = lockBoxes({ h, svg }), share = sharing({ h, sure, toast, work: (...a) => work(...a), blobOf: p => store.blobOf(p) });
 
 // 구글과 주고받는 일을 감싼다: 로그인이 풀리면 위쪽에 "다시 연결"이 나온다
 async function work(job, say) {
@@ -135,10 +135,12 @@ function shell() {
     h('nav', { className: 'rail', ariaLabel: '메뉴' },
       ib('PersonOn', demo ? '연습용' : set.email, e => menu(e, demo ? [['연습 끝내기', () => hello()]] : [h('div', { style: 'padding:8px 12px;font-size:13.5px' }, set.email), ['로그아웃', signOut]])),
       ib('AddBold', '새 문서', fresh, 'new'), ib('Link', '스크랩', () => scrapBox({})), ib('Search', '검색', () => { finding = !finding; if (!finding) query = ''; draw(); document.querySelector('.find input')?.focus(); }),
-      ib('Bell', '알람', () => pick('?alarm'), 'wide'), ib('Trash', '휴지통', () => pick('?trash'), 'wide'), h('div', { className: 'gap' }),
+      ib('Bell', '알람', () => pick('?alarm'), 'wide'), ib('Import', '문서 불러오기 (싱크메모로 받은 파일이나 md, txt 파일. 이 창에 끌어다 놓아도 돼요)', importPick, 'wide'), ib('Trash', '휴지통', () => pick('?trash'), 'wide'), h('div', { className: 'gap' }),
       ib(set.dark ? 'MoonOn' : 'SunOn', '블랙모드', dark, 'wide sun'), ib('Sync', '지금 바로 동기화', () => sync(true), 'wide'), ib('Gear', '옵션', options)),
     h('aside', { className: 'side', ariaLabel: '카테고리' }), h('main', { className: 'main' }), h('section', { className: 'pane empty', ariaLabel: '문서' }));
   root.addEventListener('pointerdown', e => { if (root.classList.contains('open') && !e.target.closest('.side')) { root.classList.remove('open'); if (!e.target.closest('.rail')) { e.preventDefault(); e.stopPropagation(); } } }, true);
+  root.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files') && !e.target.closest('.pane')) e.preventDefault(); });
+  root.addEventListener('drop', e => { if (e.dataTransfer.files.length && !e.target.closest('.pane')) { e.preventDefault(); importFiles([...e.dataTransfer.files]); } });
   $.replaceChildren(root); pane();
 }
 function dark() { set.dark = !set.dark; keep(); theme(); const b = document.querySelector('.sun'); if (b) b.innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); }
@@ -231,6 +233,25 @@ const binRow = t => h('article', { className: 'row', style: `border-left-color:$
 async function toss(n) {
   if (open === n) close(false); const at = n.name;
   if (await work(async () => { await store.throw(n); return true; }) && n.id) toast('휴지통으로 보냈어요.', '되돌리기', () => { const t = store.bin.find(b => b.from === at); if (t) work(() => store.restore(t)); });
+}
+// ---- 공유와 불러오기 ----
+const shareItems = n => {
+  const name = /^메모 \d{4}-\d\d-\d\d \d{6}( \d+)?$/.test(leafOf(n.name)) ? '메모' : leafOf(n.name), go = f => () => bodyOf(n).trim() ? f(name, bodyOf(n)) : toast('빈 메모예요. 내용을 적은 뒤 공유해 주세요.');
+  return [['싱크메모로 보내기 (파일로 저장)', go((a, t) => share.send(a, t, store.colorOf(n.name, n.own)))], '-', ['그림으로 복사 (카톡에 Ctrl+V)', go(share.picture)], ['PDF로 저장 (인쇄 창에서 "PDF로 저장")', go(share.pdf)], ['웹문서(html)로 저장', go(share.html)]];
+};
+// 받은 파일(싱크메모에서 보낸 파일, md, txt)로 새 메모를 만든다. 원래 있던 메모는 건드리지 않는다
+function importPick() { h('input', { type: 'file', multiple: true, accept: '.zip,.md,.txt,.markdown', onchange: e => importFiles([...e.target.files]) }).click(); }
+async function importFiles(list) {
+  const made = [], bad = []; let lost = 0;
+  await work(async () => {
+    for (const f of list.slice(0, 50)) try {
+      if (!/\.(zip|md|markdown|txt)$/i.test(f.name)) throw new Bad('불러올 수 있는 파일은 싱크메모로 보낸 zip, 마크다운(.md), txt예요.');
+      const g = await Send.read(f, x => store.attach(x)), n = store.create('', g.text, g.title); lost += g.missing; made.push(n); if (g.color && g.color !== 'gray') await store.color(n, g.color); await store.save(n);
+    } catch (e) { if (!(e instanceof Bad)) throw e; bad.push(f.name + '\n' + e.message); }
+    return true;
+  }, '불러오는 중');
+  if (made.length) { sel = '*'; picks = []; query = ''; day = null; } draw(); if (lost) bad.push(`보낸 파일에 그림이나 첨부파일 ${lost}개가 빠져 있어요.`);
+  if (bad.length) await sure('문서 불러오기', bad.join('\n\n'), '확인'); if (made.length) toast(made.length > 1 ? `문서 ${made.length}개를 불러왔어요.` : '문서를 불러왔어요.', '열기', () => show(made[0]));
 }
 function noteMenu(e, n) {
   const own = n.own && n.own !== 'cat';
@@ -366,7 +387,7 @@ function pane() {
   if (!n) return el.replaceChildren(h('p', {}, '문서를 누르면 여기에 통째로 보여요.', h('br'), '바로 고칠 수도 있어요.'));
   el.dataset.kind = kindOf(n);
   const body = h('div', { className: 'body' }), ro = store.readOnly(n), attach = async f => { if (f.size > 100e6) return toast('100MB보다 큰 파일은 붙일 수 없어요.'); const md = await work(() => store.attach(f), '올리는 중'); return md && Md.fixLinks(md, catOf(n.name)); };
-  el.replaceChildren(h('div', { className: 'head' }, ib('Close', '닫기', () => close(), 'backBtn'), h('b', {}, leafOf(n.name)), n.todo && !n.alarm ? null : ib(n.alarm ? 'BellOn' : 'Bell', bellTip(n), () => alarmBox(n), 'bell' + (n.alarm ? ' on1' : '')), n.key ? ib('LockOpen', '지금 다시 잠그기', () => shutNow(n)) : null, ib('Trash', '휴지통으로 보내기', () => toss(n)), ib('More', '메뉴', e => noteMenu(e, n))), body,
+  el.replaceChildren(h('div', { className: 'head' }, ib('Close', '닫기', () => close(), 'backBtn'), h('b', {}, leafOf(n.name)), n.todo && !n.alarm ? null : ib(n.alarm ? 'BellOn' : 'Bell', bellTip(n), () => alarmBox(n), 'bell' + (n.alarm ? ' on1' : '')), n.key ? ib('LockOpen', '지금 다시 잠그기', () => shutNow(n)) : null, !n.locked || n.key ? ib('Share', '공유', e => menu(e, shareItems(n))) : null, ib('Trash', '휴지통으로 보내기', () => toss(n)), ib('More', '메뉴', e => noteMenu(e, n))), body,
     h('div', { className: 'foot' }, h('span', {}, '작성 ' + when(n.born)), h('span', {}, '수정 ' + when(n.edited))));
   const doc = h('div', { className: 'doc' });
   if (ro) {
@@ -488,17 +509,18 @@ function howTo() {
 function options() {
   const c = (k, t, go) => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: set[k], onchange: e => { set[k] = e.target.checked; keep(); go(); } }), t);
   box('옵션', h('div', {}, c('dark', '블랙모드', () => { theme(); document.querySelector('.sun').innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); }), c('raw', '마크다운 문법으로 편집하기 (저장은 항상 .md로 됩니다.)', () => { if (open) pane(); }), c('quiet', '알람이 울릴 때 소리 내지 않기', () => { if (set.quiet) hush(); }), c('noPreview', '링크 미리보기 카드 보이지 않기', () => { draw(); if (open) pane(); }), h('p', { style: 'font-size:13.5px;margin:6px 0 0' }, '설정은 구글드라이브에 저장돼서 다른 기기에서도 같아요.'),
-    h('button', { className: 'btn', type: 'button', style: 'margin-top:10px', onclick: e => { e.currentTarget.closest('.veil').remove(); howTo(); } }, '스크랩 단추 만들기')), [['닫기', null, 1]]);
+    h('div', { className: 'chips', style: 'margin-top:10px' }, h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); howTo(); } }, '스크랩 단추 만들기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); importPick(); } }, '문서 불러오기'))), [['닫기', null, 1]]);
 }
 
 // ---- 시작 ----
+const Later = '로그인하면 스크랩을 이어서 저장할 수 있어요.';
 theme();
 (async () => {
   if ('serviceWorker' in navigator && !CONFIG.demo && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });
   scrap = await incoming().catch(() => null);
-  addEventListener('hashchange', async () => { const x = await incoming(); if (x) store ? scrapBox(x) : scrap = x; });
+  addEventListener('hashchange', async () => { const x = await incoming(); if (!x) return; if (store) scrapBox(x); else { scrap = x; if (CONFIG.clientId && document.querySelector('.hello')) hello(Later); } });
   if (CONFIG.demo) return startDemo();
   if (CONFIG.clientId) Login.load().catch(e => hello(e.message));
-  if (CONFIG.clientId && Login.token) start(); else hello(scrap && CONFIG.clientId ? '로그인하면 스크랩을 이어서 저장할 수 있어요.' : '');
+  if (CONFIG.clientId && Login.token) start(); else hello(scrap && CONFIG.clientId ? Later : '');
 })();
 }

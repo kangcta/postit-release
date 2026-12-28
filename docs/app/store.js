@@ -160,9 +160,9 @@ class Store {
     const has = n => [...this.files.keys()].some(p => low(p) === low(n + '.md')) && low(n) !== low(self || '') || this.notes.some(o => !o.id && !o.dead && o.name !== self && low(o.name) === low(n));
     let n = want; for (let i = 2; has(n); i++) n = want + ' ' + i; return n;
   }
-  create(cat, text = '') {
+  create(cat, text = '', name = '') {   // name: 첫 줄 대신 쓸 제목
     const d = new Date(), two = x => String(x).padStart(2, '0');
-    const base = Md.title(text) || `메모 ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
+    const base = name && Md.sanitize(name) || Md.title(text) || `메모 ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
     const n = this.dress({ id: null, name: this.free(join(cat, base)), text, base: null, born: stamp(d), edited: d.toISOString() });
     this.notes.push(n); this.changed(); return n;
   }

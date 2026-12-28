@@ -173,14 +173,14 @@ mark{color:inherit;border-radius:2px}mark.yellow{background:#FFE033}mark.pink{ba
   .row .when{display:none}.foldBtn{display:none!important}.toast{bottom:76px}
   .pane{width:100%;box-shadow:none}
 }
-@media(hover:hover){.card:not(:hover,:focus-visible,:focus-within) .mk:not(.keep){display:none}.row .mk:not(.keep){opacity:0}.row:hover .mk,.mk:focus-visible{opacity:1!important}}
-@media(hover:none){.card .mk:not(.keep),.row .mk:not(.keep){display:none}}
+@media(hover:hover) and (pointer:fine){.card:not(:hover,:focus-visible,:focus-within) .mk:not(.keep){display:none}.row .mk:not(.keep){opacity:0}.row:hover .mk,.mk:focus-visible{opacity:1!important}}
+@media(hover:none),(pointer:coarse){.card .mk:not(.keep,.more),.row .mk:not(.keep,.more){display:none}.mk.more{width:36px;height:36px;margin:-4px 0}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 
-/* 카테고리의 점 세 개 단추: 마우스를 올리면 개수 자리에 나온다 */
+/* 카테고리의 점 세 개 단추: 마우스를 올리면 개수 자리에 나오고, 손가락으로 쓰는 화면에서는 늘 보인다 */
 .catw{position:relative}.catw>.ib{position:absolute;right:2px;top:4px;width:32px;height:32px;min-width:0;min-height:0;opacity:0}.catw>.ib:focus-visible{opacity:1}
-@media(hover:hover){.catw:hover>.ib{opacity:1}.catw:hover .c{visibility:hidden}}
-@media(hover:none){.catw>.ib{display:none}.cat,.card,.row{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}}
+@media(hover:hover) and (pointer:fine){.catw:hover>.ib{opacity:1}.catw:hover .c{visibility:hidden}}
+@media(hover:none),(pointer:coarse){.catw>.ib{opacity:1;width:40px;height:40px;top:0}.cat{padding-right:42px}.cat,.card,.row{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}}
 
 /* 형광펜과 글씨 색 고르기 */
 .dot1{display:inline-block;width:18px;height:18px;border-radius:9px;margin-right:10px;vertical-align:-4px;border:1px solid #0003}

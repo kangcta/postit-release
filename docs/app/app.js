@@ -143,7 +143,7 @@ function shell() {
       ib(set.dark ? 'MoonOn' : 'SunOn', '블랙모드', dark, 'wide sun'), ib('Sync', '지금 바로 동기화', () => sync(true), 'wide'), ib('Gear', '옵션', options)),
     h('aside', { className: 'side', ariaLabel: '카테고리' }), h('main', { className: 'main' }), h('section', { className: 'pane empty', ariaLabel: '문서' }));
   root.addEventListener('pointerdown', e => { if (root.classList.contains('open') && !e.target.closest('.side')) { root.classList.remove('open'); if (!e.target.closest('.rail')) { e.preventDefault(); e.stopPropagation(); } } }, true);
-  root.querySelector('.bin1').dataset.key = '?trash'; dragging(root);
+  root.querySelector('.bin1').dataset.key = '?trash'; dragging(root); holding(root);
   root.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files') && !e.target.closest('.pane')) e.preventDefault(); });
   root.addEventListener('drop', e => { if (e.dataTransfer.files.length && !e.target.closest('.pane')) { e.preventDefault(); importFiles([...e.dataTransfer.files]); } });
   $.replaceChildren(root); pane();
@@ -212,6 +212,19 @@ function dropped() {
   const d = drag, a = aim; drag = null; unaim(); if (!a) return;
   if (d.cat) return work(async () => { const now = await store.putCat(d.cat, a.top, a.before); if (sel === d.cat) sel = now; draw(); }, '옮기는 중');
   if (d.bin) return work(() => store.restore(d.bin, a.key), '되살리는 중'); if (a.key === '?trash') return toss(d.note); work(() => store.move(d.note, a.key), '옮기는 중');
+}
+// 손가락으로 길게 누르면 오른쪽 단추처럼 메뉴가 나온다. 끌 수 있는 것을 길게 누르면 폰이 끌기로 알기 때문에, 손가락일 때는 끌기를 끄고 직접 잰다
+function holding(root) {
+  let timer = 0, at = null, mine = false; const stop = () => { clearTimeout(timer); at = null; };
+  root.addEventListener('pointerdown', e => {
+    stop(); const el = e.target.closest('.cat,.card,.row'); if (!el) return; const touch = e.pointerType === 'touch'; if (el.drag) el.draggable = !touch; if (!touch || !e.isPrimary) return;
+    at = [e.clientX, e.clientY]; const to = e.target; timer = setTimeout(() => { if (!to.isConnected) return; const [clientX, clientY] = at; at = null; mine = !to.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY })); }, 550);
+  });
+  root.addEventListener('pointermove', e => { if (at && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > 10) stop(); });
+  for (const t of ['pointerup', 'pointercancel']) root.addEventListener(t, stop);
+  root.addEventListener('contextmenu', e => { if (!e.isTrusted) return; stop(); if (mine) { e.preventDefault(); e.stopPropagation(); } }, true);   // 폰이 먼저 알려 주면 그것을 쓰고, 늦게 오면 버린다
+  addEventListener('pointerdown', () => { mine = false; }, true);
+  addEventListener('click', e => { if (mine && e.detail) { e.preventDefault(); e.stopPropagation(); } }, true);   // 손을 뗄 때 문서가 열리거나, 손가락 밑에 나온 메뉴가 눌리지 않게
 }
 function dragging(root) {
   root.addEventListener('dragstart', e => {

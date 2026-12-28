@@ -156,6 +156,17 @@ class Editor {
       this.put(s.a, s.b); this.touched();
     }
   }
+  // ---- 태그 자동완성(tags.js)이 쓰는 것: 커서 앞의 글, 그 자리, 바꿔 넣기 ----
+  get asTags() {
+    const spot = () => { const s = getSelection(), n = s.rangeCount && s.isCollapsed && s.anchorNode, el = n && this.root.contains(n) && (n.nodeType === 1 ? n : n.parentNode).closest('.l'); return el && !el.matches('.code,.block') && !(n.nodeType === 1 ? n : n.parentNode).closest('code') ? [el, n, s.anchorOffset] : null; };
+    const range = () => { const p = spot(); if (!p) return null; const r = document.createRange(); r.setStart(p[0], 0); r.setEnd(p[1], p[2]); return r; };
+    return {
+      el: this.root, line: () => range()?.toString().replace(/\u200b/g, '').replace(/\u00a0/g, ' ') ?? null,
+      rect: n => { const r = range(), [, node, off] = spot(); if (node.nodeType === 3 && off >= n) r.setStart(node, off - n); else r.collapse(false); return r.getBoundingClientRect(); },
+      put: (n, t) => { const s = this.sel(); if (!s?.one) return; const [i, x] = s.a, u = this.all()[i], rest = this.cut(u.segs, x); if (/^\s/.test(rest[0]?.t || '')) t = t.trimEnd(); const segs = []; for (const g of [...this.cut(u.segs, 0, x - n), { t }, ...rest]) Md.add(segs, g); this.replace(i, 1, [{ ...u, raw: null, seen: null, segs }]); const w = document.createTreeWalker(this.root.children[i], 4); let last = null; while (w.nextNode()) last = w.currentNode; if (last) last.data = last.data.replace(/ $/, '\u00a0');   // 줄 끝의 빈칸은 화면에서 사라져 다음 글자가 붙는다
+        this.put([i, x - n + t.length]); this.touched(); }
+    };
+  }
   shortcut() {   // 줄 맨 앞에서 "- "나 "# "를 치면 바로 바뀐다
     const s = this.sel(); if (!s?.one) return; const [i, x] = s.a, u = this.all()[i]; if (u.kind !== 'text' || x > 5) return;
     const t = u.segs.map(g => g.x != null ? '\0' : g.t).join(''), m = /^(#{1,3}|[-*]|\d{1,3}\.|>|\[ ?\]) /.exec(t); if (!m || x !== m[0].length) return;

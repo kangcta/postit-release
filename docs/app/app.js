@@ -95,8 +95,10 @@ function hello(err) {
     err ? h('div', { className: 'err', role: 'alert' }, err) : null,
     CONFIG.clientId ? h('button', { className: 'btn main1', onclick: signIn }, '구글 아이디로 로그인') : h('div', { className: 'err' }, '구글 로그인은 준비하는 중이에요.'),
     h('button', { className: 'btn', onclick: startDemo }, '연습용 메모로 둘러보기'),
-    h('small', {}, 'PC용 싱크메모와 같은 구글 아이디로 로그인하세요. 메모는 내 구글드라이브에만 저장되고, 싱크메모가 만든 파일만 볼 수 있어요. ', h('a', { href: 'https://memo.officeapplab.com/privacy.html', target: '_blank', rel: 'noopener' }, '개인정보처리방침')))));
+    h('small', {}, 'PC용 싱크메모와 같은 구글 아이디로 로그인하세요. 메모는 내 구글드라이브에만 저장되고, 싱크메모가 만든 파일만 볼 수 있어요. ', h('a', { href: 'https://memo.officeapplab.com/privacy.html', target: '_blank', rel: 'noopener' }, '개인정보처리방침')), maker())));
 }
+// 만든 곳
+const maker = () => h('div', { className: 'maker' }, h('span', {}, '제작'), h('img', { src: 'icons/office.png', alt: 'Office App Lab' }));
 async function signIn() { try { await Login.ask(set.email); } catch (e) { return hello(e.message); } start(); }
 async function reconnect() { try { await Login.ask(set.email); } catch (e) { return toast(e.message); } if (await work(() => flush(), '맞추는 중') !== null) sync(); }
 async function start() {
@@ -135,10 +137,11 @@ function shell() {
     h('nav', { className: 'rail', ariaLabel: '메뉴' },
       ib('PersonOn', demo ? '연습용' : set.email, e => menu(e, demo ? [['연습 끝내기', () => hello()]] : [h('div', { style: 'padding:8px 12px;font-size:13.5px' }, set.email), ['로그아웃', signOut]])),
       ib('AddBold', '새 문서', fresh, 'new'), ib('Link', '스크랩', () => scrapBox({})), ib('Search', '검색', () => { finding = !finding; if (!finding) query = ''; draw(); document.querySelector('.find input')?.focus(); }),
-      ib('Bell', '알람', () => pick('?alarm'), 'wide'), ib('Import', '문서 불러오기 (싱크메모로 받은 파일이나 md, txt 파일. 이 창에 끌어다 놓아도 돼요)', importPick, 'wide'), ib('Trash', '휴지통', () => pick('?trash'), 'wide'), h('div', { className: 'gap' }),
+      ib('Bell', '알람', () => pick('?alarm'), 'wide'), ib('Import', '문서 불러오기 (싱크메모로 받은 파일이나 md, txt 파일. 이 창에 끌어다 놓아도 돼요)', importPick, 'wide'), ib('Trash', '휴지통', () => pick('?trash'), 'wide bin1'), h('div', { className: 'gap' }),
       ib(set.dark ? 'MoonOn' : 'SunOn', '블랙모드', dark, 'wide sun'), ib('Sync', '지금 바로 동기화', () => sync(true), 'wide'), ib('Gear', '옵션', options)),
     h('aside', { className: 'side', ariaLabel: '카테고리' }), h('main', { className: 'main' }), h('section', { className: 'pane empty', ariaLabel: '문서' }));
   root.addEventListener('pointerdown', e => { if (root.classList.contains('open') && !e.target.closest('.side')) { root.classList.remove('open'); if (!e.target.closest('.rail')) { e.preventDefault(); e.stopPropagation(); } } }, true);
+  root.querySelector('.bin1').dataset.key = '?trash'; dragging(root);
   root.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files') && !e.target.closest('.pane')) e.preventDefault(); });
   root.addEventListener('drop', e => { if (e.dataTransfer.files.length && !e.target.closest('.pane')) { e.preventDefault(); importFiles([...e.dataTransfer.files]); } });
   $.replaceChildren(root); pane();
@@ -163,9 +166,9 @@ function draw() { if (!store || !document.querySelector('.shell')) return; side(
 
 function side() {
   const el = document.querySelector('.side'), top = el.querySelector('.cats')?.scrollTop || 0, count = c => store.notes.filter(n => catOf(n.name) === c || c && topOf(catOf(n.name)) === c).length;
-  const own = key => key && !/^[?*]/.test(key), cat = (key, icon, name, n, dot, cls = '') => { const b = h('button', { className: 'cat ' + cls + (sel === key ? ' on' : ''), onclick: () => pick(key), oncontextmenu: e => { if (own(key)) catMenu(e, key); } }, icon, h('span', { className: 'n' }, name), dot ? h('span', { className: 'd', style: 'background:' + dot }) : null, h('span', { className: 'c' }, n || '')); return own(key) ? h('div', { className: 'catw' }, b, ib('More', shortOf(key) + ' 메뉴', e => catMenu(e, key))) : b; };
+  const own = key => key && !/^[?*]/.test(key), cat = (key, icon, name, n, dot, cls = '') => { const b = h('button', { className: 'cat ' + cls + (sel === key ? ' on' : ''), onclick: () => pick(key), oncontextmenu: e => { if (own(key)) catMenu(e, key); } }, icon, h('span', { className: 'n' }, name), dot ? h('span', { className: 'd', style: 'background:' + dot }) : null, h('span', { className: 'c' }, n || '')); b.dataset.key = key; if (!own(key)) return b; b.draggable = true; b.drag = { cat: key }; return h('div', { className: 'catw' }, b, ib('More', shortOf(key) + ' 메뉴', e => catMenu(e, key))); };
   const ic = (n, c) => h('span', { html: svg(n), style: c ? 'color:' + c : '' });
-  const cats = h('div', { className: 'cats' }, cat('*', ic('Stack'), '전체', store.notes.length), cat('', ic('Tray'), '미분류', store.notes.filter(n => !catOf(n.name)).length, colorOf('gray')[4]),
+  const cats = h('div', { className: 'cats', role: 'group' }, cat('*', ic('Stack'), '전체', store.notes.length), cat('', ic('Tray'), '미분류', store.notes.filter(n => !catOf(n.name)).length, colorOf('gray')[4]),
     cat('?alarm', ic('Bell'), '알람', store.notes.filter(n => n.alarm).length), cat('?trash', ic('Trash'), '휴지통', store.bin.length),
     h('div', { className: 'lab' }, '카테고리', ib('Add', '카테고리 만들기', () => newCat(''))),
     store.tree().map(c => { const k = store.catColor(c), e = store.icon(c); return cat(c, e ? h('span', { className: 'e' }, e) : ic('FolderOn', colorOf(k || 'yellow')[4]), shortOf(c), count(c), k ? colorOf(k)[4] : null, topOf(c) ? 'sub' : ''); }));
@@ -180,10 +183,41 @@ function days() {
   for (let i = 0; i < 42; i++) { const d = new Date(y, m, 1 - first.getDay() + i), k = dayKey(d); if (i > 27 && i % 7 === 0 && d.getMonth() !== m) break; g.append(h('button', { className: [d.getMonth() !== m && 'out', ['sun', , , , , , 'sat'][d.getDay()], has.has(k) && 'has', k === now && 'now', k === day && 'sel'].filter(Boolean).join(' '), ariaLabel: `${d.getMonth() + 1}월 ${d.getDate()}일`, onclick: () => { day = day === k ? null : k; if (sel[0] === '?') sel = '*'; draw(); } }, d.getDate())); }
   return h('div', { className: 'days' }, head, g);
 }
+// ---- 끌어서 옮기기: 문서를 카테고리나 휴지통으로, 휴지통의 문서를 카테고리로, 카테고리를 다른 자리나 다른 카테고리 안으로 ----
+let drag = null, aim = null;
+const movable = (el, d) => { el.draggable = true; el.drag = d; return el; };
+function unaim() { document.querySelectorAll('.aim,.aimTop,.aimEnd').forEach(x => x.classList.remove('aim', 'aimTop', 'aimEnd')); aim = null; }
+// 놓을 곳을 정해 aim에 담는다. 놓을 수 없는 자리면 null
+function aimAt(e) {
+  unaim(); const b = e.target.closest?.('.cat,.rail .bin1'); if (!b) return; const key = b.dataset.key;
+  if (!drag.cat) { if (key === '*' || key === '?alarm' || drag.bin && key === '?trash' || drag.note?.todo && key !== '?trash') return; if (drag.note && key === catOf(drag.note.name)) return; b.classList.add('aim'); aim = { key }; return; }
+  if (!key || /^[?*]/.test(key) || key === drag.cat || topOf(key) === drag.cat) return; const all = store.tree(), r = b.getBoundingClientRect(), y = (e.clientY - r.top) / r.height, whole = all.some(c => topOf(c) === drag.cat);
+  if (!whole && !topOf(key) && key !== topOf(drag.cat) && y > .27 && y < .73) { b.classList.add('aim'); aim = { top: key, before: null }; return; }   // 줄 가운데는 그 안으로, 줄 사이는 그 자리로
+  let after = y >= .5, top = topOf(key); if (after && !top && all.some(c => topOf(c) === key && c !== drag.cat)) { if (whole) return; top = key; } if (whole && top) return;
+  const next = all.filter(c => c !== drag.cat && topOf(c) === top); aim = { top, before: after ? top === key ? next[0] : next[next.indexOf(key) + 1] ?? null : key }; b.classList.add(after ? 'aimEnd' : 'aimTop');
+}
+function dropped() {
+  const d = drag, a = aim; drag = null; unaim(); if (!a) return;
+  if (d.cat) return work(async () => { const now = await store.putCat(d.cat, a.top, a.before); if (sel === d.cat) sel = now; draw(); }, '옮기는 중');
+  if (d.bin) return work(() => store.restore(d.bin, a.key), '되살리는 중'); if (a.key === '?trash') return toss(d.note); work(() => store.move(d.note, a.key), '옮기는 중');
+}
+function dragging(root) {
+  root.addEventListener('dragstart', e => {
+    const el = e.target.closest?.('[draggable=true]'); if (!el?.drag) return; drag = el.drag; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.clearData(); e.dataTransfer.setData('text/x-thync', '1');
+    const g = h('div', { className: 'ghost' }, drag.cat ? shortOf(drag.cat) : leafOf(drag.note?.name ?? drag.bin.from)); document.body.append(g); e.dataTransfer.setDragImage(g, -12, -8); setTimeout(() => g.remove());
+  });
+  root.addEventListener('dragover', e => { if (!drag) return; aimAt(e); if (aim) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } });
+  root.addEventListener('drop', e => { if (drag) { e.preventDefault(); e.stopPropagation(); dropped(); } }, true); document.addEventListener('dragend', () => { drag = null; unaim(); });
+}
+async function putBox(c) {   // 끌 수 없는 폰에서도 옮길 수 있게 메뉴로도 둔다
+  const whole = store.tree().some(x => topOf(x) === c), s = h('select', { ariaLabel: '옮길 곳' }, h('option', { value: '' }, topOf(c) ? '밖으로 꺼내기' : '맨 아래로'), whole ? [] : store.tree().filter(x => !topOf(x) && x !== c && x !== topOf(c)).map(x => h('option', { value: x }, `'${x}' 안으로`)));
+  const to = await box(`'${shortOf(c)}' 옮기기`, h('div', {}, whole ? h('p', {}, '서브 카테고리가 있어서 다른 카테고리 안에는 넣을 수 없어요.') : null, s), [['취소', null], ['옮기기', () => s.value, 1]]); if (to == null) return; drag = { cat: c }; aim = { top: to, before: null }; dropped();
+}
 async function newCat(top) { const n = await askText(top ? '서브 카테고리 만들기' : '카테고리 만들기', top ? `'${top}' 안에 만들어요.` : ''); const s = n && Md.sanitize(n.replace(/›/g, ' ')); if (s) await work(() => store.addCat(s, top)); }
 function catMenu(e, c) {
   menu(e, [!topOf(c) && ['서브 카테고리 만들기', () => newCat(c)],
     ['이름 바꾸기', async () => { const n = await askText('카테고리 이름 바꾸기', '', shortOf(c)), s = n && Md.sanitize(n.replace(/›/g, ' ')); if (s) await work(async () => { await store.renameCat(c, s); if (sel === c) pick(topOf(c) ? topOf(c) + SEP + s : s); }, '바꾸는 중'); }],
+    ['카테고리 옮기기', () => putBox(c)],
     ['아이콘 변경', () => emojiBox(`'${shortOf(c)}' 아이콘 변경`, f => work(() => store.catIcon(c, f?.name)), true, store.colors[c + '/*icon'])],
     ['카테고리 없애기', async () => { if (await sure(`'${shortOf(c)}' 카테고리를 없앨까요?`, '안에 있는 문서는 미분류로 옮겨져요.', '없애기')) { await work(() => store.dropCat(c), '옮기는 중'); if (sel === c) pick('*'); } }], '-',
     h('div', { style: 'padding:4px 12px;font-size:13.5px' }, '카테고리 색'), palette(store.colors[c + '/'], k => work(() => store.catColorSet(c, k))), store.colors[c + '/'] && ['색 없애기', () => work(() => store.catColorSet(c, null))]]);
@@ -221,15 +255,15 @@ const act = n => ({ tabIndex: 0, role: 'button', ariaLabel: leafOf(n.name), oncl
 const dateText = n => sel === '?alarm' ? '알람 ' + Alarm.short(n.alarm) : set.sort === 1 || day ? '작성 ' + when(n.born) : '수정 ' + when(n.edited);
 function card(n) {
   const c = colorOf(store.colorOf(n.name, n.own)), cat = catOf(n.name);
-  return h('article', { ...act(n), className: 'card' + (open === n ? ' on' : ''), style: `background:${c[2]}` }, h('div', { className: 't', style: `background:${c[3]}` }, h('b', {}, leafOf(n.name)), marks(n)),
-    n.locked ? h('div', { className: 'big', html: svg('LockClosed', 46) }) : h('div', { className: 'v', html: Md.render(n.text, 24) }), h('div', { className: 'f' }, dateText(n) + (cat ? ' · ' + shortOf(cat) : '')));
+  return movable(h('article', { ...act(n), className: 'card' + (open === n ? ' on' : ''), style: `background:${c[2]}` }, h('div', { className: 't', style: `background:${c[3]}` }, h('b', {}, leafOf(n.name)), marks(n)),
+    n.locked ? h('div', { className: 'big', html: svg('LockClosed', 46) }) : h('div', { className: 'v', html: Md.render(n.text, 24) }), h('div', { className: 'f' }, dateText(n) + (cat ? ' · ' + shortOf(cat) : ''))), { note: n });
 }
 function row(n) {
   const c = colorOf(store.colorOf(n.name, n.own)), cat = catOf(n.name);
-  return h('article', { ...act(n), className: 'row' + (open === n ? ' on' : ''), style: `border-left-color:${c[4]}` }, h('div', { className: 'w' }, h('span', { className: 't' }, leafOf(n.name)), h('small', {}, n.locked ? '잠긴 문서' : Md.brief(n.text, leafOf(n.name))), cat ? h('small', {}, (store.icon(cat) || '') + ' ' + cat) : null), marks(n), h('small', { className: 'when' }, dateText(n)));
+  return movable(h('article', { ...act(n), className: 'row' + (open === n ? ' on' : ''), style: `border-left-color:${c[4]}` }, h('div', { className: 'w' }, h('span', { className: 't' }, leafOf(n.name)), h('small', {}, n.locked ? '잠긴 문서' : Md.brief(n.text, leafOf(n.name))), cat ? h('small', {}, (store.icon(cat) || '') + ' ' + cat) : null), marks(n), h('small', { className: 'when' }, dateText(n))), { note: n });
 }
-const binRow = t => h('article', { className: 'row', style: `border-left-color:${colorOf(store.colorOf(t.from, t.color))[4]};cursor:default` }, h('div', { className: 'w' }, h('span', { className: 't' }, leafOf(t.from)), h('small', {}, Md.locked(t.text) ? '잠긴 문서' : Md.brief(t.text, leafOf(t.from))), h('small', {}, catOf(t.from) || '미분류')),
-  h('button', { className: 'pill', onclick: () => work(() => store.restore(t), '되살리는 중') }, '되살리기'), h('button', { className: 'pill', onclick: async () => { if (await sure('완전히 지울까요?', '구글드라이브의 휴지통에는 30일 동안 남아 있어요.', '지우기')) work(() => store.purge([t])); } }, '지우기'));
+const binRow = t => movable(h('article', { className: 'row', style: `border-left-color:${colorOf(store.colorOf(t.from, t.color))[4]};cursor:default` }, h('div', { className: 'w' }, h('span', { className: 't' }, leafOf(t.from)), h('small', {}, Md.locked(t.text) ? '잠긴 문서' : Md.brief(t.text, leafOf(t.from))), h('small', {}, catOf(t.from) || '미분류')),
+  h('button', { className: 'pill', onclick: () => work(() => store.restore(t), '되살리는 중') }, '되살리기'), h('button', { className: 'pill', onclick: async () => { if (await sure('완전히 지울까요?', '구글드라이브의 휴지통에는 30일 동안 남아 있어요.', '지우기')) work(() => store.purge([t])); } }, '지우기')), { bin: t });
 async function toss(n) {
   if (open === n) close(false); const at = n.name;
   if (await work(async () => { await store.throw(n); return true; }) && n.id) toast('휴지통으로 보냈어요.', '되돌리기', () => { const t = store.bin.find(b => b.from === at); if (t) work(() => store.restore(t)); });
@@ -393,9 +427,13 @@ function pane() {
   if (ro) {
     if (n.locked) body.append(h('button', { className: 'shut1', onclick: () => openLocked(n) }, h('span', { html: svg('LockClosed', 46) }), '눌러서 열기'));
     else { body.append(h('div', { className: 'note' }, '할일 문서는 아직 보기만 할 수 있어요. 고치기는 PC용이나 구글 할일에서 해 주세요.'), doc); doc.innerHTML = Md.render(n.text); doc.onclick = tap; pictures(doc); }
-  } else if (set.raw) body.append(h('textarea', { className: 'raw', value: bodyOf(n), ariaLabel: '마크다운 글', oninput: e => edited(n, e.target.value) }));
+  } else if (set.raw) {
+    const ta = h('textarea', { className: 'raw', value: bodyOf(n), ariaLabel: '마크다운 글', oninput: e => edited(n, e.target.value) }), start = () => ta.value.lastIndexOf('\n', ta.selectionStart - 1) + 1; body.append(ta);
+    tagHelp({ h }, { el: ta, line: () => ta.selectionStart === ta.selectionEnd && document.activeElement === ta ? ta.value.slice(ta.selectionStart ? start() : 0, ta.selectionStart) : null, put: (k, t) => { const c = ta.selectionStart; if (/\s/.test(ta.value[c] || '')) t = t.trimEnd(); ta.setRangeText(t, c - k, c, 'end'); edited(n, ta.value); },
+      rect: k => { const s = getComputedStyle(ta), b = ta.getBoundingClientRect(), m = h('div', { style: `position:fixed;visibility:hidden;white-space:pre-wrap;overflow-wrap:break-word;box-sizing:border-box;left:${b.left}px;top:${b.top - ta.scrollTop}px;width:${ta.clientWidth}px;font:${s.font};padding:${s.padding}` }, ta.value.slice(0, ta.selectionStart - k)), i = h('span', {}, '#'); m.append(i); document.body.append(m); const r = i.getBoundingClientRect(); m.remove(); return r; } }, usedTags);
+  }
   else {
-    editor = new Editor(doc, { change: t => { edited(n, t); }, attach, open: tap }); editor.draw = pictures; doc.setAttribute('aria-label', '글'); doc.setAttribute('role', 'textbox'); doc.setAttribute('aria-multiline', 'true'); editor.set(bodyOf(n)); body.append(doc); pictures(doc); const ed = editor;
+    editor = new Editor(doc, { change: t => { edited(n, t); }, attach, open: tap }); editor.draw = pictures; doc.setAttribute('aria-label', '글'); doc.setAttribute('role', 'textbox'); doc.setAttribute('aria-multiline', 'true'); editor.set(bodyOf(n)); body.append(doc); pictures(doc); const ed = editor; tagHelp({ h }, ed.asTags, usedTags);
     const t = (icon, tip, go, cls = '', k) => { const b = ib(icon, tip, go, cls); b.onpointerdown = e => e.preventDefault(); if (k) b.style.setProperty('--k', k); return b; }, need = r => { if (r === false) toast('먼저 꾸밀 글자를 골라 주세요.'); };
     // 색을 고르는 단추: 누르면 색과 지우기가 나온다. 고른 글자가 풀리지 않게 초점은 글에 둔다.
     const pens = (icon, tip, key, k, list) => t(icon, tip, e => {
@@ -413,6 +451,11 @@ function pane() {
       t('Smile', '이모티콘', () => emojiBox('이모티콘 넣기', f => ed.insert(f.text))), t('Link', '링크 (Ctrl+K)', link), t('Picture', '이미지 넣기', () => pic.click()), t('Clip', '파일 붙이기', () => file.click()), pic, file));
   }
   paint();
+}
+// 태그마다 쓴 횟수. 지금 치고 있는 것은 빼고 센다
+function usedTags(typed) {
+  const r = new Map(), key = new Map(); for (const n of store.notes) for (const t of Md.tags(n.key ? n.plain : seen(n))) { const k = key.get(low(t)) ?? t; key.set(low(t), k); r.set(k, (r.get(k) || 0) + 1); }
+  const k = key.get(low(typed)); if (k != null) { if (r.get(k) > 1) r.set(k, r.get(k) - 1); else r.delete(k); } return r;
 }
 async function pictures(el) {
   for (const s of el.querySelectorAll('[data-pic]')) { if (s.firstChild?.nodeName === 'IMG' || s.dataset.busy) continue; s.dataset.busy = 1; store.pic(s.dataset.pic).then(u => { if (u) s.replaceChildren(h('img', { src: u, alt: '' })); else s.textContent = '그림을 찾지 못했어요'; }, () => { s.textContent = '그림을 불러오지 못했어요'; }).finally(() => delete s.dataset.busy); }
@@ -509,7 +552,7 @@ function howTo() {
 function options() {
   const c = (k, t, go) => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: set[k], onchange: e => { set[k] = e.target.checked; keep(); go(); } }), t);
   box('옵션', h('div', {}, c('dark', '블랙모드', () => { theme(); document.querySelector('.sun').innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); }), c('raw', '마크다운 문법으로 편집하기 (저장은 항상 .md로 됩니다.)', () => { if (open) pane(); }), c('quiet', '알람이 울릴 때 소리 내지 않기', () => { if (set.quiet) hush(); }), c('noPreview', '링크 미리보기 카드 보이지 않기', () => { draw(); if (open) pane(); }), h('p', { style: 'font-size:13.5px;margin:6px 0 0' }, '설정은 구글드라이브에 저장돼서 다른 기기에서도 같아요.'),
-    h('div', { className: 'chips', style: 'margin-top:10px' }, h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); howTo(); } }, '스크랩 단추 만들기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); importPick(); } }, '문서 불러오기'))), [['닫기', null, 1]]);
+    h('div', { className: 'chips', style: 'margin-top:10px' }, h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); howTo(); } }, '스크랩 단추 만들기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); importPick(); } }, '문서 불러오기')), maker()), [['닫기', null, 1]]);
 }
 
 // ---- 시작 ----

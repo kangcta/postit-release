@@ -336,9 +336,9 @@ class Store {
       n.dead = true; this.notes = this.notes.filter(x => x !== n); if (n.id) await this._scan(); else this.changed();
     });
   }
-  restore(t) {
+  restore(t, to) {   // to: 되살릴 카테고리. 없으면 있던 곳
     return this.run(async () => {
-      const name = this.free(t.from), cat = catOf(name);
+      const name = this.free(to == null ? t.from : join(to, leafOf(t.from))), cat = catOf(name);
       const text = Md.locked(t.text) ? t.text : Md.fixLinks(t.text, cat);
       if (t.born) await this.edit(Names.born, d => { d[name] = t.born; });
       if (t.color) await this._color(name, t.color);
@@ -376,6 +376,17 @@ class Store {
       for (const n of this.notes) await this._save(n);
       for (const c of this.cats.filter(c => c === old || topOf(c) === old)) await this._renameCat(c, c === old ? now : now + SEP + shortOf(c));
       await this._order(); await this._scan();
+    });
+  }
+  // 카테고리를 top 안에(''이면 밖으로), before 앞에(없으면 맨 뒤에) 놓는다. 새 이름을 돌려준다
+  putCat(cat, top, before) {
+    return this.run(async () => {
+      const now = top ? top + SEP + shortOf(cat) : shortOf(cat), all = this.tree(), subs = c => all.filter(x => topOf(x) === c);
+      if (top && (top === cat || topOf(top) || subs(cat).length)) throw new Error('서브 카테고리가 있는 카테고리는 다른 카테고리 안에 넣을 수 없어요.'); if (now !== cat && all.some(c => low(c) === low(now))) throw new Error('같은 이름의 카테고리가 있어요.');
+      const mine = [cat, ...subs(cat)], l = all.filter(c => !mine.includes(c)); let at = before == null ? -1 : l.indexOf(before); if (at < 0) at = top && l.includes(top) ? l.indexOf(top) + 1 + subs(top).filter(c => c !== cat).length : l.length;
+      l.splice(at, 0, ...mine); this.cats = l.filter(c => this.cats.includes(c));   // 폴더가 없는 위 카테고리는 빼고
+      if (now !== cat) { for (const n of this.notes) await this._save(n); for (const c of mine.filter(c => this.cats.includes(c))) await this._renameCat(c, c === cat ? now : now + SEP + shortOf(c)); }
+      await this._order(); if (now !== cat) await this._scan(); this.changed(); return now;
     });
   }
   // 카테고리를 없앤다. 안의 문서는 미분류로, 서브 카테고리는 밖으로 나온다.

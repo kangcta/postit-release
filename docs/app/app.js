@@ -398,8 +398,9 @@ function starHead() { const b = document.querySelector('.pane .star2'); if (b &&
 function marks(n) {
   if (chosen) return [h('span', { className: 'chk' + (chosen.has(n) ? ' yes' : ''), html: chosen.has(n) ? svg('Check', 18) : '' })];
   const stop = f => e => { e.stopPropagation(); f(); };
-  return [n.todo && !n.alarm ? null : h('button', { className: 'mk' + (n.alarm ? ' keep ring' : ''), title: bellTip(n), ariaLabel: bellTip(n), onclick: stop(() => alarmBox(n)), html: svg(n.alarm ? 'BellOn' : 'Bell', 18) }),
+  return [   // PC용의 카드와 같은 차례: 별, 종, 자물쇠, 휴지통
     h('button', { className: 'mk star1' + (n.star ? ' keep star' : ''), title: n.star ? '고정 풀기' : '맨 위에 고정하기', ariaLabel: n.star ? '고정 풀기' : '맨 위에 고정하기', onclick: stop(() => starred(n)), html: svg(n.star ? 'StarOn' : 'Star', 18) }),
+    n.todo && !n.alarm ? null : h('button', { className: 'mk' + (n.alarm ? ' keep ring' : ''), title: bellTip(n), ariaLabel: bellTip(n), onclick: stop(() => alarmBox(n)), html: svg(n.alarm ? 'BellOn' : 'Bell', 18) }),
     n.todo ? null : h('button', { className: 'mk' + (n.locked ? ' keep' : ''), title: n.locked ? '잠금 없애기' : '문서 잠그기', ariaLabel: n.locked ? '잠금 없애기' : '문서 잠그기', onclick: stop(() => n.locked ? unlockNote(n) : lockNote(n)), html: svg(n.locked ? 'LockClosed' : 'LockOpen', 18) }),
     h('button', { className: 'mk', title: '휴지통으로 보내기', ariaLabel: '휴지통으로 보내기', onclick: stop(() => toss(n)), html: svg('Trash', 18) }), h('button', { className: 'mk more', title: '더 보기', ariaLabel: '더 보기', onclick: e => noteMenu(e, n), html: svg('More', 18) })];
 }
@@ -622,7 +623,7 @@ function pane() {
   if (!n) return el.replaceChildren(h('p', {}, '문서를 누르면 여기에 통째로 보여요.', h('br'), '바로 고칠 수도 있어요.'));
   el.dataset.kind = kindOf(n); todoView?.leave(); todoView = null;
   const body = h('div', { className: 'body' }), ro = store.readOnly(n), attach = async f => { if (!await bigOk(f)) return; const md = await work(() => store.attach(f), '올리는 중'); return md && Md.fixLinks(md, catOf(n.name)); };
-  el.replaceChildren(h('div', { className: 'head' }, ib('Close', '닫기', () => close(), 'backBtn'), h('b', {}, leafOf(n.name)), n.todo && !n.alarm ? null : ib(n.alarm ? 'BellOn' : 'Bell', bellTip(n), () => alarmBox(n), 'bell' + (n.alarm ? ' on1' : '')), n.key ? ib('LockOpen', '지금 다시 잠그기', () => shutNow(n)) : null, !n.todo && (!n.locked || n.key) ? ib('Share', '공유', e => menu(e, shareItems(n))) : null, ib(n.star ? 'StarOn' : 'Star', starTip(n), () => starred(n), 'star2' + (n.star ? ' on2' : '')), ib('Trash', '휴지통으로 보내기', () => toss(n)), ib('More', '메뉴', e => noteMenu(e, n))), body,
+  el.replaceChildren(h('div', { className: 'head' }, ib('Close', '닫기', () => close(), 'backBtn'), h('b', {}, leafOf(n.name)), ib(n.star ? 'StarOn' : 'Star', starTip(n), () => starred(n), 'star2' + (n.star ? ' on2' : '')), n.todo && !n.alarm ? null : ib(n.alarm ? 'BellOn' : 'Bell', bellTip(n), () => alarmBox(n), 'bell' + (n.alarm ? ' on1' : '')), ib('Trash', '휴지통으로 보내기', () => toss(n)), !n.todo && (!n.locked || n.key) ? ib('Share', '공유', e => menu(e, shareItems(n))) : null, n.key ? ib('LockOpen', '지금 다시 잠그기', () => shutNow(n)) : null, ib('More', '메뉴', e => noteMenu(e, n))), body,
     h('div', { className: 'foot' }, h('span', {}, '작성 ' + when(n.born)), h('span', {}, '수정 ' + when(n.edited))));
   const doc = h('div', { className: 'doc' });
   if (ro) {

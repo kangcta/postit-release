@@ -215,7 +215,7 @@ body:has(.long1) .toast{bottom:auto;top:16px}body:has(.newer) .toast{bottom:92px
   .main{grid-row:1;border:0}.menuBtn{display:grid!important}.top{padding:8px 10px 6px 6px}.bar{padding:0 12px 8px}.find{margin:0 12px 8px}
   .list{padding:4px 12px 20px}.list.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.card{height:190px}
   .pics1{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.row .when{display:none}.foldBtn{display:none!important}.toast,.newer{bottom:76px}body:has(.newer) .toast{bottom:142px}body:has(.long1) .toast{bottom:auto}
-  .pane,.noside .pane{width:100%;box-shadow:none}.grip{display:none!important}
+  .pane,.noside .pane{width:100%;box-shadow:none}.grip,.latch{display:none!important}
 }
 @media(hover:hover) and (pointer:fine){.card:not(:hover,:focus-visible,:focus-within) .mk:not(.keep){display:none}.row .mk:not(.keep){opacity:0}.row:hover .mk,.mk:focus-visible{opacity:1!important}}
 @media(hover:none),(pointer:coarse){.card .mk:not(.keep,.more,.star1),.row .mk:not(.keep,.more,.star1){display:none}.mk.star1{width:34px;height:36px;margin:-4px -4px -4px 0}.mk.star1:not(.star){opacity:.55}.mk.more{width:36px;height:36px;margin:-4px 0}}

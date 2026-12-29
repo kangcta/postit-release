@@ -447,10 +447,12 @@ async function importFiles(list) {
   if (made.length) { sel = '*'; picks = []; query = ''; day = null; } draw(); if (lost) bad.push(`보낸 파일에 그림이나 첨부파일 ${lost}개가 빠져 있어요.`);
   if (bad.length) await sure('문서 불러오기', bad.join('\n\n'), '확인'); if (made.length) toast(made.length > 1 ? `문서 ${made.length}개를 불러왔어요.` : '문서를 불러왔어요.', '열기', () => show(made[0]));
 }
-function noteMenu(e, n) {
-  const own = n.own && n.own !== 'cat';
+// 연 문서 윗줄의 자물쇠(PC용과 같다). 열린 자물쇠를 누르면 잠기고, 닫힌 자물쇠를 누르면 카드에서처럼 잠금을 없앤다. 폰 크기에서는 제목이 잘려서 보통 문서의 것은 점 세 개 메뉴에 둔다(style.css의 .latch)
+const latch = n => n.todo ? null : n.key ? ib('LockOpen', '지금 다시 잠그기', () => shutNow(n)) : n.locked ? ib('LockClosed', '잠금 없애기', () => unlockNote(n)) : ib('LockOpen', '문서 잠그기', () => lockNote(n), 'latch');
+function noteMenu(e, n, head) {   // head: 연 문서의 윗줄에서. 그 줄에 자물쇠 단추가 보이면 같은 말은 뺀다
+  const own = n.own && n.own !== 'cat', twice = head && (n.locked ? n.key ? '지금 다시 잠그기' : '잠금 없애기' : document.querySelector('.latch')?.offsetWidth && '문서 잠그기');
   // 할일 문서에는 PC용처럼 공유, 글 복사하기, 카테고리 옮기기가 없다
-  menu(e, [!n.todo && ['카테고리 옮기기', () => moveBox(n)], [n.star ? '고정 풀기' : '맨 위에 고정하기', () => starred(n)], (!n.todo || n.alarm) && [n.alarm ? '알람 바꾸기' : '알람 맞추기', () => alarmBox(n)], n.id && (!n.locked || n.key) && ['수정기록', () => past(n)], ...lockItems(n), !n.todo && (!n.locked || n.key) && ['글 복사하기', () => navigator.clipboard.writeText(bodyOf(n)).then(() => toast('마크다운 글을 복사했어요.'), () => toast('복사하지 못했어요.'))],
+  menu(e, [!n.todo && ['카테고리 옮기기', () => moveBox(n)], [n.star ? '고정 풀기' : '맨 위에 고정하기', () => starred(n)], (!n.todo || n.alarm) && [n.alarm ? '알람 바꾸기' : '알람 맞추기', () => alarmBox(n)], n.id && (!n.locked || n.key) && ['수정기록', () => past(n)], ...lockItems(n).filter(i => !i || i[0] !== twice), !n.todo && (!n.locked || n.key) && ['글 복사하기', () => navigator.clipboard.writeText(bodyOf(n)).then(() => toast('마크다운 글을 복사했어요.'), () => toast('복사하지 못했어요.'))],
     n.todo && tasks?.link(n)?.email && ['할일 목록 바꾸기', () => todo.change(n)], n.todo && tasks?.link(n)?.email && ['Google Tasks와 연결 끊기', () => unlink(n)], ['휴지통으로 보내기', () => toss(n)], '-',
     [(own ? '' : '✓ ') + (catOf(n.name) ? '카테고리 색 따르기' : '기본(현재 카테고리 없음)'), () => work(async () => { await store.color(n, 'cat'); paint(); })], palette(own ? n.own : null, c => work(async () => { await store.color(n, c); paint(); }))]);
 }
@@ -637,7 +639,7 @@ function pane() {
   if (!n) return el.replaceChildren(h('p', {}, '문서를 누르면 여기에 통째로 보여요.', h('br'), '바로 고칠 수도 있어요.'));
   el.dataset.kind = kindOf(n); todoView?.leave(); todoView = null;
   const body = h('div', { className: 'body' }), ro = store.readOnly(n), attach = async f => { if (!await bigOk(f)) return; const md = await work(() => store.attach(f), '올리는 중'); return md && Md.fixLinks(md, catOf(n.name)); };
-  el.replaceChildren(h('div', { className: 'head' }, ib('Close', '닫기', () => close(), 'backBtn'), h('b', {}, leafOf(n.name)), ib(n.star ? 'StarOn' : 'Star', starTip(n), () => starred(n), 'star2' + (n.star ? ' on2' : '')), n.todo && !n.alarm ? null : ib(n.alarm ? 'BellOn' : 'Bell', bellTip(n), () => alarmBox(n), 'bell' + (n.alarm ? ' on1' : '')), ib('Trash', '휴지통으로 보내기', () => toss(n)), !n.todo && (!n.locked || n.key) ? ib('Share', '공유', e => menu(e, shareItems(n))) : null, n.key ? ib('LockOpen', '지금 다시 잠그기', () => shutNow(n)) : null, ib('More', '메뉴', e => noteMenu(e, n))), body,
+  el.replaceChildren(h('div', { className: 'head' }, ib('Close', '닫기', () => close(), 'backBtn'), h('b', {}, leafOf(n.name)), ib(n.star ? 'StarOn' : 'Star', starTip(n), () => starred(n), 'star2' + (n.star ? ' on2' : '')), n.todo && !n.alarm ? null : ib(n.alarm ? 'BellOn' : 'Bell', bellTip(n), () => alarmBox(n), 'bell' + (n.alarm ? ' on1' : '')), latch(n), ib('Trash', '휴지통으로 보내기', () => toss(n)), !n.todo && (!n.locked || n.key) ? ib('Share', '공유', e => menu(e, shareItems(n))) : null, ib('More', '메뉴', e => noteMenu(e, n, true))), body,
     h('div', { className: 'foot' }, h('span', {}, '작성 ' + when(n.born)), h('span', {}, '수정 ' + when(n.edited))));
   const doc = h('div', { className: 'doc' });
   if (ro) {

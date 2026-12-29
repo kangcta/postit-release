@@ -38,6 +38,9 @@ function thingsIn(text) {
 }
 // 문서에 든 것을 기억해 두고, 글이 바뀌었을 때만 다시 살펴본다
 const heldParts = new WeakMap(), partsOf = n => { let k = heldParts.get(n); if (k?.text !== n.text) heldParts.set(n, k = { text: n.text, l: thingsIn(n.text) }); return k.l; };
+// 문서마다 들어 있는 문서 링크. 이것도 글이 바뀐 문서만 다시 읽는다. 이 화면에만 있고 파일로 적지 않는다(잠긴 문서의 내용이 남지 않게)
+const heldDocs = new WeakMap(), docsOf = n => { let k = heldDocs.get(n); if (k?.text !== n.text) heldDocs.set(n, k = { text: n.text, l: n.locked ? [] : Md.docs(n.text) }); return k.l; };
+const bornKey = n => { const d = new Date(n.born); return isNaN(d) ? '' : stamp(d); };
 const placeOf = n => n.going ?? n.name;   // 화면에 보일 자리. 옮기는 중이면 옮겨 갈 곳
 const low = s => s.normalize('NFC').toLowerCase();
 
@@ -129,7 +132,25 @@ class Store {
     n.locked = Md.locked(n.text);
     return n;
   }
-  changed() { this.rings(); this.onchange(); }
+  changed() { this.byDoc = null; this.rings(); this.onchange(); }
+
+  // ---- 문서끼리 연결(docs-format.md): 만든 시각으로 먼저 찾아서, 제목이나 카테고리가 바뀌어도 이어진다 ----
+  docAt(d, label = '') {
+    if (!this.byDoc) {
+      const m = this.byDoc = { born: new Map(), name: new Map(), leaf: new Map() }, put = (k, key, n) => { if (key) k.has(key) ? k.get(key).push(n) : k.set(key, [n]); };
+      for (const n of this.notes) if (!n.dead) { put(m.born, bornKey(n), n); put(m.name, low(n.name), n); put(m.leaf, low(leafOf(n.name)), n); }
+    }
+    const m = this.byDoc, same = d.born && m.born.get(d.born) || [], one = l => l?.length === 1 ? l[0] : null; if (same.length === 1) return same[0];
+    const pick = same.length ? k => same.filter(n => k(n)) : null; if (pick) return pick(n => low(n.name) === low(d.name))[0] || one(pick(n => low(leafOf(n.name)) === low(label))) || null;   // 만든 시각이 같은 문서가 여럿
+    if (d.born && this.binAt(d)) return null;   // 같은 이름의 다른 문서로 잘못 가지 않게
+    return m.name.get(low(d.name))?.[0] || one(m.leaf.get(low(leafOf(d.name)))) || null;
+  }
+  binAt(d) { return d.born ? this.bin.find(t => t.born && bornKey(t) === d.born) || null : null; }
+  // 이 문서를 연결한 문서들. 최근에 고친 것부터
+  backs(n) { return this.notes.filter(x => x !== n && !x.dead && !x.locked && docsOf(x).some(d => this.docAt(d, d.label) === n)).sort((a, b) => a.edited < b.edited ? 1 : -1); }
+  // 연결할 문서의 만든 시각을 폴더에 적어 두어, 어느 기기에서나 같은 시각으로 찾게 한다
+  bornFor(n) { return bornKey(n) || (n.born = stamp(new Date())); }
+  pin(n) { return this.run(async () => { if (n.id && !n.dead && !this.bornMap[n.name]) this.bornMap = await this.edit(Names.born, d => { d[n.name] ||= this.bornFor(n); }); }); }
 
   // ---- 알람: 이 화면에 먼저 맞추고, 저장 폴더에는 쓸 수 있을 때 적는다 ----
   rings() {
@@ -206,7 +227,8 @@ class Store {
   create(cat, text = '', name = '') {   // name: 첫 줄 대신 쓸 제목
     const d = new Date(), two = x => String(x).padStart(2, '0');
     const base = name && Md.sanitize(name) || Md.title(text) || `메모 ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
-    const n = this.dress({ id: null, name: this.free(join(cat, base)), text, base: null, born: stamp(d), edited: d.toISOString() });
+    let at = d; while (this.notes.some(n => bornKey(n) === stamp(at))) at = new Date(+at + 1000);   // 만든 시각으로 알아보므로 겹치지 않게 한다
+    const n = this.dress({ id: null, name: this.free(join(cat, base)), text, base: null, born: stamp(at), edited: d.toISOString() });
     this.notes.push(n); this.changed(); return n;
   }
 

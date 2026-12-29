@@ -23,25 +23,42 @@ const TagFind = (() => {
   return { at, fit, search };
 })();
 
-// where: { el, line() -> 커서 앞의 글이나 null, rect(n) -> 커서 앞 n글자의 자리, put(n, 글) -> 커서 앞 n글자를 바꾼다 }, count() -> 태그마다 쓴 횟수
-function tagHelp({ h }, where, count) {
+// 글을 적는 동안 커서 아래에 뜨는 목록. 태그(#)와 문서 연결([[)이 같이 쓴다
+// where: { el, line() -> 커서 앞의 글이나 null, rect(n) -> 커서 앞 n글자의 자리, put(n, 글) -> 커서 앞 n글자를 바꾼다 }
+// what: { label, at(커서 앞의 글) -> { len: 바꿀 글자 수, typed } 나 null, all(), search(all, typed) -> 고를 것들, key(하나), draw(하나) -> 보일 것, pick(하나, len) }
+function listHelp({ h }, where, what) {
   let pop = null, list = [], on = 0, all = null, off = null; const hide = () => { pop?.remove(); pop = null; all = null; };
-  const mark = () => [...pop.children].forEach((b, i) => { b.className = i === on ? 'on' : ''; b.ariaSelected = String(i === on); });
-  function pick() { const m = TagFind.at(where.line() ?? ''), t = list[on]; hide(); if (m) where.put(m[0].length, '#' + t + ' '); hide(); }
+  const mark = () => [...pop.children].forEach((b, i) => { b.className = i === on ? 'on' : ''; b.ariaSelected = String(i === on); if (i === on) b.scrollIntoView({ block: 'nearest' }); });
+  function pick() { const m = what.at(where.line() ?? ''), t = list[on]; hide(); if (m) what.pick(t, m.len); hide(); }
   function show() {
-    const line = where.line(), m = line == null ? null : TagFind.at(line); if (!m) { off = null; return hide(); } if (off === line.length - m[0].length) return;
-    all ||= count(m[1]); const now = TagFind.search(all, m[1]); if (!now.length) { pop?.remove(); pop = null; return; }
-    if (!pop || now.join() !== list.join()) on = 0; list = now; pop?.remove();
-    pop = h('div', { className: 'menu tagpop', role: 'listbox', ariaLabel: '태그' }, list.map((t, i) => h('button', { type: 'button', role: 'option', tabIndex: -1, onpointerdown: e => { e.preventDefault(); on = i; pick(); }, onpointermove: () => { if (on !== i) { on = i; mark(); } } }, '#' + t))); document.body.append(pop); mark();
-    const r = where.rect(m[0].length); pop.style.left = Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8)) + 'px'; pop.style.top = (r.bottom + 4 + pop.offsetHeight > innerHeight - 8 ? Math.max(8, r.top - pop.offsetHeight - 4) : r.bottom + 4) + 'px';
+    const line = where.line(), m = line == null ? null : what.at(line); if (!m) { off = null; return hide(); } if (off === line.length - m.len) return;
+    all ||= what.all(m.typed); const now = what.search(all, m.typed); if (!now.length) { pop?.remove(); pop = null; return; }
+    if (!pop || now.map(what.key).join('\n') !== list.map(what.key).join('\n')) on = 0; list = now; pop?.remove();
+    pop = h('div', { className: 'menu tagpop ' + (what.cls || ''), role: 'listbox', ariaLabel: what.label }, list.map((t, i) => h('button', { type: 'button', role: 'option', tabIndex: -1, onpointerdown: e => { e.preventDefault(); on = i; pick(); }, onpointermove: () => { if (on !== i) { on = i; mark(); } } }, what.draw(t)))); document.body.append(pop); mark();
+    const r = where.rect(m.len); pop.style.left = Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8)) + 'px'; pop.style.top = (r.bottom + 4 + pop.offsetHeight > innerHeight - 8 ? Math.max(8, r.top - pop.offsetHeight - 4) : r.bottom + 4) + 'px';
   }
   const el = where.el; el.addEventListener('input', show); el.addEventListener('compositionend', show); el.addEventListener('blur', hide);
   document.addEventListener('selectionchange', function f() { if (!el.isConnected) { document.removeEventListener('selectionchange', f); hide(); } else if (pop) show(); });
   // 목록이 열려 있을 때의 글쇠. 편집기보다 먼저 받는다. 한글을 조합하던 중의 엔터는 조합이 끝난 뒤에 온다
   el.addEventListener('keydown', e => {
     if (!pop || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return; const k = e.key;
-    if (k === 'ArrowDown' || k === 'ArrowUp') { on = (on + (k === 'ArrowDown' ? 1 : list.length - 1)) % list.length; mark(); } else if (k === 'Enter' || k === 'Tab') pick(); else if (k === 'Escape') { const l = where.line(); off = l.length - TagFind.at(l)[0].length; hide(); } else return;
+    if (k === 'ArrowDown' || k === 'ArrowUp') { on = (on + (k === 'ArrowDown' ? 1 : list.length - 1)) % list.length; mark(); } else if (k === 'Enter' || k === 'Tab') pick(); else if (k === 'Escape') { const l = where.line(); off = l.length - what.at(l).len; hide(); what.esc?.(what.at(l)); } else return;
     e.preventDefault(); e.stopImmediatePropagation();
   }, true);
   el.addEventListener('beforeinput', e => { if (pop && !e.isComposing && e.inputType === 'insertParagraph') { e.preventDefault(); e.stopImmediatePropagation(); pick(); } }, true);
+  return { show };
 }
+// count() -> 태그마다 쓴 횟수
+const tagHelp = (ui, where, count) => listHelp(ui, where, { label: '태그', at: l => { const m = !DocFind.at(l) && TagFind.at(l); return m ? { len: m[0].length, typed: m[1] } : null; }, all: count, search: TagFind.search, key: t => t, draw: t => '#' + t, pick: (t, n) => where.put(n, '#' + t + ' ') });
+
+// [[을 치면 문서 제목에서만 찾는다. 아무것도 안 치면 최근에 고친 것. PC용 DocHelp.cs와 같은 규칙
+const DocFind = (() => {
+  const at = l => { const m = /\[\[([^[\]]{0,60})$/.exec(l); return m && !((l.slice(0, m.index).match(/`/g) || []).length % 2) ? { len: m[0].length, typed: m[1] } : null; };
+  // all: 최근에 고친 차례의 { t: 제목, n }. 없는 제목이면 맨 끝에 { make: 제목 }
+  function search(all, typed, most = 10) {
+    const t = typed.normalize('NFC').trim().replace(/\s+/g, ' '), l = []; if (!t) return all.slice(0, most); const more = [];
+    for (const d of all) { const f = TagFind.fit(d.t, t); if (f === 0) { l.push(d); if (l.length === most) break; } else if (f > 0 && more.length < most) more.push(d); }
+    const same = d => d.t.toLowerCase() === t.toLowerCase(), r = [...l, ...more].slice(0, most).sort((a, b) => same(b) - same(a)), name = Md.title(t); if (name && !all.some(same)) r.push({ make: t }); return r;
+  }
+  return { at, search };
+})();

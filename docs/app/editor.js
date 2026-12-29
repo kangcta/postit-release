@@ -173,9 +173,11 @@ class Editor {
     this.put([to, 0]);
   }
   count(i, n, deep) { const us = this.all(); for (; us[i]; i++) { if (/bullet|num|task/.test(us[i].kind) && Md.deep(us[i]) > deep) continue; if (us[i].kind !== 'num' || Md.deep(us[i]) !== deep) break; this.replace(i, 1, [{ ...us[i], raw: null, pre: us[i].pre.replace(/\d+/, () => ++n) }]); } }
+  // x번째 것이 문서 링크나 첨부파일이면 통째로 지운다. 브라우저에 맡기면 줄에 그것만 있을 때 지웠다고 알려 주지 않는다
+  wipe(i, u, x) { if (this.cut(u.segs, x, x + 1)[0]?.x == null) return; this.replace(i, 1, [{ ...u, segs: [...this.cut(u.segs, 0, x), ...this.cut(u.segs, x + 1)] }]); this.put([i, x]); return true; }
   back() {   // 줄 맨 앞에서 지우기. 처리했으면 true
     const s = this.sel(); if (!s) return; if (!s.one) { this.drop(); return true; }
-    const [i, x] = s.a, us = this.all(), u = us[i]; if (x > 0 && u.kind !== 'block') return;
+    const [i, x] = s.a, us = this.all(), u = us[i]; if (x > 0 && u.kind !== 'block') return this.wipe(i, u, x - 1);
     if (u.kind === 'block') { this.replace(i, 1, [{ kind: 'text', pre: '', segs: [] }]); this.put([i, 0]); return true; }
     if (this.out(i, u)) { this.put([i, 0]); return true; }
     if (/head|bullet|num|task|quote/.test(u.kind)) { this.replace(i, 1, [{ kind: 'text', pre: '', segs: u.segs }]); this.put([i, 0]); return true; }
@@ -185,7 +187,7 @@ class Editor {
   }
   del() {
     const s = this.sel(); if (!s) return; if (!s.one) { this.drop(); return true; }
-    const [i, x] = s.a, us = this.all(); if (us[i].kind === 'block') return this.back(); if (x < this.len(us[i].segs) || i + 1 >= us.length) return;
+    const [i, x] = s.a, us = this.all(); if (us[i].kind === 'block') return this.back(); if (x < this.len(us[i].segs)) return this.wipe(i, us[i], x); if (i + 1 >= us.length) return;
     if (us[i].shut) { this.own(i).shut = false; this.settle(true); if (us[i + 1].kind === 'block') return true; }
     if (us[i + 1].kind === 'block') this.replace(i + 1, 1, []); else this.replace(i, 2, [{ ...us[i], shut: false, segs: [...us[i].segs, ...us[i + 1].segs] }]); this.put([i, x]); return true;
   }
@@ -212,8 +214,8 @@ class Editor {
     return {
       el: this.root, line: () => range()?.toString().replace(/\u200b/g, '').replace(/\u00a0/g, ' ') ?? null,
       rect: n => { const r = range(), [, node, off] = spot(); if (node.nodeType === 3 && off >= n) r.setStart(node, off - n); else r.collapse(false); return r.getBoundingClientRect(); },
-      put: (n, t) => { const s = this.sel(); if (!s?.one) return; const [i, x] = s.a, u = this.all()[i], rest = this.cut(u.segs, x); if (/^\s/.test(rest[0]?.t || '')) t = t.trimEnd(); const segs = []; for (const g of [...this.cut(u.segs, 0, x - n), { t }, ...rest]) Md.add(segs, g); this.replace(i, 1, [{ ...u, raw: null, seen: null, segs }]); const w = document.createTreeWalker(this.root.children[i], 4); let last = null; while (w.nextNode()) last = w.currentNode; if (last) last.data = last.data.replace(/ $/, '\u00a0');   // 줄 끝의 빈칸은 화면에서 사라져 다음 글자가 붙는다
-        this.put([i, x - n + t.length]); this.touched(); }
+      put: (n, t, raw) => { const s = this.sel(); if (!s?.one) return; const [i, x] = s.a, u = this.all()[i], rest = this.cut(u.segs, x); if (/^\s/.test(rest[0]?.t || '')) t = t.trimEnd(); const segs = []; for (const g of [...this.cut(u.segs, 0, x - n), raw ? { x: t } : { t }, ...rest]) Md.add(segs, g); this.replace(i, 1, [{ ...u, raw: null, seen: null, segs }]); const w = document.createTreeWalker(this.root.children[i], 4); let last = null; while (w.nextNode()) last = w.currentNode; if (last) last.data = last.data.replace(/ $/, '\u00a0');   // 줄 끝의 빈칸은 화면에서 사라져 다음 글자가 붙는다
+        this.put([i, x - n + (raw ? 1 : t.length)]); this.touched(); }
     };
   }
   shortcut() {   // 줄 맨 앞에서 "- "나 "# "를 치면 바로 바뀐다

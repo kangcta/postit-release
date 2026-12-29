@@ -109,7 +109,7 @@ textarea.raw{display:block;width:100%;height:100%;border:0;outline:0;resize:none
 .l.block{min-height:0}
 code{font-family:Consolas,"Malgun Gothic",monospace;background:#0001;border-radius:3px;padding:0 .2em}
 mark{color:inherit;border-radius:2px}mark.yellow{background:#FFE033}mark.pink{background:#FF96C2}
-.doc a,.v a,.file{color:#145AAA;text-decoration:underline;cursor:pointer}.tag{color:#2E68B0;cursor:pointer}
+.doc a,.v a,.file,.doc1{color:#145AAA;text-decoration:underline;cursor:pointer}.tag{color:#2E68B0;cursor:pointer}
 .file::before{content:"📎 "}.atom.rule{display:block;height:1px;background:#0004;margin:.7em 0}
 .atom.table{overflow-x:auto}.atom table{border-collapse:collapse;font-size:.94em}.atom th,.atom td{border:1px solid #0003;padding:.3em .6em;white-space:nowrap}.atom th{background:#0000000d}
 .pic img{display:block;max-width:100%;border-radius:4px;margin:.3em 0;cursor:zoom-in}
@@ -152,7 +152,11 @@ body:has(.long1) .toast{bottom:auto;top:16px}body:has(.newer) .toast{bottom:92px
 .view1{max-width:100%;max-height:88dvh;border-radius:6px}
 
 /* 링크 카드와 스크랩 안내 */
-.v a,.v [data-file]{pointer-events:auto}
+.v a,.v [data-file],.v [data-doc]{pointer-events:auto}
+/* 문서끼리 연결 */
+.doc1{color:#1B6E5A;text-decoration-thickness:1px;text-underline-offset:3px;background:#1b6e5a14;border-radius:3px;padding:0 .15em}.doc1.lost{color:#0009;text-decoration-style:dashed}
+.body:has(>.backs){display:flex;flex-direction:column}.body:has(>.backs)>.doc{flex:1 0 auto;min-height:0}.body:has(>.backs)>textarea.raw{flex:1 0 60%;height:auto}
+.backs{flex:none;border-top:1px solid #0002;padding:10px 14px 16px}.backs h3{margin:0 4px 6px;font-size:14px;font-weight:400;color:#000a}.backs>button{display:flex;align-items:center;gap:8px;width:100%;min-height:42px;padding:6px 8px;border-radius:8px;text-align:left;color:#282828}.backs>button:hover{background:#0001}.backs button b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.backs button span{color:#1B6E5A}.backs small{margin-left:auto;flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#000a;font-size:13px}
 .doc a.link1,.v a.link1{display:flex;max-width:32em;background:#fff9;border:1px solid #0003;border-radius:7px;overflow:hidden;color:inherit;text-decoration:none;margin:.25em 0;line-height:1.4}
 .link1:hover{background:#fffc!important}.link1 img{width:5.6em;min-height:4.5em;object-fit:cover;flex:none;margin:0}
 .link1>span{padding:.4em .6em;display:grid;align-content:center;flex:1}.link1 b,.link1 small{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
@@ -256,7 +260,7 @@ body:has(.long1) .toast{bottom:auto;top:16px}body:has(.newer) .toast{bottom:92px
 /* 끌어서 옮기기, 태그 자동완성 */
 .aim{box-shadow:inset 0 0 0 2px #C9A800;background:var(--hover)!important}.aimTop{box-shadow:0 -3px 0 -1px #C9A800}.aimEnd{box-shadow:0 3px 0 -1px #C9A800}
 .ghost{position:fixed;left:-999px;top:0;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:7px 12px;border-radius:7px;background:#FBE98A;color:#282828;font-weight:700}
-.tagpop{min-width:150px;padding:5px}.tagpop>button{min-height:0;padding:6px 12px 6px 9px;font-size:15px}.tagpop>.on{background:var(--pick);font-weight:700}
+.tagpop{min-width:150px;padding:5px}.tagpop>button{min-height:0;padding:6px 12px 6px 9px;font-size:15px}.tagpop>.on{background:var(--pick);font-weight:700}.docpop{width:min(340px,calc(100vw - 16px));max-width:none}.docpop>button{display:flex;align-items:center;gap:6px;min-height:36px}.docpop b{font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.docpop>.on b{font-weight:700}.docpop small{margin-left:auto;padding-left:8px;flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;color:var(--dim);font-size:13px}
 /* 제작자 로고 */
 .maker{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}.maker img{display:block;height:36px;width:auto}.hello .maker{border:0}.hello .maker img{height:40px;width:auto;margin:auto}
 .chk{width:26px;height:26px;margin-right:4px;border-radius:50%;border:2px solid #0006;background:#fff8;display:grid;place-items:center;flex:none}.chk.yes{background:var(--blue);border-color:var(--blue);color:#fff}.row .chk:not(.yes){border-color:var(--dim)}.pickBar .pill{min-height:40px;font-size:15px}.pickBar h1{flex:1}

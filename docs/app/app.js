@@ -120,7 +120,7 @@ async function startDemo() { demo = true; const s = new Store(new DemoDrive(demo
 function enter(s) {
   // 이 기기가 믿는 마스터(공개키와 항목의 사본). 비밀번호나 풀린 열쇠는 담지 않는다
   if (!demo) { const k = 'thync-master:' + set.email; s.vault = { get: () => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } }, set: v => localStorage.setItem(k, JSON.stringify(v)) }; }
-  store = s; synced = Date.now(); s.onchange = () => { synced = Date.now(); if (!demo && takePrefs(s)) wear(); draw(); ring(); }; if (!demo) { takePrefs(s); theme(); } s.onstate = t => toast(t); s.busy = n => n === open && !!(document.querySelector('.pane').contains(document.activeElement) || document.querySelector('.veil')); Md.look.cardOf = u => set.noPreview ? null : s.cards.get(u);
+  store = s; synced = Date.now(); s.onchange = () => { synced = Date.now(); if (!demo && takePrefs(s)) wear(); draw(); ring(); }; if (!demo) { takePrefs(s); theme(); } s.onstate = t => toast(t); s.busy = n => n === open && !!(document.querySelector('.pane').contains(document.activeElement) || document.querySelector('.veil')); Md.look.cardOf = u => set.noPreview ? null : s.cards.get(u); Md.look.docOf = (d, t) => titleOf(s.docAt(d, t));
   s.oncards = () => { if (store !== s) return; draw(); if (open && !document.querySelector('.pane').contains(document.activeElement)) pane(); }; 
   if (!demo && CONFIG.tasksId) { const t = tasks = new TaskSync(s, set.email); t.onsay = toast; t.onchange = () => { if (tasks !== t) return; todoView?.refresh(); if (sel === '?tasks') main(); status(state); }; }
   reader?.stop(); reader = null; if (!demo) { const r = reader = new Reader(s); let t = 0; r.idle = () => Date.now() - touchedAt > 3000; r.onread = () => { if (reader === r && query.trim() && !t) t = setTimeout(() => { t = 0; if (reader === r && sel !== '?trash') list(); }, 1500); }; setTimeout(() => r.tick(), 8000); }
@@ -412,7 +412,7 @@ function marks(n) {
     n.todo ? null : h('button', { className: 'mk' + (n.locked ? ' keep' : ''), title: n.locked ? '잠금 없애기' : '문서 잠그기', ariaLabel: n.locked ? '잠금 없애기' : '문서 잠그기', onclick: stop(() => n.locked ? unlockNote(n) : lockNote(n)), html: svg(n.locked ? 'LockClosed' : 'LockOpen', 18) }),
     h('button', { className: 'mk', title: '휴지통으로 보내기', ariaLabel: '휴지통으로 보내기', onclick: stop(() => toss(n)), html: svg('Trash', 18) }), h('button', { className: 'mk more', title: '더 보기', ariaLabel: '더 보기', onclick: e => noteMenu(e, n), html: svg('More', 18) })];
 }
-const act = n => ({ tabIndex: 0, role: 'button', ariaLabel: leafOf(n.name), ariaPressed: chosen ? String(chosen.has(n)) : null, onclick: e => chosen ? choose(n) : e.target.closest('.v a[href],.v [data-file]') ? tap(e) : show(n), oncontextmenu: e => { if (!CONFIG.app) return noteMenu(e, n); e.preventDefault(); choose(n); }, onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) chosen ? choose(n) : show(n); } });
+const act = n => ({ tabIndex: 0, role: 'button', ariaLabel: leafOf(n.name), ariaPressed: chosen ? String(chosen.has(n)) : null, onclick: e => chosen ? choose(n) : e.target.closest('.v a[href],.v [data-file],.v [data-doc]') ? tap(e) : show(n), oncontextmenu: e => { if (!CONFIG.app) return noteMenu(e, n); e.preventDefault(); choose(n); }, onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) chosen ? choose(n) : show(n); } });
 const dateText = n => sel === '?alarm' ? '알람 ' + Alarm.short(n.alarm) : set.sort === 1 || day ? '작성 ' + when(n.born) : '수정 ' + when(n.edited);
 // 카드 안의 글. 마우스로는 카드 안에서 휠로 내려 본다(PC용의 Paper처럼 긴 글은 처음 24줄만 그리고, 마우스를 올려 두거나 굴리면 500줄까지). 손가락으로는 카드가 아니라 목록이 넘어간다(style.css의 .v)
 let rolled = null;   // 내려 보던 카드. 그 사이 목록을 새로 그려도 자리를 지킨다
@@ -439,7 +439,7 @@ function toss(some) {   // 문서 하나나 여럿
 }
 // ---- 공유와 불러오기 ----
 const shareItems = n => {
-  const name = nameless(n) ? '메모' : leafOf(n.name), go = f => () => bodyOf(n).trim() ? f(name, bodyOf(n)) : toast('빈 메모예요. 내용을 적은 뒤 공유해 주세요.');
+  const name = nameless(n) ? '메모' : leafOf(n.name), go = f => () => bodyOf(n).trim() ? f(name, Md.undoc(bodyOf(n), Md.look.docOf)) : toast('빈 메모예요. 내용을 적은 뒤 공유해 주세요.');
   return [['싱크메모로 보내기 (파일로 저장)', go((a, t) => share.send(a, t, store.colorOf(n.name, n.own)))], '-', [CONFIG.app ? '그림으로 보내기 (카톡 등)' : '그림으로 복사 (카톡에 Ctrl+V)', go(share.picture)], ['PDF로 저장 (인쇄 창에서 "PDF로 저장")', go(share.pdf)], ['웹문서(html)로 저장', go(share.html)]];
 };
 // 받은 파일(싱크메모에서 보낸 파일, md, txt)로 새 메모를 만든다. 원래 있던 메모는 건드리지 않는다
@@ -636,7 +636,34 @@ function head() {   // 뒤에서 바뀐 것을 문서 칸에 맞춘다
   if (!open) return; if (!store.notes.includes(open)) { open = null; editor = null; pane(); return; }
   const b = document.querySelector('.pane>.head b'); if (b) b.textContent = leafOf(open.name); const f = document.querySelector('.foot'); if (f) f.lastChild.textContent = '수정 ' + when(open.edited); paint();
   const bl = document.querySelector('.pane .bell'); if (bl) { bl.innerHTML = svg(open.alarm ? 'BellOn' : 'Bell'); bl.classList.toggle('on1', !!open.alarm); bl.title = bl.ariaLabel = bellTip(open); }
-  if (editor && bodyOf(open) !== editor.last || document.querySelector('.pane')?.dataset.kind !== kindOf(open)) pane();
+  if (editor && bodyOf(open) !== editor.last || document.querySelector('.pane')?.dataset.kind !== kindOf(open)) pane(); else { renamed(); backs(); }
+}
+// ---- 문서끼리 연결 ----
+const titleOf = n => n ? nameless(n) ? '제목 없는 메모' : leafOf(placeOf(n)) : null;
+// 연결한 문서의 제목이 바뀌었으면 화면의 글자만 바꾼다. 적힌 글은 그대로라 저장할 것이 없다
+function renamed() { for (const s of document.querySelectorAll('.pane [data-doc]')) { const l = Md.docs(s.dataset.x)[0], t = l && Md.look.docOf(l, l.label); if (!l) continue; s.classList.toggle('lost', t == null); if (s.textContent !== (t ?? l.label)) s.textContent = t ?? l.label; } }
+// 문서 맨 아래의 "이 문서를 연결한 문서"
+function backs() {
+  const body = document.querySelector('.pane .body'), n = open; if (!body || !n) return; const l = n.locked && !n.key ? [] : store.backs(n), was = body.querySelector('.backs'), key = l.map(x => bornOf(x) + titleOf(x) + catOf(placeOf(x))).join('\n');
+  if (!l.length) return was?.remove(); if (was?.key === key) return;
+  const el = h('section', { className: 'backs', ariaLabel: '이 문서를 연결한 문서' }, h('h3', {}, '이 문서를 연결한 문서 ', h('b', {}, l.length)), l.map(x => h('button', { type: 'button', onclick: () => show(x) }, h('span', { html: svg('DocLink', 18) }), h('b', {}, titleOf(x)), h('small', {}, catOf(placeOf(x)) || '미분류'))));
+  el.key = key; if (was) was.replaceWith(el); else body.append(el);
+}
+function goDoc(x) {   // x: 글에 적힌 링크
+  const l = Md.docs(x)[0], n = l && store.docAt(l, l.label); if (n) return show(n); const t = l && store.binAt(l);
+  if (t) toast(`'${leafOf(t.from)}' 문서는 휴지통에 있어요.`, '되살리기', () => work(() => store.restore(t))); else toast('연결한 문서를 찾을 수 없어요. 지워졌을 수 있어요.');
+}
+// [[을 치거나 문서 연결 단추를 누르면 뜨는 목록
+function docHelp(where, n, raw) {
+  let asked = false; const link = (to, len) => { where.put(len, Md.docLink(to.name, store.bornFor(to), catOf(n.name)), !raw); if (to.id) work(() => store.pin(to)); };
+  const all = () => store.notes.filter(x => x !== n && !x.dead && !nameless(x) && !store.blank(x)).sort((a, b) => a.edited < b.edited ? 1 : -1).map(x => ({ t: leafOf(placeOf(x)).normalize('NFC'), n: x }));
+  // 다 적고 ]]로 닫아도 이어진다
+  where.el.addEventListener('input', () => { const m = /\[\[([^[\]]{1,60})\]\]$/.exec(where.line() ?? ''), s = m && all().filter(d => low(d.t) === low(m[1].trim())); if (s?.length) link(s[0].n, m[0].length); });
+  const help = listHelp({ h }, where, { label: '연결할 문서', cls: 'docpop', at: DocFind.at, all, search: DocFind.search, key: d => d.make ? '+' + d.make : d.n.name,
+    draw: d => d.make ? [h('b', {}, `＋ '${d.make}' 새 문서 만들기`)] : [h('b', {}, d.t), d.n.locked ? h('span', { html: svg('LockClosed', 14) }) : null, h('small', {}, catOf(placeOf(d.n)) || '미분류')],
+    pick: (d, len) => { asked = false; if (!d.make) return link(d.n, len); const x = store.create(catOf(placeOf(n)), '# ' + d.make + '\n\n'); link(x, len); work(() => store.save(x)); toast(`'${titleOf(x)}' 문서를 만들어 연결했어요.`, '열기', () => show(x)); },
+    esc: m => { if (asked && !m.typed) where.put(m.len, ''); asked = false; } });
+  return () => { asked = true; help.show(); };
 }
 // 접어 둔 목록: folds의 한 칸이 문서 하나("만든시각 이름 이름", docs-format.md). 잠긴 문서는 이 화면을 닫을 때까지만 기억한다
 const foldNow = new Map(), bornOf = n => n.locked || n.key || !n.born ? null : isNaN(new Date(n.born)) ? null : stamp(new Date(n.born));
@@ -657,11 +684,11 @@ function pane() {
     else { body.append(h('div', { className: 'note' }, '할일 문서는 아직 보기만 할 수 있어요. 고치기는 PC용이나 구글 할일에서 해 주세요.'), doc); doc.innerHTML = Md.render(n.text); doc.onclick = tap; pictures(doc); }
   } else if (set.raw) {
     const ta = h('textarea', { className: 'raw', value: bodyOf(n), ariaLabel: '마크다운 글', oninput: e => edited(n, e.target.value) }), start = () => ta.value.lastIndexOf('\n', ta.selectionStart - 1) + 1; body.append(ta);
-    tagHelp({ h }, { el: ta, line: () => ta.selectionStart === ta.selectionEnd && document.activeElement === ta ? ta.value.slice(ta.selectionStart ? start() : 0, ta.selectionStart) : null, put: (k, t) => { const c = ta.selectionStart; if (/\s/.test(ta.value[c] || '')) t = t.trimEnd(); ta.setRangeText(t, c - k, c, 'end'); edited(n, ta.value); },
-      rect: k => { const s = getComputedStyle(ta), b = ta.getBoundingClientRect(), m = h('div', { style: `position:fixed;visibility:hidden;white-space:pre-wrap;overflow-wrap:break-word;box-sizing:border-box;left:${b.left}px;top:${b.top - ta.scrollTop}px;width:${ta.clientWidth}px;font:${s.font};padding:${s.padding}` }, ta.value.slice(0, ta.selectionStart - k)), i = h('span', {}, '#'); m.append(i); document.body.append(m); const r = i.getBoundingClientRect(); m.remove(); return r; } }, usedTags);
+    const where = { el: ta, line: () => ta.selectionStart === ta.selectionEnd && document.activeElement === ta ? ta.value.slice(ta.selectionStart ? start() : 0, ta.selectionStart) : null, put: (k, t) => { const c = ta.selectionStart; if (/\s/.test(ta.value[c] || '')) t = t.trimEnd(); ta.setRangeText(t, c - k, c, 'end'); edited(n, ta.value); },
+      rect: k => { const s = getComputedStyle(ta), b = ta.getBoundingClientRect(), m = h('div', { style: `position:fixed;visibility:hidden;white-space:pre-wrap;overflow-wrap:break-word;box-sizing:border-box;left:${b.left}px;top:${b.top - ta.scrollTop}px;width:${ta.clientWidth}px;font:${s.font};padding:${s.padding}` }, ta.value.slice(0, ta.selectionStart - k)), i = h('span', {}, '#'); m.append(i); document.body.append(m); const r = i.getBoundingClientRect(); m.remove(); return r; } }; tagHelp({ h }, where, usedTags); docHelp(where, n, true);
   }
   else {
-    editor = new Editor(doc, { change: t => { edited(n, t); }, attach, open: tap }); editor.draw = pictures; doc.setAttribute('aria-label', '글'); doc.setAttribute('role', 'textbox'); doc.setAttribute('aria-multiline', 'true'); editor.onfold = k => folded(n, k); editor.set(bodyOf(n), foldsOf(n)); body.append(doc); pictures(doc); const ed = editor; tagHelp({ h }, ed.asTags, usedTags);
+    editor = new Editor(doc, { change: t => { edited(n, t); }, attach, open: tap }); editor.draw = pictures; doc.setAttribute('aria-label', '글'); doc.setAttribute('role', 'textbox'); doc.setAttribute('aria-multiline', 'true'); editor.onfold = k => folded(n, k); editor.set(bodyOf(n), foldsOf(n)); body.append(doc); pictures(doc); const ed = editor; tagHelp({ h }, ed.asTags, usedTags); const askDoc = docHelp(ed.asTags, n);
     const t = (icon, tip, go, cls = '', k) => { const b = ib(icon, tip, go, cls); b.onpointerdown = e => e.preventDefault(); if (k) b.style.setProperty('--k', k); return b; }, need = r => { if (r === false) toast('먼저 꾸밀 글자를 골라 주세요.'); };
     // 색을 고르는 단추: 누르면 색과 지우기가 나온다. 고른 글자가 풀리지 않게 초점은 글에 둔다.
     const pens = (icon, tip, key, k, list) => t(icon, tip, e => {
@@ -676,9 +703,9 @@ function pane() {
     // 단추의 종류와 차례는 PC용과 같다
     body.before(h('div', { className: 'tools', role: 'toolbar', ariaLabel: '서식' }, t('Heading', '제목 (누를 때마다 크기가 바뀌어요)', () => ed.heading()), t('Bold', '굵게 (Ctrl+B)', () => need(ed.style('b'))), t('Strike', '취소선', () => need(ed.style('s'))), pens('Marker', '형광펜', 'm', '#FFE033', [['노랑 형광펜', 'yellow', '#FFE033'], ['분홍 형광펜', 'pink', '#FF96C2'], ['형광펜 지우기']]), pens('Ink', '글씨 색', 'c', '#D32F2F', [['빨강 글씨', 'red', '#D32F2F'], ['파랑 글씨', 'blue', '#1565C0'], ['글씨 색 지우기']]),
       t('Task', '할일 (체크박스)', () => ed.kind('task', '- [ ] ')), t('Bullets', '목록', () => ed.kind('bullet', '- ')), t('Indent', '들여쓰기 (Tab)', () => ed.indent(false, true)), t('Outdent', '내어쓰기 (Shift+Tab)', () => ed.indent(true, true)), t('Table', '표 (표를 누르고 이 단추를 누르면 그 표를 고쳐요)', e => { const x = ed.tableNow(); if (x) sheet(x, Md.grid(x)); else tableSize(e, (r, c) => sheet(null, { rows: Array.from({ length: r }, () => Array(c).fill('')), align: Array(c).fill('') })); }),
-      t('Smile', '이모티콘', () => emojiBox('이모티콘 넣기', f => ed.insert(f.text))), t('Link', '링크 (Ctrl+K)', link), t('Picture', '이미지 넣기', () => pic.click()), t('Clip', '파일 붙이기', () => file.click()), pic, file));
+      t('Smile', '이모티콘', () => emojiBox('이모티콘 넣기', f => ed.insert(f.text))), t('Link', '링크 (Ctrl+K)', link), t('DocLink', '문서 연결 ([[를 쳐도 돼요)', () => { const s = ed.sel(), u = s && !s.one && s.a[0] === s.b[0] ? ed.cut(ed.all()[s.a[0]].segs, s.a[1], s.b[1]) : []; if (s && !s.one && !u.length) ed.put(s.b); ed.insert('[[' + (u.every(g => g.x == null) ? u.map(g => g.t).join('').replace(/[[\]]/g, '').trim().slice(0, 60) : '')); askDoc(); }), t('Picture', '이미지 넣기', () => pic.click()), t('Clip', '파일 붙이기', () => file.click()), pic, file));
   }
-  paint();
+  paint(); backs();
 }
 // 태그마다 쓴 횟수. 지금 치고 있는 것은 빼고 센다
 function usedTags(typed) {
@@ -697,7 +724,8 @@ async function playFile(at) {
   await p; a.pause(); a.onerror = null; a.removeAttribute('src'); URL.revokeObjectURL(u);
 }
 async function tap(e) {   // 글 안의 링크, 태그, 그림, 파일
-  const a = e.target.closest('a[href]'), t = e.target.closest('[data-tag]'), p = e.target.closest('.pic img'), f = e.target.closest('[data-file]');
+  const a = e.target.closest('a[href]'), t = e.target.closest('[data-tag]'), p = e.target.closest('.pic img'), f = e.target.closest('[data-file]'), d = e.target.closest('[data-doc]');
+  if (d) { e.preventDefault(); if (getSelection().isCollapsed) goDoc(d.dataset.x); return; }
   if (a) { if (getSelection().isCollapsed && e.isTrusted) { e.preventDefault(); window.open(a.href, '_blank', 'noopener'); } }
   else if (t && !e.target.closest('[contenteditable=true]')) pick(TagKey + t.dataset.tag);
   else if (p) box('그림', h('img', { className: 'view1', src: p.src, alt: '' }), [['닫기', null]], 1);

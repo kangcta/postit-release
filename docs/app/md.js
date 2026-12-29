@@ -90,6 +90,19 @@ const Md = (() => {
     if (p && p.x == null && g.x == null && style(p, g) && !p.a === !g.a && !g.u) r[r.length - 1] = { ...p, t: p.t + g.t }; else r.push(g);
   }
   const isFile = u => /^(?:\.\.\/)*(files|싱크메모_첨부파일)\/[^/\\:]+$/.test(u);
+  // 다른 문서로 가는 링크: [제목](카테고리/파일 이름.md#만든 시각). 규칙은 docs-format.md "문서끼리 연결", PC용 DocLink.cs와 같다
+  const DocRe = /^(?:\.\.\/)*(?!(?:images|files|포스트잇_이미지|싱크메모_첨부파일)\/)((?:[^\/\\:()#\s]+\/)?[^\/\\:()#\s]+)\.md(?:#([^()\s]*))?$/i, BornRe = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
+  function docOf(u) { const m = DocRe.exec(u); if (!m) return null; let name = m[1]; try { name = decodeURIComponent(name); } catch { } return { name, born: BornRe.test(m[2] || '') ? m[2] : null }; }
+  const docLink = (name, born, from) => `[${name.slice(name.lastIndexOf('/') + 1).replace(/\[/g, '(').replace(/\]/g, ')')}](${from ? '../' : ''}${name.split('/').map(escFile).join('/')}.md${born ? '#' + born : ''})`;
+  // 글에 든 문서 링크 { name, born, label }. 코드 칸은 뺀다
+  function docs(text) {
+    const r = []; if (!/\.md[#)]/i.test(text)) return r; let fence = false;
+    for (const l of text.split('\n')) { if (l.trimStart().startsWith('```')) { fence = !fence; continue; } if (!fence && l.includes('](')) for (const m of l.replace(/`[^`]+`/g, 'x').matchAll(/(?<![!\\])\[([^\]]+)\]\(([^)\s]+)\)/g)) { const d = docOf(m[2]); if (d) r.push({ ...d, label: m[1] }); } } return r;
+  }
+  // 문서 링크를 제목만 남긴다. 다른 사람에게 보내는 글에는 링크를 따라갈 문서가 없다. nameOf(링크, 적힌 제목) -> 지금 제목이나 null
+  function undoc(text, nameOf) {
+    let fence = false; return !/\.md[#)]/i.test(text) ? text : text.split('\n').map(l => l.trimStart().startsWith('```') ? (fence = !fence, l) : fence ? l : l.replace(/`[^`]+`|(?<![!\\])\[([^\]]+)\]\(([^)\s]+)\)/g, (all, t, u) => { const d = u && docOf(u); return d ? (nameOf(d, t) ?? t).replace(/[\\`*_~=<>[\]#|]/g, '\\$&') : all; })).join('\n');
+  }
   function inline(s, st = {}, r = []) {
     let buf = '', i = 0, m;
     const flush = () => { if (buf) add(r, { ...st, t: buf }); buf = ''; };
@@ -109,7 +122,7 @@ const Md = (() => {
       }
       if (c === '<' && (m = at(Pink, s, i))) { flush(); inline(m[1], { ...st, m: 'pink' }, r); i += m[0].length; continue; }
       if (c === '<' && (m = at(Paint, s, i))) { flush(); inline(m[2], { ...st, c: m[1].toLowerCase() }, r); i += m[0].length; continue; }
-      if (c === '[' && (m = at(LinkRe, s, i))) { flush(); r.push(isFile(m[2]) ? { x: m[0] } : { ...st, t: m[1], u: m[2] }); i += m[0].length; continue; }
+      if (c === '[' && (m = at(LinkRe, s, i))) { flush(); r.push(isFile(m[2]) || docOf(m[2]) ? { x: m[0] } : { ...st, t: m[1], u: m[2] }); i += m[0].length; continue; }
       if (c === '#' && (m = at(TagRe, s, i)) || c === 'h' && (m = at(Bare, s, i))) { flush(); add(r, { ...st, t: m[0], a: 1 }); i += m[0].length; continue; }
       buf += c; i++;
     }
@@ -222,7 +235,7 @@ const Md = (() => {
     const r = new Set(); let fence = false; if (!text.includes('://')) return r;
     for (const l of text.split('\n')) { if (l.trimStart().startsWith('```')) { fence = !fence; continue; } const k = !fence && lone(l); if (k) r.add(k.url); } return r;
   }
-  const look = { cardOf: () => null };
+  const look = { cardOf: () => null, docOf: () => null };   // docOf(문서 링크, 적힌 제목) -> 지금 제목. 못 찾으면 null
   function card(x) {
     const k = lone(x), i = k && look.cardOf(k.url); if (!i) return ''; let host = ''; try { host = new URL(k.url).hostname.replace(/^(www|m)\./, ''); } catch { return ''; }
     const pic = /^[A-Za-z0-9+/=]+$/.test(i.Image || '') ? `<img src="data:image/jpeg;base64,${i.Image}" alt="">` : '';
@@ -231,7 +244,8 @@ const Md = (() => {
   function atom(x) {
     let m;
     if (m = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(x)) { const f = fileOf(m[2]); return `<span class="atom pic" contenteditable="false" data-x="${esc(x)}"${f ? ` data-pic="${esc(f)}"` : ''}>${f ? '그림을 불러오는 중' : '[이미지] ' + esc(m[1] || m[2])}</span>`; }
-    if (m = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(x)) return `<span class="atom file" contenteditable="false" data-x="${esc(x)}" data-file="${esc(fileOf(m[2]) || '')}">${esc(m[1].replace(/^📎\s*/u, ''))}</span>`;
+    if ((m = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(x)) && docOf(m[2])) { const t = look.docOf(docOf(m[2]), m[1]); return `<span class="atom doc1${t == null ? ' lost' : ''}" contenteditable="false" data-x="${esc(x)}" data-doc="${esc(m[2])}">${esc(t ?? m[1])}</span>`; }
+    if (m) return `<span class="atom file" contenteditable="false" data-x="${esc(x)}" data-file="${esc(fileOf(m[2]) || '')}">${esc(m[1].replace(/^📎\s*/u, ''))}</span>`;
     if (Rule.test(x)) return `<span class="atom rule" contenteditable="false" data-x="${esc(x)}"></span>`;
     const t = table(x.split('\n'), 0);
     if (t) return `<div class="atom table" contenteditable="false" data-x="${esc(x)}"><table>${t.rows.map((r, i) => '<tr>' + r.map((c, k) => { const m = spotAt(t.merged, i, k); return !first(m, i, k) ? '' : `<t${i ? 'd' : 'h'}${m.w > 1 ? ` colspan="${m.w}"` : ''}${m.h > 1 ? ` rowspan="${m.h}"` : ''} style="text-align:${t.align[k]}">${c.split('\n').map(s => html(inline(s))).join('<br>')}</t${i ? 'd' : 'h'}>`; }).join('') + '</tr>').join('')}</table></div>`;
@@ -363,6 +377,6 @@ const Md = (() => {
   const escFile = f => f.replace(/[%\s()#[\]]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
   const sameText = (a, b) => fixLinks(a, '') === fixLinks(b, '');
   const locked = t => /^```thync-lock$/m.test(t);
-  return { outline, onlyTags, read, write, one, inline, html, render, row, cls, esc, norm, title, isTitle, sanitize, tags, brief, fixLinks, sameText, locked, table, escFile, style, add, safe, deep, urls, lone, fileOf, grid, toTable, tabs, spotAt, meets, inside, look };
+  return { outline, onlyTags, read, write, one, inline, html, render, row, cls, esc, norm, title, isTitle, sanitize, tags, brief, fixLinks, sameText, locked, table, escFile, style, add, safe, deep, urls, lone, fileOf, grid, toTable, tabs, spotAt, meets, inside, look, docOf, docLink, docs, undoc };
 })();
 if (typeof module !== 'undefined') module.exports = Md;

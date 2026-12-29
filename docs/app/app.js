@@ -173,7 +173,7 @@ function shell() {
   const root = h('div', { className: 'shell' + (set.fold ? ' fold' : '') + (set.side ? '' : ' noside') },
     h('nav', { className: 'rail', ariaLabel: '메뉴' },
       ib('PersonOn', demo ? '연습용' : set.email, e => menu(e, demo ? [['연습 끝내기', () => hello()]] : [h('div', { style: 'padding:8px 12px;font-size:13.5px' }, set.email), ['로그아웃', signOut]])),
-      ib('AddBold', '새 문서', fresh, 'new'), ib('Link', '스크랩', () => scrapBox({ clip: true })), ib('Search', '검색', () => { finding = !finding; if (!finding) query = ''; draw(); document.querySelector('.find input')?.focus(); }),
+      ib('AddBold', '새 문서', fresh, 'new'), ib('Link', '스크랩', () => scrapBox({ clip: true })), CONFIG.app && window.voiceMemo ? ib('Mic', '음성 메모', () => window.voiceMemo()) : null, ib('Search', '검색', () => { finding = !finding; if (!finding) query = ''; draw(); document.querySelector('.find input')?.focus(); }),
       ib('Bell', '알람', () => pick('?alarm'), 'wide'), ib('Import', '문서 불러오기 (싱크메모로 받은 파일이나 md, txt 파일. 이 창에 끌어다 놓아도 돼요)', importPick, 'wide'), ib('Trash', '휴지통', () => pick('?trash'), 'wide bin1'), h('div', { className: 'gap' }),
       ib(set.dark ? 'MoonOn' : 'SunOn', '블랙모드', dark, 'wide sun'), ib('Sync', '지금 바로 동기화', () => sync(true), 'wide'), ib('Gear', '옵션', options)),
     h('aside', { className: 'side', ariaLabel: '카테고리' }), h('main', { className: 'main' }), h('section', { className: 'pane empty', ariaLabel: '문서' }), gripOf());
@@ -586,6 +586,7 @@ setInterval(ring, 3000);
 // ---- 문서 칸 ----
 // 태그를 고른 채 만들면 그 태그를 붙이고, 날짜와 검색은 푼다. 그래야 새 문서가 목록에 보인다
 if (CONFIG.app) window.appOpen = id => { const n = id && store?.notes.find(x => x.id === id); if (n) show(n); else if (!id && store) fresh(); else toast('메모를 찾지 못했어요. 지워졌을 수 있어요.'); };   // 폰의 위젯에서
+if (CONFIG.app) window.appParts = { h, box, sure, toast, two, work: (...a) => work(...a), show: n => show(n), close: () => close(), draw: () => draw(), store: () => store, open: () => open, cat: () => sel === '*' || sel[0] === '?' ? '' : sel };   // voice.js(음성 메모)가 쓴다
 function fresh() { const c = sel === '*' || sel[0] === '?' ? '' : sel, n = store.create(c); const with1 = [...sel.startsWith(TagKey) ? [sel.slice(2)] : [], ...picks]; if (with1.length) n.text = n.given = '\n\n#' + with1.join(' #'); const url = window.copied?.() || '', add = url && withUrl(n, url); day = null; query = ''; const q = document.querySelector('.find input'); if (q) q.value = ''; show(n); editor?.put([add ? add.at : 0, 0]); document.querySelector('textarea.raw')?.focus(); if (add) add.go(); }
 // 폰 앱: 복사해 둔 인터넷 주소를 새 문서에 넣는다. 우선 사이트 이름을 제목으로 두고, 제목과 그림을 찾으면 바꾼다. "빼기"를 누르면 그 줄만 빠진다
 function withUrl(n, url) {
@@ -669,12 +670,19 @@ async function pictures(el) {
   for (const s of el.querySelectorAll('[data-pic]')) { if (s.firstChild?.nodeName === 'IMG' || s.dataset.busy) continue; s.dataset.busy = 1; store.pic(s.dataset.pic).then(u => { if (u) s.replaceChildren(h('img', { src: u, alt: '' })); else s.textContent = '그림을 찾지 못했어요'; }, () => { s.textContent = '그림을 불러오지 못했어요'; }).finally(() => delete s.dataset.busy); }
 }
 async function getFile(at) { const b = await work(() => store.blobOf(at), '받는 중'); if (!b) return toast('파일을 찾지 못했어요.'); const u = URL.createObjectURL(new Blob([b])); h('a', { href: u, download: leafOf(at) }).click(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+// 소리 파일은 내려받지 않고 그 자리에서 듣는다. 창을 닫으면 멈춘다
+const Sound = /\.(m4a|mp3|wav|ogg|opus|aac|flac)$/i;
+async function playFile(at) {
+  const b = await work(() => store.blobOf(at), '받는 중'); if (!b) return toast('파일을 찾지 못했어요.'); const x = at.split('.').pop().toLowerCase(), u = URL.createObjectURL(new Blob([b], { type: { m4a: 'audio/mp4', mp3: 'audio/mpeg', opus: 'audio/ogg' }[x] || 'audio/' + x })), say = h('p', {}, leafOf(at)), a = h('audio', { src: u, controls: true, className: 'sound' });
+  a.onerror = () => { say.textContent = '여기서는 이 소리를 틀 수 없어요. "파일 받기"를 눌러 다른 앱으로 들어 보세요.'; a.hidden = true; }; const p = box('듣기', h('div', {}, say, a), [['파일 받기', () => { getFile(at); return null; }], ['닫기', null, 1]]); a.play().catch(() => { });
+  await p; a.pause(); a.onerror = null; a.removeAttribute('src'); URL.revokeObjectURL(u);
+}
 async function tap(e) {   // 글 안의 링크, 태그, 그림, 파일
   const a = e.target.closest('a[href]'), t = e.target.closest('[data-tag]'), p = e.target.closest('.pic img'), f = e.target.closest('[data-file]');
   if (a) { if (getSelection().isCollapsed && e.isTrusted) { e.preventDefault(); window.open(a.href, '_blank', 'noopener'); } }
   else if (t && !e.target.closest('[contenteditable=true]')) pick(TagKey + t.dataset.tag);
   else if (p) box('그림', h('img', { className: 'view1', src: p.src, alt: '' }), [['닫기', null]], 1);
-  else if (f) { e.preventDefault(); getFile(f.dataset.file); }
+  else if (f) { e.preventDefault(); const at = f.dataset.file; if (Sound.test(at)) playFile(at); else getFile(at); }
 }
 
 // ---- 스크랩 ----

@@ -258,3 +258,4 @@ body:has(.long1) .toast{bottom:auto;top:16px}body:has(.newer) .toast{bottom:92px
 .star2.on2{color:#B87A00}@media(hover:hover) and (pointer:fine){.pane .star2{display:none}}
 @media(hover:none),(pointer:coarse){.card .t{gap:0}.card .mk.ring{width:22px}.card .mk.keep:not(.ring,.star1){display:none}}
 .ways{display:flex;gap:8px;margin-bottom:14px}.ways .pill{flex:1 1 auto;min-height:44px;padding:4px 8px;font-size:15px}
+.sound{display:block;width:100%;margin:6px 0}

@@ -74,9 +74,10 @@ svg{width:20px;height:20px;fill:currentColor;flex:none;display:block}
 .pane>.head{display:flex;align-items:center;gap:2px;padding:4px 6px 4px 8px;min-height:50px}
 .pane>.head b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 6px}
 .pane .ib{color:#464646}
-.tools{display:flex;gap:1px;padding:2px 8px;overflow-x:auto;scrollbar-width:none;background:#0000000d;flex:none}
-.tools .ib{width:38px;height:38px;padding:0;min-width:26px}.tools .hl{position:relative}
-.tools .hl::before{content:"";position:absolute;inset:auto 9px 7px;height:4px;border-radius:2px;background:var(--k)}
+.tools{display:flex;padding:2px 8px;background:#0000000d;flex:none}
+/* 칸이 좁아지면 단추 사이가 함께 좁아져 모두 보인다(PC용 NoteWindow.cs의 bar와 같다) */
+.tools .ib{flex:0 1 39px;min-width:0;height:38px;padding:0}.tools .hl{position:relative}
+.tools .hl::before{content:"";position:absolute;inset:auto max(1px,50% - 10px) 7px;height:4px;border-radius:2px;background:var(--k)}
 .body{flex:1;overflow-y:auto}
 .note{background:#fff9;padding:10px 16px;font-size:14px}
 .foot{display:flex;justify-content:space-between;gap:10px;padding:5px 16px 8px;font-size:12.5px;color:#0009;flex:none}
@@ -181,7 +182,7 @@ body:has(.long1) .toast{bottom:auto;top:16px}body:has(.newer) .toast{bottom:92px
 .tx{display:grid;gap:2px;width:100%;text-align:left;overflow-wrap:anywhere;line-height:1.5}.mid .tt{font-size:17px;line-height:1.45}.mid .nt{font-size:16px;color:#5F5F5F;line-height:1.45}.tx .nt{white-space:pre-wrap;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .done .tt{text-decoration:line-through;opacity:.6}.chs{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}.chip{display:flex;align-items:center;gap:4px;font-size:15px;min-height:30px;border:1px solid #00000046;border-radius:99px;padding:2px 10px 2px 8px;color:#5F5F5F}.chip:hover{background:#00000014}.chip.has{color:#2F62A8}.chip.late{color:#C62828}
 .open1{background:#ffffffbe}.open1 textarea{display:block;width:100%;border:0;background:none;resize:none;overflow:hidden;padding:0;outline:0;color:#282828}.open1 textarea::placeholder{color:#757575}.more1{display:flex;gap:5px;margin-top:7px;color:#5F5F5F}.more1>span{padding-top:3px;height:20px}
-@media(pointer:coarse){.chip{min-height:36px}.ck{height:42px}}
+@media(pointer:coarse){.tools .ib{height:44px}.tools .hl::before{bottom:10px}.chip{min-height:36px}.ck{height:42px}}
 .day1{width:272px;padding:6px}.day1 p{margin:0;text-align:center;font-size:14px;color:var(--dim)}.day1 header{display:flex;align-items:center;justify-content:space-between;font-size:17px}.days1{display:grid;grid-template-columns:repeat(7,1fr);text-align:center}.days1 span{font-size:14px;padding:4px 0}.days1 button{height:36px;border-radius:18px;font-size:16px}.days1 button:hover{background:var(--hover)}.days1 .sun{color:var(--red)}.days1 .sat{color:var(--sat)}.days1 .now{box-shadow:inset 0 0 0 1.5px #2F62A8}.days1 .sel{background:#2F62A8!important;color:#fff!important}.day1 footer{display:flex;gap:5px;margin-top:9px}.day1 .pill{padding:0 10px}.day1 .gone1{color:var(--red)}
 .todo .rest{border-top:1px solid #0002;margin-top:16px;padding:12px 6px;min-height:0}
 .bar .new2{background:#FBD94B;color:#282828;font-weight:700}.box .check input[type=radio]{width:20px;height:20px;flex:none;padding:0}.pick1 h3{font-size:16px;margin:16px 0 4px}.pick1 h3:first-child{margin-top:0}.lists1{max-height:34dvh;overflow-y:auto}.pick1 .tip a{color:var(--blue)}
@@ -214,7 +215,7 @@ body:has(.long1) .toast{bottom:auto;top:16px}body:has(.newer) .toast{bottom:92px
   .main{grid-row:1;border:0}.menuBtn{display:grid!important}.top{padding:8px 10px 6px 6px}.bar{padding:0 12px 8px}.find{margin:0 12px 8px}
   .list{padding:4px 12px 20px}.list.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.card{height:190px}
   .pics1{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.row .when{display:none}.foldBtn{display:none!important}.toast,.newer{bottom:76px}body:has(.newer) .toast{bottom:142px}body:has(.long1) .toast{bottom:auto}
-  .pane{width:100%;box-shadow:none}.grip{display:none!important}
+  .pane,.noside .pane{width:100%;box-shadow:none}.grip{display:none!important}
 }
 @media(hover:hover) and (pointer:fine){.card:not(:hover,:focus-visible,:focus-within) .mk:not(.keep){display:none}.row .mk:not(.keep){opacity:0}.row:hover .mk,.mk:focus-visible{opacity:1!important}}
 @media(hover:none),(pointer:coarse){.card .mk:not(.keep,.more,.star1),.row .mk:not(.keep,.more,.star1){display:none}.mk.star1{width:34px;height:36px;margin:-4px -4px -4px 0}.mk.star1:not(.star){opacity:.55}.mk.more{width:36px;height:36px;margin:-4px 0}}

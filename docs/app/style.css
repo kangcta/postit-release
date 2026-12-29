@@ -13,8 +13,8 @@ svg{width:20px;height:20px;fill:currentColor;flex:none;display:block}
 *{scrollbar-width:thin;scrollbar-color:#8088 transparent}
 #app{height:100dvh}
 
-.shell{display:grid;grid-template-columns:56px 252px minmax(0,1fr) minmax(360px,42%);height:100%}
-.shell.fold{grid-template-columns:56px 0 minmax(0,1fr) minmax(360px,42%)}
+.shell{--po:clamp(min(320px,100%),var(--pw,620px),calc(100% - 56px));--pc:clamp(320px,var(--pw,max(360px,42%)),calc(100% - 648px));position:relative;display:grid;grid-template-columns:56px 252px minmax(0,1fr) var(--pc);height:100%}
+.shell.fold{--pc:clamp(320px,var(--pw,max(360px,42%)),calc(100% - 396px));grid-template-columns:56px 0 minmax(0,1fr) var(--pc)}
 .shell.fold .side{visibility:hidden}
 .shell.noside{grid-template-columns:56px 252px minmax(0,1fr)}.shell.noside.fold{grid-template-columns:56px 0 minmax(0,1fr)}
 .rail{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 0;color:var(--icon);overflow-y:auto}
@@ -187,11 +187,15 @@ body:has(.long1) .toast{bottom:auto;top:16px}body:has(.newer) .toast{bottom:92px
 
 .menuBtn{display:none!important}
 @media(min-width:1081px){.backBtn{order:9}}
+/* 문서 칸 왼쪽 가장자리의 손잡이(app.js gripOf). 목록의 스크롤 막대를 덜 가리게 문서 쪽으로 치우친다 */
+.grip{position:absolute;grid-area:1/4;left:-3px;top:0;bottom:0;width:11px;cursor:col-resize;touch-action:none;z-index:2}.grip::after{content:"";position:absolute;left:2px;top:0;bottom:0;width:3px;background:#3B6FB5;opacity:0;transition:opacity .15s}.grip:hover::after,.grip.on::after,.grip:focus-visible::after{opacity:1}.grip:focus-visible{outline:0}
+.pulling,.pulling *{cursor:col-resize!important;user-select:none!important}
+.noside .grip{position:fixed;left:auto;right:calc(var(--po) - 8px);z-index:20}.pane.empty~.grip{display:var(--ge,block)}.noside{--ge:none}
 /* 오른쪽 문서 칸 단추. 끄면 문서가 옆에서 나온다 */
 .sideBtn{display:flex;align-items:center;gap:7px;padding:8px 4px;flex:none}.sideBtn i{width:42px;height:22px;border-radius:11px;background:#B9B4A5;position:relative}.dark .sideBtn i{background:#5A5A5A}
 .sideBtn i::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:8px;background:#fff;transition:left .15s}.sideBtn.on i{background:#3B6FB5}.sideBtn.on i::after{left:23px}
-.noside .pane{position:fixed;inset:0 0 0 auto;width:min(620px,100%);z-index:20;box-shadow:-8px 0 30px #0003}.noside .pane.empty{display:none}
-@media(max-width:1080px){.sideBtn{display:none}.shell,.shell.fold{grid-template-columns:56px 220px minmax(0,1fr)}.shell.noside{grid-template-columns:56px 220px minmax(0,1fr)}.shell.fold,.shell.noside.fold{grid-template-columns:56px 0 minmax(0,1fr)}.pane{position:fixed;inset:0 0 0 auto;width:min(620px,100%);z-index:20;box-shadow:-8px 0 30px #0003}.pane.empty{display:none}}
+.noside .pane{position:fixed;inset:0 0 0 auto;width:var(--po);z-index:20;box-shadow:-8px 0 30px #0003}.noside .pane.empty{display:none}
+@media(max-width:1080px){.sideBtn{display:none}.shell{--ge:none}.grip{position:fixed;left:auto;right:calc(var(--po) - 8px);z-index:20}.shell,.shell.fold{grid-template-columns:56px 220px minmax(0,1fr)}.shell.noside{grid-template-columns:56px 220px minmax(0,1fr)}.shell.fold,.shell.noside.fold{grid-template-columns:56px 0 minmax(0,1fr)}.pane{position:fixed;inset:0 0 0 auto;width:var(--po);z-index:20;box-shadow:-8px 0 30px #0003}.pane.empty{display:none}}
 @media(max-width:720px){
   .shell,.shell.fold,.shell.noside,.shell.noside.fold{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 58px}
   .rail{grid-row:2;flex-direction:row;justify-content:space-around;padding:0 6px;border-top:1px solid var(--line)}.rail .gap,.rail .wide{display:none}
@@ -201,7 +205,7 @@ body:has(.long1) .toast{bottom:auto;top:16px}body:has(.newer) .toast{bottom:92px
   .main{grid-row:1;border:0}.menuBtn{display:grid!important}.top{padding:8px 10px 6px 6px}.bar{padding:0 12px 8px}.find{margin:0 12px 8px}
   .list{padding:4px 12px 20px}.list.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.card{height:190px}
   .pics1{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.row .when{display:none}.foldBtn{display:none!important}.toast,.newer{bottom:76px}body:has(.newer) .toast{bottom:142px}body:has(.long1) .toast{bottom:auto}
-  .pane{width:100%;box-shadow:none}
+  .pane{width:100%;box-shadow:none}.grip{display:none!important}
 }
 @media(hover:hover) and (pointer:fine){.card:not(:hover,:focus-visible,:focus-within) .mk:not(.keep){display:none}.row .mk:not(.keep){opacity:0}.row:hover .mk,.mk:focus-visible{opacity:1!important}}
 @media(hover:none),(pointer:coarse){.card .mk:not(.keep,.more,.star1),.row .mk:not(.keep,.more,.star1){display:none}.mk.star1{width:34px;height:36px;margin:-4px -4px -4px 0}.mk.star1:not(.star){opacity:.55}.mk.more{width:36px;height:36px;margin:-4px 0}}

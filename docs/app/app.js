@@ -172,12 +172,25 @@ function shell() {
       ib('AddBold', '새 문서', fresh, 'new'), ib('Link', '스크랩', () => scrapBox({ clip: true })), ib('Search', '검색', () => { finding = !finding; if (!finding) query = ''; draw(); document.querySelector('.find input')?.focus(); }),
       ib('Bell', '알람', () => pick('?alarm'), 'wide'), ib('Import', '문서 불러오기 (싱크메모로 받은 파일이나 md, txt 파일. 이 창에 끌어다 놓아도 돼요)', importPick, 'wide'), ib('Trash', '휴지통', () => pick('?trash'), 'wide bin1'), h('div', { className: 'gap' }),
       ib(set.dark ? 'MoonOn' : 'SunOn', '블랙모드', dark, 'wide sun'), ib('Sync', '지금 바로 동기화', () => sync(true), 'wide'), ib('Gear', '옵션', options)),
-    h('aside', { className: 'side', ariaLabel: '카테고리' }), h('main', { className: 'main' }), h('section', { className: 'pane empty', ariaLabel: '문서' }));
+    h('aside', { className: 'side', ariaLabel: '카테고리' }), h('main', { className: 'main' }), h('section', { className: 'pane empty', ariaLabel: '문서' }), gripOf());
   root.addEventListener('pointerdown', e => { if (root.classList.contains('open') && !e.target.closest('.side')) { root.classList.remove('open'); if (!e.target.closest('.rail')) { e.preventDefault(); e.stopPropagation(); } } }, true);
   root.querySelector('.bin1').dataset.key = '?trash'; dragging(root); holding(root);
   root.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files') && !e.target.closest('.pane')) e.preventDefault(); });
   root.addEventListener('drop', e => { if (e.dataTransfer.files.length && !e.target.closest('.pane')) { e.preventDefault(); importFiles([...e.dataTransfer.files]); } });
-  $.replaceChildren(root); pane();
+  $.replaceChildren(root); wideTo(set.wide); pane();
+}
+// 오른쪽 문서 칸의 왼쪽 가장자리를 끌어 너비 바꾸기. 화면 크기가 기기마다 달라 이 브라우저에만 남긴다(PC용도 그 PC에만). 너무 좁거나 넓지 않게 막는 것은 style.css의 --pw가 한다
+const wideTo = w => { const s = document.querySelector('.shell'); if (w > 0) s?.style.setProperty('--pw', w + 'px'); else s?.style.removeProperty('--pw'); };
+function gripOf() {
+  let at = null; const wide = () => Math.round(document.querySelector('.pane').getBoundingClientRect().width), put = w => { wideTo(w); set.wide = w ? wide() : 0; hold(); };
+  const end = () => { if (at === null) return; at = null; g.classList.remove('on'); document.documentElement.classList.remove('pulling'); put(wide()); };
+  const g = h('div', { className: 'grip', role: 'separator', tabIndex: 0, title: '끌어서 너비 바꾸기 (두 번 누르면 처음 너비로)', ariaLabel: '문서 칸 너비 바꾸기', ariaOrientation: 'vertical',
+    onmousedown: e => e.preventDefault(),   // 고치던 글의 커서를 빼앗지 않는다
+    onpointerdown: e => { if (e.button) return; at = document.querySelector('.pane').getBoundingClientRect().left - e.clientX; g.setPointerCapture(e.pointerId); g.classList.add('on'); document.documentElement.classList.add('pulling'); },
+    onpointermove: e => { if (at !== null) wideTo(Math.max(1, Math.round(innerWidth - e.clientX - at))); },
+    onpointerup: end, onpointercancel: end, onlostpointercapture: end, ondblclick: () => put(0),
+    onkeydown: e => { const d = { ArrowLeft: 24, ArrowRight: -24 }[e.key]; if (d) { e.preventDefault(); put(wide() + d); } } });
+  return g;
 }
 // 오른쪽 문서 칸 켜고 끄기. 끄면 문서는 누를 때만 옆에서 나온다
 function sided() {

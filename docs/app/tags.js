@@ -34,8 +34,9 @@ function listHelp({ h }, where, what) {
     const line = where.line(), m = line == null ? null : what.at(line); if (!m) { off = null; return hide(); } if (off === line.length - m.len) return;
     all ||= what.all(m.typed); const now = what.search(all, m.typed); if (!now.length) { pop?.remove(); pop = null; return; }
     if (!pop || now.map(what.key).join('\n') !== list.map(what.key).join('\n')) on = 0; list = now; pop?.remove();
-    pop = h('div', { className: 'menu tagpop ' + (what.cls || ''), role: 'listbox', ariaLabel: what.label }, list.map((t, i) => h('button', { type: 'button', role: 'option', tabIndex: -1, onpointerdown: e => { e.preventDefault(); on = i; pick(); }, onpointermove: () => { if (on !== i) { on = i; mark(); } } }, what.draw(t)))); document.body.append(pop); mark();
-    const r = where.rect(m.len); pop.style.left = Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8)) + 'px'; pop.style.top = (r.bottom + 4 + pop.offsetHeight > innerHeight - 8 ? Math.max(8, r.top - pop.offsetHeight - 4) : r.bottom + 4) + 'px';
+    pop = h('div', { className: 'menu tagpop ' + (what.cls || ''), role: 'listbox', ariaLabel: what.label }, list.map((t, i) => h('button', { type: 'button', role: 'option', tabIndex: -1, onpointerdown: e => { if (e.pointerType === 'touch') return; e.preventDefault(); on = i; pick(); }, onmousedown: e => e.preventDefault(), onclick: () => { if (pop) { on = i; pick(); } }, onpointermove: () => { if (on !== i) { on = i; mark(); } } }, what.draw(t)))); document.body.append(pop); mark();
+    // 폰에서는 자판이 올라와 자리가 좁다. 적는 줄을 가리지 않게 넓은 쪽에 두고, 넘치면 밀어서 본다
+    const r = where.rect(m.len), under = innerHeight - r.bottom - 12, over = r.top - 12, down = pop.offsetHeight <= under || under >= over; pop.style.maxHeight = Math.max(80, down ? under : over) + 'px'; pop.style.overflowY = 'auto'; pop.style.left = Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8)) + 'px'; pop.style.top = (down ? r.bottom + 4 : Math.max(8, r.top - pop.offsetHeight - 4)) + 'px';
   }
   const el = where.el; el.addEventListener('input', show); el.addEventListener('compositionend', show); el.addEventListener('blur', hide);
   document.addEventListener('selectionchange', function f() { if (!el.isConnected) { document.removeEventListener('selectionchange', f); hide(); } else if (pop) show(); });

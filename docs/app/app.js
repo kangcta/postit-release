@@ -720,7 +720,7 @@ async function scrapBox(x) {
   let info = null, infoUrl = ''; const look = h('div', { className: 'v', style: 'pointer-events:none' }), hint = h('p', { className: 'tip' });
   const card = (i, u) => { info = i; infoUrl = u; look.innerHTML = Md.render(Store.link(i.Title, u), 1, k => k === Store.link('x', u).slice(4, -1) ? i : null); look.hidden = false; };
   look.hidden = true; if (x.card && title) card({ Title: title, Text: whole(x.card.text || ''), Image: x.card.pic }, url);
-  const tell = () => { hint.hidden = !!f.title.value.trim() || !f.url.value.trim() && pics.length > 0; }; hint.append('주소만 넣으면 우선 사이트 이름으로 저장되고, 켜져 있는 PC용 싱크메모가 제목을 찾으면 바뀌어요. ' + (CONFIG.app ? '다른 앱에서 "공유"로 보내면 제목과 그림이 바로 들어와요. ' : '스크랩 단추를 쓰면 제목과 그림이 바로 들어와요. '), h('button', { type: 'button', onclick: howTo }, HowTo)); f.url.addEventListener('input', () => { tell(); dup.look(); }); f.title.addEventListener('input', tell); tell();
+  const tell = () => { hint.hidden = !!f.title.value.trim() || !f.url.value.trim() && pics.length > 0; }; hint.append('주소만 넣으면 우선 사이트 이름으로 저장되고, 켜져 있는 PC용 싱크메모가 제목을 찾으면 바뀌어요. ' + (CONFIG.app ? '다른 앱에서 "공유"로 보내면 제목과 그림이 바로 들어와요. ' : '크롬 확장앱을 쓰면 제목과 그림이 바로 들어와요. '), h('button', { type: 'button', onclick: howTo }, '스크랩하는 방법')); f.url.addEventListener('input', () => { tell(); dup.look(); }); f.title.addEventListener('input', tell); tell();
   // 폰 앱은 주소만 있어도 제목과 그림을 바로 찾는다
   const find = async () => {
     const u = f.url.value.trim(); if (!window.lookUp || set.noPreview || f.title.value.trim() || !/^https?:\/\/\S+$/i.test(u)) return;
@@ -776,7 +776,7 @@ async function archiveBox(x) {
   sel = sel[0] === '?' ? '*' : sel; picks = []; query = ''; day = null;
   const ok = await work(async () => { for (const n of made) await store.save(n); return true; }, '저장하는 중'); draw(); if (ok) toast('아카이브를 저장했어요.', '열기', () => show(made[0]));
 }
-// 즐겨찾기 단추나 공유 메뉴로 들어온 것. 주소의 # 뒤는 서버로 가지 않는다.
+// 확장앱이나 공유 메뉴로 들어온 것(예전에 만들어 둔 즐겨찾기 단추도 이 길로 온다). 주소의 # 뒤는 서버로 가지 않는다.
 async function incoming() {
   const hash = location.hash; if (!/^#(scrap\?|shared|sharefail)/.test(hash)) return null; history.replaceState(null, '', location.pathname);
   if (hash === '#sharefail') { toast('공유한 내용을 받지 못했어요.'); return null; }
@@ -785,29 +785,30 @@ async function incoming() {
   for (let i = 0; i < x.pics; i++) { const p = await c.match('./shared-' + i); if (p) pics.push(new File([await p.blob()], decodeURIComponent(p.headers.get('X-Name') || '그림'), { type: p.headers.get('Content-Type') })); }
   for (const k of await c.keys()) await c.delete(k); return { ...x, pics };
 }
-// 스크랩 단추: 보고 있는 페이지 안에서 제목, 설명, 대표 그림(작게 줄여서)을 읽어 새 창으로 넘긴다. 다른 서버는 거치지 않는다.
-function grab(app) {
-  const q = (...l) => { for (const n of l) { const v = document.querySelector('meta[property="' + n + '"],meta[name="' + n + '"]')?.content; if (v?.trim()) return v.replace(/\s+/g, ' ').trim(); } return ''; };
-  const cut = (s, n) => s.length > n ? s.slice(0, n).trim() + '…' : s, say = o => app + '#scrap?' + Object.entries(o).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
-  const doc = document.title.replace(/\s+/g, ' ').trim(); let og = q('og:title', 'twitter:title'), at = q('og:url'), old = false;
-  // 화면만 갈아 끼우는 사이트는 앞 페이지의 정보가 남아 있을 수 있다
-  try { const u = at && new URL(at, location); old = og && doc && !doc.includes(og) && u && u.pathname + u.search !== location.pathname + location.search; } catch { }
-  const o = { title: cut(old || !og ? doc : og, 120), url: location.href, text: String(getSelection()).slice(0, 8000), desc: old ? '' : cut(q('og:description', 'twitter:description', 'description'), 200), pic: '' }, src = old ? '' : q('og:image', 'og:image:url', 'twitter:image');
-  const w = open('', 'thync', 'width=520,height=820'), go = () => { if (w) { w.location = say(o); w.focus(); } else open(say(o)); };
-  const pic = async () => {
-    const r = await fetch(new URL(src, location)), b = await createImageBitmap(await r.blob()), k = Math.min(1, 320 / Math.min(b.width, b.height)), c = document.createElement('canvas'), g = c.getContext('2d');
-    if (Math.min(b.width, b.height) < 40) return; c.width = b.width * k; c.height = Math.min(b.height * k, 480); g.fillStyle = 'white'; g.fillRect(0, 0, c.width, c.height); g.drawImage(b, 0, 0, b.width * k, b.height * k); o.pic = c.toDataURL('image/jpeg', .8).split(',')[1];
-  };
-  Promise.race([src ? pic().catch(() => { }) : 0, new Promise(k => setTimeout(k, 2500))]).then(go);
-}
-const bookmark = () => 'javascript:(' + encodeURIComponent(String(grab).replace(/^\s*\/\/.*$/gm, '').replace(/\n\s*/g, ' ')) + ')(' + encodeURIComponent(JSON.stringify(location.origin + location.pathname)) + ')';
-const HowTo = CONFIG.app ? '스크랩하는 방법' : '스크랩 단추 만들기';
+// 다른 기기용을 받는 곳. 비어 있으면 "준비하고 있어요"로 보인다. 웹스토어와 플레이스토어의 주소가 나오면 여기에 넣는다(PC용은 src/Guide.cs)
+const Get = { pc: 'https://github.com/kangcta/postit-release', web: 'https://memo.officeapplab.com/app/', chrome: '', phone: '' };
+const getBtn = (url, t, soon) => url ? h('a', { className: 'btn get', href: url, target: '_blank', rel: 'noopener' }, t) : h('span', { className: 'soon' }, soon);
+const steps = (t, ...l) => [h('h3', {}, t), h('ol', {}, ...l.map(x => h('li', {}, ...[].concat(x))))], B = t => h('b', {}, t);
 function howTo() {
-  if (CONFIG.app) return box(HowTo, h('div', { className: 'how' }, h('ol', {}, h('li', {}, '크롬이나 네이버, 유튜브에서 저장하고 싶은 것을 볼 때 ', h('b', {}, '공유'), '를 누르세요.'), h('li', {}, '나오는 앱 가운데 ', h('b', {}, '싱크메모'), '를 고르세요. 안 보이면 "더보기"를 눌러 찾으세요.'), h('li', {}, '제목과 그림이 담긴 스크랩 창이 뜨면 저장을 누르세요. 사진도 같은 방법으로 보낼 수 있어요.')), h('p', {}, '주소를 복사한 뒤 싱크메모에서 새 문서를 눌러도 돼요. 복사한 주소가 저절로 들어가요.')), [['닫기', null, 1]]);
-  const bm = h('a', { className: 'btn mark1', onclick: e => { e.preventDefault(); toast('누르지 말고, 누른 채로 즐겨찾기 줄까지 끌어다 놓으세요.'); } }, '싱크메모에 스크랩'); if (!CONFIG.demo) bm.setAttribute('href', bookmark());
-  const phone = matchMedia('(hover:none)').matches, p = [h('h3', {}, 'PC 크롬에서'), h('ol', {}, h('li', {}, h('b', {}, 'Ctrl + Shift + B'), '를 눌러 주소창 아래에 즐겨찾기 줄이 보이게 하세요.'), h('li', {}, '아래 노란 단추를 누른 채로 그 줄까지 끌어다 놓으세요. 처음 한 번만 하면 돼요.', h('br'), bm), h('li', {}, '저장하고 싶은 페이지를 보다가 그 즐겨찾기를 누르세요. 제목과 그림이 담긴 스크랩 창이 떠요. 글을 골라 두고 누르면 그 글도 담겨요.'))];
-  const a = [h('h3', {}, '안드로이드 폰에서'), h('ol', {}, h('li', {}, '크롬에서 이 화면을 열고 점 세 개 메뉴의 "홈 화면에 추가"를 눌러 설치하세요.'), h('li', {}, '저장하고 싶은 페이지에서 "공유"를 누르고 싱크메모를 고르세요.'))];
-  box('스크랩 단추 만들기', h('div', { className: 'how' }, phone ? [...a, ...p] : [...p, ...a]), [['닫기', null, 1]]);
+  const close = [['닫기', null, 1]];
+  if (CONFIG.app) return box('스크랩하는 방법', h('div', { className: 'how' },
+    steps('보던 화면에서 바로', ['크롬이나 네이버, 유튜브에서 저장하고 싶은 것을 볼 때 ', B('공유'), '를 누르세요.'], ['나오는 앱 가운데 ', B('싱크메모'), '를 고르세요. 안 보이면 "더보기"를 눌러 찾으세요.'], ['제목과 링크만 남기려면 ', B('스크랩'), ', 본문과 그림까지 통째로 남기려면 ', B('아카이브'), '를 고르고 저장을 누르세요.']),
+    h('p', {}, '사진, PDF 같은 파일도 똑같이 "공유"로 보낼 수 있어요.'),
+    steps('주소를 복사해서', ['저장하고 싶은 페이지의 주소를 복사하세요.'], ['싱크메모에서 ', B('스크랩'), '이나 ', B('새 문서'), '를 누르세요. 복사한 주소가 저절로 들어가요.'])), close);
+  const pc = [...steps('PC에서: 크롬 확장앱으로', ['크롬에 ', B('싱크메모 확장앱'), '을 추가하세요. 처음 한 번만 하면 돼요.', h('br'), getBtn(Get.chrome, '크롬 확장앱 받기', '크롬 웹스토어에 올릴 준비를 하고 있어요. 나오면 여기에 받는 단추가 생겨요.')], ['저장하고 싶은 글을 드래그하거나 그림, 링크, 빈 곳에서 ', B('마우스 오른쪽 단추'), '를 누르고 싱크메모를 고르세요.'], ['고른 것만 남기려면 ', B('스크랩'), ', 본문과 그림까지 통째로 남기려면 ', B('아카이브'), '를 누르세요. 창이 뜨면 저장을 누르세요.']),
+    h('p', {}, '오른쪽 단추가 안 되는 사이트에서는 주소창 옆의 퍼즐 모양을 누르고 싱크메모를 고르세요.'),
+    ...steps('PC에서: 주소를 복사해서', ['저장하고 싶은 페이지의 주소를 복사하세요.'], ['싱크메모 왼쪽의 ', B('스크랩'), '(사슬 모양)을 누르세요. 주소가 저절로 들어가요. 크롬이 처음에 허락을 물으면 "허용"을 누르세요.'])];
+  const phone = steps('안드로이드 폰에서', Get.phone ? [getBtn(Get.phone, '모바일 앱 받기')] : ['크롬에서 이 화면을 열고 점 세 개 메뉴의 ', B('홈 화면에 추가'), '를 눌러 설치하세요.'], ['저장하고 싶은 페이지에서 ', B('공유'), '를 누르고 싱크메모를 고르세요.']);
+  box('스크랩하는 방법', h('div', { className: 'how' }, matchMedia('(hover:none)').matches ? [...phone, ...pc] : [...pc, ...phone]), close);
+}
+// PC용, 웹, 모바일 앱이 서로를 소개한다. 지금 쓰고 있는 것은 뺀다. PC용의 같은 글은 src/Guide.cs
+const Others = CONFIG.app ? 'PC와 웹에서도 쓰기' : 'PC와 모바일에서도 쓰기';
+function others() {
+  const one = (t, say, ...more) => h('section', {}, h('h3', {}, t), h('p', {}, say), ...more);
+  box(Others, h('div', { className: 'how' }, h('p', {}, B('같은 구글 아이디'), '로 로그인하면 PC, 웹, 모바일이 메모를 함께 써요. 한 곳에서 적으면 다른 곳에서도 그대로 이어서 볼 수 있어요.'),
+    one('PC용 (윈도우)', '메모를 포스트잇처럼 바탕화면에 붙여 두고 봐요. 일하는 동안 늘 눈에 보이고, 알람도 화면 가운데 창으로 알려 줘요.', getBtn(Get.pc, 'PC용 받기'), CONFIG.app ? h('p', {}, '설치는 PC에서 해요. PC에서 ', B('memo.officeapplab.com'), '을 열고 "내려받기와 설치 방법"을 누르세요.') : h('p', {}, '설치한 뒤 옵션에서 "구글 아이디로 로그인"을 누르면 이어져요.')),
+    CONFIG.app ? one('웹', '설치하지 않고 어느 컴퓨터에서나 인터넷 창으로 열어요. PC의 메모를 그대로 보고 고치고, 크롬에서 보던 글을 스크랩하거나 본문과 그림까지 통째로 아카이브할 수 있어요.', getBtn(Get.web, '웹에서 열기'), h('p', {}, '컴퓨터에서는 ', B('memo.officeapplab.com/app'), '을 여세요.'))
+      : one('모바일 앱 (안드로이드)', '밖에서도 PC의 메모를 그대로 보고 고쳐요. 인터넷이나 유튜브를 보다가 "공유"만 누르면 스크랩하고, 본문과 그림까지 통째로 아카이브할 수도 있어요. 앱을 닫아 두어도 알람이 울려요.', getBtn(Get.phone, '모바일 앱 받기', '플레이스토어에 올릴 준비를 하고 있어요.'))), [['닫기', null, 1]]);
 }
 
 // ---- 옵션 ----
@@ -815,7 +816,7 @@ function options() {
   // not: 저장하는 값과 문구의 뜻이 반대인 것(quiet, noPreview). PC용의 문구와 같다
   const c = (k, t, go, not) => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: set[k] !== !!not, onchange: e => { set[k] = e.target.checked !== !!not; keep(); go(); } }), t);
   box('옵션', h('div', {}, c('dark', '블랙모드', () => { theme(); document.querySelector('.sun').innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); document.querySelector('.maker').replaceWith(maker(set.dark ? '-dark' : '')); }), c('raw', '마크다운 문법으로 편집하기 (저장은 항상 .md로 됩니다.)', () => { if (open) pane(); }), c('quiet', '알람이 울릴 때 소리 내기', () => { if (set.quiet) hush(); }, true), c('noPreview', '링크를 붙이면 미리보기 카드로 보이기', () => { draw(); if (open) pane(); }, true), c('noDup', '이미 저장한 링크면 스크랩할 때 알려 주기', () => { }, true), h('p', { style: 'font-size:15px;margin:6px 0 0' }, '설정은 구글드라이브에 저장돼서 다른 기기에서도 같아요.'),
-    h('div', { className: 'chips', style: 'margin-top:10px' }, h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); howTo(); } }, HowTo), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); importPick(); } }, '문서 불러오기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); masterBox(); } }, '마스터 비밀번호')), CONFIG.app ? h('p', { style: 'font-size:13.5px;margin:16px 0 0' }, '안드로이드 시험판 ' + CONFIG.app) : null, maker(set.dark ? '-dark' : '')), [['닫기', null, 1]]);
+    h('div', { className: 'chips', style: 'margin-top:10px' }, h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); howTo(); } }, '스크랩하는 방법'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); others(); } }, Others), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); importPick(); } }, '문서 불러오기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); masterBox(); } }, '마스터 비밀번호')), CONFIG.app ? h('p', { style: 'font-size:13.5px;margin:16px 0 0' }, '안드로이드 시험판 ' + CONFIG.app) : null, maker(set.dark ? '-dark' : '')), [['닫기', null, 1]]);
 }
 
 // ---- 시작 ----

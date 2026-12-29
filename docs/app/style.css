@@ -146,7 +146,7 @@ body:has(.long1) .toast{bottom:auto;top:16px}body:has(.newer) .toast{bottom:92px
 .link1 small{font-size:.8em;opacity:.75;-webkit-line-clamp:1}
 .box .tip{font-size:13.5px;margin:8px 0 0}.box .tip button{color:var(--blue);font-weight:700;text-decoration:underline}
 .how h3{font-size:16px;margin:14px 0 4px}.how ol{margin:0;padding-left:1.4em}.how li{margin:8px 0}
-.mark1{display:inline-block;background:#FBD94B!important;color:#282828;font-weight:700;text-decoration:none;cursor:grab;margin:8px 0}
+.how p{margin:6px 0}.how section{margin-top:18px}.how section h3{margin-top:0}.how .get{display:inline-block;margin:8px 0;background:#3B6FB5;color:#fff;font-weight:700;text-decoration:none}.how .get:hover{background:#2F5C99}.how .soon{display:inline-block;margin:6px 0;padding:6px 12px;border-radius:8px;background:var(--pill);font-size:15px}
 
 /* 알람 */
 .pane .bell.on1{color:#D9423C}

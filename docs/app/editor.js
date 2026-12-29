@@ -1,6 +1,6 @@
 // 보이는 그대로 고치기: 문단(줄) 하나가 div 하나. 글 규칙은 md.js가 맡고, 여기는 커서와 자판을 맡는다.
 class Editor {
-  units = new WeakMap(); past = []; next = []; busy = false;
+  units = new WeakMap(); past = []; next = []; busy = false; folds = [];
   constructor(root, { change, attach, open }) {
     this.root = root; this.change = change; this.attach = attach;
     root.contentEditable = 'true'; root.spellcheck = false;
@@ -12,16 +12,65 @@ class Editor {
     root.addEventListener('paste', e => this.paste(e));
     root.addEventListener('drop', e => { e.preventDefault(); this.files([...e.dataTransfer.files]); });
     root.addEventListener('dragover', e => e.preventDefault());
+    for (const t of ['copy', 'cut']) root.addEventListener(t, e => this.copy(e));
+    root.addEventListener('mousedown', e => { if (this.onArrow(e)) e.preventDefault(); });   // 접는 화살표를 누를 때는 커서도 폰의 자판도 그대로 둔다
     root.addEventListener('click', e => {
-      const l = e.target.closest('.l');
+      const l = e.target.closest('.l'); if (this.onArrow(e)) return this.fold(l);
       if (l?.classList.contains('task') && e.clientX < l.getBoundingClientRect().left + parseFloat(getComputedStyle(l).paddingLeft)) return this.check(l);
       open(e);
     });
   }
-  set(text) { this.root.innerHTML = ''; this.root.append(...this.make(Md.read(text))); this.past = []; this.next = []; this.last = text; this.when = 0; }
+  set(text, keys = []) {
+    const us = Md.read(text); if (keys.length) { const r = Md.outline.rows(text.split('\n')); for (const u of us) if (keys.includes(r[u.at].key)) u.shut = true; }
+    this.root.innerHTML = ''; this.root.append(...this.make(us)); this.past = []; this.next = []; this.last = text; this.when = 0; this.settle(true); this.told = this.keys().join(' ');
+  }
   make(us) {
     return us.map(u => { const t = document.createElement('template'); t.innerHTML = Md.row(u); const el = t.content.firstChild; this.units.set(el, u); return el; });
   }
+
+  // ---- 접기: 접힌 줄은 문단에 shut, 그래서 안 보이는 줄은 hid. 글은 접어도 그대로다 ----
+  onArrow(e) { const l = e.target.closest?.('.l'); return !!l && l.classList.contains('kids') && e.target === l && e.clientX < l.getBoundingClientRect().left; }
+  // 접힌 줄에 딸린 것을 숨기고 화살표를 단다. 보이던 줄이 접힌 줄의 하위로 들어왔으면 그 줄을 펴서, 글이 갑자기 사라지지 않게 한다
+  settle(fresh, us = this.all()) {
+    const els = [...this.root.children], own = els.map(el => this.units.get(el)), r = Md.outline.ofUnits(us), gone = new Set(), can = new Set(); this.folds = [];
+    const some = r.some((x, i) => x.list && r[i + 1] && (r[i + 1].blank || r[i + 1].deep > x.deep)) || own.some(u => u.hid || u.shut) || this.marked;
+    if (!some) return; this.marked = false;
+    r.forEach((x, i) => {
+      if (!x.list || !Md.outline.can(r, i)) { own[i].shut = false; return; } can.add(i); this.marked = true; if (!own[i].shut) return; const e = Md.outline.end(r, i);
+      if (!fresh && !gone.has(i)) for (let k = i + 1; k <= e; k++) if (!own[k].hid) { own[i].shut = false; return; }
+      for (let k = i + 1; k <= e; k++) gone.add(k); this.folds.push(i);
+    });
+    els.forEach((el, i) => { const c = el.classList; own[i].hid = gone.has(i); c.toggle('hid', gone.has(i)); c.toggle('kids', can.has(i)); c.toggle('shut', !!own[i].shut); });
+  }
+  own(i) { return this.units.get(this.root.children[i]); }
+  reveal(i) { const r = Md.outline.ofUnits(this.all()); for (const k of this.folds) if (k < i && Md.outline.end(r, k) >= i) this.own(k).shut = false; this.settle(true); }
+  last1(us, i) { return us[i].shut ? Md.outline.end(Md.outline.ofUnits(us), i) : i; }   // 접힌 줄이면 거기 딸린 마지막 줄
+  fold(l) {
+    const i = [...this.root.children].indexOf(l), us = this.all(), u = this.own(i), s = this.sel(), on = document.activeElement === this.root; u.shut = !u.shut; this.settle(true);
+    if (s && u.shut) { const at = p => this.own(p[0])?.hid ? [i, this.len(us[i].segs)] : p, a = at(s.a), b = at(s.b); if (a !== s.a || b !== s.b) { if (on) this.put(a, b); else this.lastSel = { a, b, one: a[0] === b[0] && a[1] === b[1] }; } }
+    this.tell();
+  }
+  // 접은 줄들의 이름(설정에 적어 둔다)
+  keys() { if (!this.folds.length) return []; const t = this.text, us = Md.read(t), r = Md.outline.rows(t.split('\n')); return this.folds.map(i => us[i] && r[us[i].at].key).filter(Boolean); }
+  tell() { clearTimeout(this.telling); this.telling = 0; const k = this.keys(), t = k.join(' '); if (t !== this.told) { this.told = t; this.onfold?.(k); } }
+  copy(e) {   // 접힌 줄이 끼어 있으면 안 보이는 줄까지 복사한다
+    const s = this.sel(); if (!s || s.one || s.a[0] === s.b[0]) return; const us = this.all(), [i, x] = s.a, [j, y] = s.b, all = us[j].shut && y && y >= this.len(us[j].segs), e1 = all ? this.last1(us, j) : j; if (!us.slice(i, e1 + 1).some(u => u.hid)) return;
+    const part = us.slice(i, e1 + 1).map((u, k) => k === 0 && x ? { kind: 'text', pre: '', segs: this.cut(u.segs, x) } : i + k === j ? { ...u, segs: this.cut(u.segs, 0, y) } : u);
+    e.preventDefault(); e.clipboardData.setData('text/plain', Md.write(part)); if (e.type === 'cut') { this.drop(); this.touched(); }
+  }
+  // 고른 목록 줄을 하위 줄까지 함께 옮긴다. button: 단추로 눌렀으면 보통 글은 목록으로 만든다
+  indent(less, button) {
+    const s = this.sel(), us = this.all(); if (!s) { if (button && !less) this.kind('bullet', '- '); return; }
+    const some = []; for (let i = s.a[0]; i <= s.b[0]; i++) if (us[i] && !us[i].hid && /bullet|num|task/.test(us[i].kind)) some.push(i);
+    if (some.length) { this.move(some[0], some.at(-1), less); this.put(s.a, s.b); this.touched(); } else if (button && !less) this.kind('bullet', '- ');
+  }
+  move(a, b, less) {
+    const us = this.all(), md = Md.write(us), was = Md.read(md); if (was.length !== us.length) return false;
+    const l = Md.outline.move(md.split('\n'), was[a].at, was[b].at, less), now = l && Md.read(l.join('\n')); if (!l || now.length !== us.length) return false;
+    now.forEach((u, i) => { if (u.kind === 'code' ? u.box.open !== was[i].box?.open : u.raw !== was[i].raw) this.replace(i, 1, [{ ...u, shut: us[i].shut, hid: us[i].hid }]); }); return true;
+  }
+  // 들어가 있는 목록 줄을 한 단계 뺀다. 맨 바깥이면 false
+  out(i, u) { if (!/bullet|num|task/.test(u.kind) || !Md.deep(u)) return false; if (!this.move(i, i, true)) this.replace(i, 1, [{ ...u, raw: null, pre: u.pre.trimStart() }]); return true; }
 
   // ---- 화면 -> 문단들 ----
   segs(node) {
@@ -91,50 +140,54 @@ class Editor {
 
   // ---- 바뀐 것 알리기와 되돌리기 ----
   touched() {
-    const t = this.text; if (t === this.last) return;
-    const s = this.sel(), now = Date.now();
-    if (now - this.when > 700 || !this.past.length) this.past.push({ t: this.last, at: this.at }); if (this.past.length > 200) this.past.shift();
+    const f = this.folds, us = this.all(), t = Md.write(us); this.settle(false, us); if (t === this.last) return;
+    const s = this.sel(), now = Date.now(); if (this.told || this.folds.length) { clearTimeout(this.telling); this.telling = setTimeout(() => this.tell(), 1000); }
+    if (now - this.when > 700 || !this.past.length) this.past.push({ t: this.last, at: this.at, f }); if (this.past.length > 200) this.past.shift();
     this.when = now; this.at = s?.a; this.next = []; this.last = t; this.change(t);
   }
   step(from, to) {
-    const s = from.pop(); if (!s) return; to.push({ t: this.last, at: this.at });
-    this.root.innerHTML = ''; this.root.append(...this.make(Md.read(s.t))); this.draw?.(this.root); this.last = s.t; this.at = s.at; this.when = 0; if (s.at) this.put(s.at); this.change(s.t);
+    const s = from.pop(); if (!s) return; to.push({ t: this.last, at: this.at, f: this.folds });
+    const us = Md.read(s.t); for (const i of s.f || []) if (us[i]) us[i].shut = true; this.root.innerHTML = ''; this.root.append(...this.make(us)); this.settle(true); if (s.at && this.own(s.at[0])?.hid) this.reveal(s.at[0]); this.draw?.(this.root); this.last = s.t; this.at = s.at; this.when = 0; if (s.at) this.put(s.at); this.change(s.t);
   }
   undo() { this.step(this.past, this.next); } redo() { this.step(this.next, this.past); }
 
   // ---- 자판 ----
   drop() {   // 골라 둔 글 지우기
     const s = this.sel(); if (!s || s.one) return s?.a;
-    const us = this.all(), [i, x] = s.a, [j, y] = s.b, head = us[i];
+    const us = this.all(), [i, x] = s.a, [j, y] = s.b, head = us[i], e = i !== j && y && y >= this.len(us[j].segs) ? this.last1(us, j) : j;   // 접힌 줄을 통째로 골랐으면 안 보이는 줄까지 지운다
     const u = head.kind === 'block' ? { kind: 'text', pre: '' } : { ...head };
-    u.segs = [...head.kind === 'block' && !x ? [] : this.cut(head.segs, 0, x), ...this.cut(us[j].segs, y)]; this.replace(i, j - i + 1, [u]); this.put([i, x]); return [i, x];
+    u.segs = [...head.kind === 'block' && !x ? [] : this.cut(head.segs, 0, x), ...this.cut(us[j].segs, y)]; if (i !== j) { u.shut = false; if (!x && !u.segs.length) { u.kind = 'text'; u.pre = ''; } } this.replace(i, e - i + 1, [u]); this.put([i, x]); return [i, x];
   }
   enter() {
     const at = this.drop(); if (!at) return; const us = this.all(), [i, x] = at, u = us[i];
     if (u.kind === 'block') { const after = x > 0; this.replace(i, 1, after ? [u, { kind: 'text', pre: '', segs: [] }] : [{ kind: 'text', pre: '', segs: [] }, u]); return this.put(after ? [i + 1, 0] : [i, 0]); }
     const l = this.cut(u.segs, 0, x), r = this.cut(u.segs, x), list = /bullet|num|task|quote/.test(u.kind);
-    if (u.kind === 'code' && !u.segs.length && us[i + 1]?.box !== u.box && us[i - 1]?.box === u.box || list && !u.segs.length) { this.replace(i, 1, [{ kind: 'text', pre: '', segs: [] }]); return this.put([i, 0]); }
+    if (u.kind === 'code' && !u.segs.length && us[i + 1]?.box !== u.box && us[i - 1]?.box === u.box || list && !u.segs.length) { if (this.out(i, u)) return this.put([i, 0]); this.replace(i, 1, [{ kind: 'text', pre: '', segs: [] }]); return this.put([i, 0]); }
     const n = { ...u, raw: null, seen: null, segs: r };
     if (u.kind === 'task') n.pre = u.pre.replace(/\[[xX]\]/, '[ ]'); if (u.kind === 'num') n.pre = u.pre.replace(/\d+/, d => +d + 1); if (u.kind === 'head') { if (x) { n.kind = 'text'; n.pre = ''; } }
     if (u.kind === 'code' && u.box.empty) u.box.empty = 0;
-    this.replace(i, 1, [{ ...u, segs: l }, n]);
-    if (u.kind === 'num') this.count(i + 2, +/\d+/.exec(n.pre)[0], Md.deep(u));
-    this.put([i + 1, 0]);
+    let to = i + 1; const e = this.last1(us, i);
+    if (x || e === i) { n.shut = false; to = e + 1; if (e > i) { this.replace(i, 1, [{ ...u, segs: l }]); this.replace(e, 1, [us[e], n]); } else this.replace(i, 1, [{ ...u, segs: l }, n]); }   // 접힌 줄에서는 새 줄이 하위 줄들 뒤에 생긴다
+    else this.replace(i, 1, [{ ...u, segs: l, shut: false }, n]);
+    if (u.kind === 'num') this.count(to + 1, +/\d+/.exec(n.pre)[0], Md.deep(u));
+    this.put([to, 0]);
   }
-  count(i, n, deep) { const us = this.all(); for (; us[i]?.kind === 'num' && Md.deep(us[i]) === deep; i++) this.replace(i, 1, [{ ...us[i], raw: null, pre: us[i].pre.replace(/\d+/, () => ++n) }]); }
+  count(i, n, deep) { const us = this.all(); for (; us[i]; i++) { if (/bullet|num|task/.test(us[i].kind) && Md.deep(us[i]) > deep) continue; if (us[i].kind !== 'num' || Md.deep(us[i]) !== deep) break; this.replace(i, 1, [{ ...us[i], raw: null, pre: us[i].pre.replace(/\d+/, () => ++n) }]); } }
   back() {   // 줄 맨 앞에서 지우기. 처리했으면 true
     const s = this.sel(); if (!s) return; if (!s.one) { this.drop(); return true; }
     const [i, x] = s.a, us = this.all(), u = us[i]; if (x > 0 && u.kind !== 'block') return;
     if (u.kind === 'block') { this.replace(i, 1, [{ kind: 'text', pre: '', segs: [] }]); this.put([i, 0]); return true; }
+    if (this.out(i, u)) { this.put([i, 0]); return true; }
     if (/head|bullet|num|task|quote/.test(u.kind)) { this.replace(i, 1, [{ kind: 'text', pre: '', segs: u.segs }]); this.put([i, 0]); return true; }
     if (!i) return true;
-    const p = us[i - 1]; if (p.kind === 'block') { this.replace(i - 1, 1, []); this.put([i - 1, 0]); return true; }
+    const p = us[i - 1]; if (p.hid) { this.reveal(i - 1); if (p.kind === 'block') return true; } if (p.kind === 'block') { this.replace(i - 1, 1, []); this.put([i - 1, 0]); return true; }
     const n = this.len(p.segs); this.replace(i - 1, 2, [{ ...p, segs: [...p.segs, ...u.segs] }]); this.put([i - 1, n]); return true;
   }
   del() {
     const s = this.sel(); if (!s) return; if (!s.one) { this.drop(); return true; }
     const [i, x] = s.a, us = this.all(); if (us[i].kind === 'block') return this.back(); if (x < this.len(us[i].segs) || i + 1 >= us.length) return;
-    if (us[i + 1].kind === 'block') this.replace(i + 1, 1, []); else this.replace(i, 2, [{ ...us[i], segs: [...us[i].segs, ...us[i + 1].segs] }]); this.put([i, x]); return true;
+    if (us[i].shut) { this.own(i).shut = false; this.settle(true); if (us[i + 1].kind === 'block') return true; }
+    if (us[i + 1].kind === 'block') this.replace(i + 1, 1, []); else this.replace(i, 2, [{ ...us[i], shut: false, segs: [...us[i].segs, ...us[i + 1].segs] }]); this.put([i, x]); return true;
   }
   before(e) {
     if (this.busy || e.isComposing) return; const t = e.inputType, did = f => { e.preventDefault(); f(); this.touched(); };
@@ -150,11 +203,7 @@ class Editor {
     if ((e.ctrlKey || e.metaKey) && !e.altKey) {
       if (k === 'z') { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); } else if (k === 'y') { e.preventDefault(); this.redo(); }
       else if (k === 'b') { e.preventDefault(); this.style('b'); } else if (k === 'i') { e.preventDefault(); this.style('i'); } else if (k === 'k') { e.preventDefault(); this.onlink?.(); }
-    } else if (e.key === 'Tab') {
-      const s = this.sel(); if (!s) return; e.preventDefault(); const us = this.all();
-      for (let i = s.a[0]; i <= s.b[0]; i++) { const u = us[i]; if (!/bullet|num|task/.test(u.kind)) continue; this.replace(i, 1, [{ ...u, raw: null, pre: e.shiftKey ? u.pre.replace(/^( {1,2}|\t)/, '') : '  ' + u.pre }]); }
-      this.put(s.a, s.b); this.touched();
-    }
+    } else if (e.key === 'Tab' && !e.altKey) { if (this.sel()) { e.preventDefault(); this.indent(e.shiftKey); } }
   }
   // ---- 태그 자동완성(tags.js)이 쓰는 것: 커서 앞의 글, 그 자리, 바꿔 넣기 ----
   get asTags() {
@@ -181,7 +230,7 @@ class Editor {
   // ---- 서식 단추 ----
   style(key, value = 1) {   // value가 null이면 지운다
     const s = this.sel(); if (!s || s.one) return false; const us = this.all(), parts = [];
-    for (let i = s.a[0]; i <= s.b[0]; i++) { if (/block|code/.test(us[i].kind)) continue; const n = this.len(us[i].segs); parts.push([i, i === s.a[0] ? s.a[1] : 0, i === s.b[0] ? s.b[1] : n]); }
+    for (let i = s.a[0]; i <= s.b[0]; i++) { if (us[i].hid || /block|code/.test(us[i].kind)) continue; const n = this.len(us[i].segs); parts.push([i, i === s.a[0] ? s.a[1] : 0, i === s.b[0] ? s.b[1] : n]); }
     const on = parts.every(([i, x, y]) => this.cut(us[i].segs, x, y).every(g => g.x != null || !g.t.trim() || g[key] === value));
     for (const [i, x, y] of parts) {
       const mid = this.cut(us[i].segs, x, y).map(g => { if (g.x != null) return g; const c = { ...g }; if (on || value == null) delete c[key]; else c[key] = value; return c; }), segs = [];
@@ -191,12 +240,12 @@ class Editor {
     this.put(s.a, s.b); this.touched(); return true;
   }
   kind(kind, pre) {
-    const s = this.sel() || { a: [this.root.children.length - 1, 0], b: [this.root.children.length - 1, 0] }, us = this.all(), list = us.slice(s.a[0], s.b[0] + 1).filter(u => !/block|code/.test(u.kind)), on = list.length && list.every(u => u.kind === kind && (kind !== 'head' || u.pre.trim() === pre.trim())); let n = 0;
-    for (let i = s.a[0]; i <= s.b[0]; i++) { const u = us[i]; if (/block|code/.test(u.kind)) continue; this.replace(i, 1, [on ? { kind: 'text', pre: '', segs: u.segs } : { kind, pre: kind === 'num' ? ++n + '. ' : pre, segs: u.segs }]); }
+    const s = this.sel() || { a: [this.root.children.length - 1, 0], b: [this.root.children.length - 1, 0] }, us = this.all(), list = us.slice(s.a[0], s.b[0] + 1).filter(u => !u.hid && !/block|code/.test(u.kind)), on = list.length && list.every(u => u.kind === kind && (kind !== 'head' || u.pre.trim() === pre.trim())); let n = 0;
+    for (let i = s.a[0]; i <= s.b[0]; i++) { const u = us[i]; if (u.hid || /block|code/.test(u.kind)) continue; const lead = /bullet|num|task/.test(u.kind) && /bullet|num|task/.test(kind) ? /^\s*/.exec(u.pre)[0] : ''; this.replace(i, 1, [on ? { kind: 'text', pre: '', segs: u.segs } : { kind, pre: lead + (kind === 'num' ? ++n + '. ' : pre), segs: u.segs, shut: u.shut }]); }
     this.put(s.a, s.b); this.touched();
   }
   heading() {   // 누를 때마다 크게, 중간, 작게, 보통
-    const s = this.sel() || { a: [this.root.children.length - 1, 0], b: [this.root.children.length - 1, 0] }, us = this.all(), ok = i => !/block|code/.test(us[i].kind); let n = 0;
+    const s = this.sel() || { a: [this.root.children.length - 1, 0], b: [this.root.children.length - 1, 0] }, us = this.all(), ok = i => !us[i].hid && !/block|code/.test(us[i].kind); let n = 0;
     for (let i = s.a[0]; i <= s.b[0]; i++) { if (!ok(i)) continue; n ||= us[i].kind === 'head' ? /#+/.exec(us[i].pre)[0].length + 1 : 1; this.replace(i, 1, [n > 3 ? { kind: 'text', pre: '', segs: us[i].segs } : { kind: 'head', pre: '#'.repeat(n) + ' ', segs: us[i].segs }]); }
     this.put(s.a, s.b); this.touched();
   }
@@ -225,7 +274,7 @@ class Editor {
     const at = this.drop() || [this.root.children.length - 1, 1e9], us = Md.read(md), all = this.all(), [i, x] = at, u = all[i];
     if (us.length === 1 && us[0].kind === 'text' && u.kind !== 'block') { const segs = []; for (const g of [...this.cut(u.segs, 0, x), ...u.kind === 'code' ? [{ t: md }] : us[0].segs, ...this.cut(u.segs, x)]) Md.add(segs, g); this.replace(i, 1, [{ ...u, segs }]); this.put([i, Math.min(x, this.len(u.segs)) + (u.kind === 'code' ? md.length : this.len(us[0].segs))]); }
     else {
-      const l = this.cut(u.segs, 0, x), r = this.cut(u.segs, x), fresh = [...l.length || u.kind === 'block' ? [{ ...u, segs: l }] : [], ...us, ...r.length || us.at(-1).kind === 'block' ? [{ kind: 'text', pre: '', segs: r }] : []];
+      const l = this.cut(u.segs, 0, x), r = this.cut(u.segs, x), fresh = [...l.length || u.kind === 'block' ? [{ ...u, segs: l, shut: false }] : [], ...us, ...r.length || us.at(-1).kind === 'block' ? [{ kind: 'text', pre: '', segs: r }] : []];
       if (us[0].kind === 'block' && /\n/.test(md) && l.length) fresh.splice(1, 0, { kind: 'text', pre: '', segs: [] });
       this.replace(i, 1, fresh); this.put([i + fresh.length - 1, r.length ? 0 : 1e9]);
     }

@@ -11,10 +11,10 @@ const ib = (icon, tip, click, cls = '') => h('button', { className: 'ib ' + cls,
 
 // 화면 설정(Prefs)은 저장 폴더의 "싱크메모 설정.json"에 PC용과 함께 두어 어느 기기에서나 같게 하고(docs-format.md), 이 브라우저에도 남겨 로그인하기 전부터 쓴다.
 // email, whose(누구의 설정인지), wait(드라이브에 아직 못 적은 것과 바꾼 시각)는 이 브라우저에만 둔다. 메모 내용은 남기지 않는다.
-const SKey = 'thync-view', Prefs = { dark: false, rows: false, sort: 0, raw: false, fold: false, side: true, days: true, quiet: false, noPreview: false, noDup: false, scrapCat: '', tagsShut: false, catsHid: false, catsShut: [] }, set = { ...Prefs, email: '', whose: '', wait: {} };
-const PrefName = { dark: 'dark', rows: 'titles', sort: 'sort', raw: 'mdEdit', fold: 'menuShut', side: 'side', days: 'daysFold', quiet: 'alarmQuiet', noPreview: 'noPreview', noDup: 'noDupCheck', scrapCat: 'webScrapCat', tagsShut: 'tagsShut', catsHid: 'catListShut', catsShut: 'catsShut' }, turn = (k, v) => k === 'days' ? !v : v;   // 파일에는 PC용의 이름과 뜻으로 적는다
+const SKey = 'thync-view', Prefs = { dark: false, rows: false, sort: 0, raw: false, fold: false, side: true, days: true, quiet: false, noPreview: false, noDup: false, scrapCat: '', tagsShut: false, catsHid: false, catsShut: [], folds: [] }, set = { ...Prefs, email: '', whose: '', wait: {} };
+const PrefName = { dark: 'dark', rows: 'titles', sort: 'sort', raw: 'mdEdit', fold: 'menuShut', side: 'side', days: 'daysFold', quiet: 'alarmQuiet', noPreview: 'noPreview', noDup: 'noDupCheck', scrapCat: 'webScrapCat', tagsShut: 'tagsShut', catsHid: 'catListShut', catsShut: 'catsShut', folds: 'folds' }, turn = (k, v) => k === 'days' ? !v : v;   // 파일에는 PC용의 이름과 뜻으로 적는다
 try { Object.assign(set, JSON.parse(localStorage.getItem(SKey))); } catch { }
-const alike = (a, b) => JSON.stringify(a) === JSON.stringify(b);   // catsShut은 배열이라 늘 새로 만들어 바꾼다
+const alike = (a, b) => JSON.stringify(a) === JSON.stringify(b);   // catsShut과 folds는 배열이라 늘 새로 만들어 바꾼다
 let last = { ...set }, prefTimer = 0;
 const hold = () => { try { localStorage.setItem(SKey, JSON.stringify(set)); } catch { } };
 const keep = () => {
@@ -612,7 +612,7 @@ function withUrl(n, url) {
 }
 async function newTodo() { const n = await todo.make(); if (n) { day = null; query = ''; show(n); } }
 function close(redraw = true) {
-  todoView?.leave(); todoView = null; tasks?.look(null); const n = open; open = null; editor = null; clearTimeout(saveTimer); if (!n) return;
+  if (editor?.telling) editor.tell(); todoView?.leave(); todoView = null; tasks?.look(null); const n = open; open = null; editor = null; clearTimeout(saveTimer); if (!n) return;
   if (store.blank(n)) { n.dead = true; store.notes = store.notes.filter(x => x !== n); } else if (!n.dead && !store.readOnly(n)) work(() => store.finish(n)).then(() => { if (open !== n && !n.fresh) store.forget(n); });
   if (redraw) { pane(); draw(); }
 }
@@ -624,7 +624,12 @@ function head() {   // 뒤에서 바뀐 것을 문서 칸에 맞춘다
   const bl = document.querySelector('.pane .bell'); if (bl) { bl.innerHTML = svg(open.alarm ? 'BellOn' : 'Bell'); bl.classList.toggle('on1', !!open.alarm); bl.title = bl.ariaLabel = bellTip(open); }
   if (editor && bodyOf(open) !== editor.last || document.querySelector('.pane')?.dataset.kind !== kindOf(open)) pane();
 }
+// 접어 둔 목록: folds의 한 칸이 문서 하나("만든시각 이름 이름", docs-format.md). 잠긴 문서는 이 화면을 닫을 때까지만 기억한다
+const foldNow = new Map(), bornOf = n => n.locked || n.key || !n.born ? null : isNaN(new Date(n.born)) ? null : stamp(new Date(n.born));
+function foldsOf(n) { const b = bornOf(n); return b ? set.folds.find(f => f.startsWith(b + ' '))?.split(' ').slice(1) || [] : foldNow.get(n) || []; }
+function folded(n, keys) { const b = bornOf(n); if (!b) return void foldNow.set(n, keys); const l = set.folds.filter(f => !f.startsWith(b + ' ')); if (keys.length) l.push([b, ...keys].join(' ')); set.folds = l; keep(); }
 function pane() {
+  if (editor?.telling) editor.tell();
   const el = document.querySelector('.pane'), n = open; editor = null; el.style.background = ''; el.className = 'pane' + (n ? '' : ' empty');
   if (!n) return el.replaceChildren(h('p', {}, '문서를 누르면 여기에 통째로 보여요.', h('br'), '바로 고칠 수도 있어요.'));
   el.dataset.kind = kindOf(n); todoView?.leave(); todoView = null;
@@ -642,7 +647,7 @@ function pane() {
       rect: k => { const s = getComputedStyle(ta), b = ta.getBoundingClientRect(), m = h('div', { style: `position:fixed;visibility:hidden;white-space:pre-wrap;overflow-wrap:break-word;box-sizing:border-box;left:${b.left}px;top:${b.top - ta.scrollTop}px;width:${ta.clientWidth}px;font:${s.font};padding:${s.padding}` }, ta.value.slice(0, ta.selectionStart - k)), i = h('span', {}, '#'); m.append(i); document.body.append(m); const r = i.getBoundingClientRect(); m.remove(); return r; } }, usedTags);
   }
   else {
-    editor = new Editor(doc, { change: t => { edited(n, t); }, attach, open: tap }); editor.draw = pictures; doc.setAttribute('aria-label', '글'); doc.setAttribute('role', 'textbox'); doc.setAttribute('aria-multiline', 'true'); editor.set(bodyOf(n)); body.append(doc); pictures(doc); const ed = editor; tagHelp({ h }, ed.asTags, usedTags);
+    editor = new Editor(doc, { change: t => { edited(n, t); }, attach, open: tap }); editor.draw = pictures; doc.setAttribute('aria-label', '글'); doc.setAttribute('role', 'textbox'); doc.setAttribute('aria-multiline', 'true'); editor.onfold = k => folded(n, k); editor.set(bodyOf(n), foldsOf(n)); body.append(doc); pictures(doc); const ed = editor; tagHelp({ h }, ed.asTags, usedTags);
     const t = (icon, tip, go, cls = '', k) => { const b = ib(icon, tip, go, cls); b.onpointerdown = e => e.preventDefault(); if (k) b.style.setProperty('--k', k); return b; }, need = r => { if (r === false) toast('먼저 꾸밀 글자를 골라 주세요.'); };
     // 색을 고르는 단추: 누르면 색과 지우기가 나온다. 고른 글자가 풀리지 않게 초점은 글에 둔다.
     const pens = (icon, tip, key, k, list) => t(icon, tip, e => {
@@ -656,7 +661,7 @@ function pane() {
     doc.addEventListener('click', e => { const l = e.target.closest('.atom.table') && e.target.closest('.l'); if (l) ed.put([[...doc.children].indexOf(l), 1]); });
     // 단추의 종류와 차례는 PC용과 같다
     body.before(h('div', { className: 'tools', role: 'toolbar', ariaLabel: '서식' }, t('Heading', '제목 (누를 때마다 크기가 바뀌어요)', () => ed.heading()), t('Bold', '굵게 (Ctrl+B)', () => need(ed.style('b'))), t('Strike', '취소선', () => need(ed.style('s'))), pens('Marker', '형광펜', 'm', '#FFE033', [['노랑 형광펜', 'yellow', '#FFE033'], ['분홍 형광펜', 'pink', '#FF96C2'], ['형광펜 지우기']]), pens('Ink', '글씨 색', 'c', '#D32F2F', [['빨강 글씨', 'red', '#D32F2F'], ['파랑 글씨', 'blue', '#1565C0'], ['글씨 색 지우기']]),
-      t('Task', '할일 (체크박스)', () => ed.kind('task', '- [ ] ')), t('Bullets', '목록', () => ed.kind('bullet', '- ')), t('Table', '표 (표를 누르고 이 단추를 누르면 그 표를 고쳐요)', e => { const x = ed.tableNow(); if (x) sheet(x, Md.grid(x)); else tableSize(e, (r, c) => sheet(null, { rows: Array.from({ length: r }, () => Array(c).fill('')), align: Array(c).fill('') })); }),
+      t('Task', '할일 (체크박스)', () => ed.kind('task', '- [ ] ')), t('Bullets', '목록', () => ed.kind('bullet', '- ')), t('Indent', '들여쓰기 (Tab)', () => ed.indent(false, true)), t('Outdent', '내어쓰기 (Shift+Tab)', () => ed.indent(true, true)), t('Table', '표 (표를 누르고 이 단추를 누르면 그 표를 고쳐요)', e => { const x = ed.tableNow(); if (x) sheet(x, Md.grid(x)); else tableSize(e, (r, c) => sheet(null, { rows: Array.from({ length: r }, () => Array(c).fill('')), align: Array(c).fill('') })); }),
       t('Smile', '이모티콘', () => emojiBox('이모티콘 넣기', f => ed.insert(f.text))), t('Link', '링크 (Ctrl+K)', link), t('Picture', '이미지 넣기', () => pic.click()), t('Clip', '파일 붙이기', () => file.click()), pic, file));
   }
   paint();

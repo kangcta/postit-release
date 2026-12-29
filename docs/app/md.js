@@ -259,6 +259,62 @@ const Md = (() => {
   }
   const render = (text, most = 1e9, cardOf) => { const was = look.cardOf; if (cardOf) look.cardOf = cardOf; try { return read(text).slice(0, most).map(row).join(''); } finally { look.cardOf = was; } };
 
+  // ---- 목록의 단계: 하위 항목, 들여쓰기와 내어쓰기, 접기. PC용 Outline.cs와 같은 규칙 ----
+  const outline = (() => {
+    const deepOf = l => { let n = 0; for (const c of /^\s*/.exec(l)[0]) n += c === '\t' ? 4 : 1; return n; };
+    // deep: 앞 빈칸 수(탭은 4), wide: 기호의 너비(하위 항목은 이만큼 들어간다), inner: 코드 상자 안의 줄, pic: 그림이 든 줄은 접지 않는다
+    function of(line) {
+      const r = { deep: deepOf(line), num: -1 }, l = line.trimEnd(); let m; if (!l) { r.blank = true; return r; }
+      if (Rule.test(l) || Head.test(line)) return r;
+      if (m = Task.exec(l)) r.body = m[5] || ''; else if (m = Bullet.exec(line)) r.body = m[2]; else if (m = Num.exec(line)) r.body = m[3]; else return r;
+      r.list = true; r.body = r.body.trim(); r.pic = Img.test(r.body); m = /^\s*(?:[-*+]|(\d+)[.)])/.exec(line); r.wide = m[1] ? m[1].length + 2 : 2; if (m[1] && +m[1] < 2 ** 31) r.num = +m[1]; return r;
+    }
+    // 줄의 글을 짧은 이름으로 바꾼다(FNV-1a). 설정 파일에 메모의 글이 그대로 남지 않게
+    const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0).toString(16).padStart(8, '0'); };
+    function rows(lines) {
+      let fence = -1; const seen = new Map();
+      return lines.map(l => {
+        const edge = l.trimStart().startsWith('```'); let r;
+        if (fence >= 0) { r = { deep: fence, num: -1, inner: !edge }; if (edge) fence = -1; } else { r = of(l); if (edge) fence = r.deep; }
+        if (r.list) { const k = hash(r.body), n = (seen.get(k) || 0) + 1; seen.set(k, n); r.key = n === 1 ? k : k + '.' + n; } return r;
+      });
+    }
+    // i번째 줄에 딸린 마지막 줄. 딸린 것이 없으면 i
+    function end(r, i) { let last = i; if (!r[i].list) return i; for (let k = i + 1; k < r.length; k++) { if (r[k].blank) continue; if (r[k].deep <= r[i].deep) break; last = k; } return last; }
+    const can = (r, i) => !!r[i].list && !r[i].pic && end(r, i) > i;
+    function hidden(r, keys) { const o = new Set(); r.forEach((x, i) => { if (x.key && keys.includes(x.key) && can(r, i)) for (let k = i + 1, e = end(r, i); k <= e; k++) o.add(k); }); return o; }
+    // 줄마다 바로 위 형제의 자리. 없으면 -1
+    function before(r) {
+      const up = [];
+      return r.map((x, i) => { let o = -1; if (x.blank) return o; while (up.length && r[up.at(-1)].deep > x.deep) up.pop(); if (up.length && r[up.at(-1)].deep === x.deep) { const p = up.pop(); if (x.list) o = p; } if (x.list) up.push(i); return o; });
+    }
+    // a~b 줄과 거기 딸린 줄을 옮긴다. 들여쓰기는 바로 위 형제의 하위로 한 단계만. 바뀐 것이 없으면 null
+    function move(lines, a, b, less) {
+      const r = rows(lines), was = before(r), moved = new Set(), top = new Set(), o = [...lines];
+      for (let i = a; i <= b && i < r.length; i++) {
+        if (!r[i].list || moved.has(i)) continue; const d = r[i].deep, e = end(r, i); let to = d, k = i - 1;
+        if (less) { if (!d) continue; while (k >= 0 && (r[k].blank || r[k].deep >= d)) k--; to = k < 0 ? 0 : r[k].deep; }
+        else {
+          while (k >= 0 && (r[k].blank || r[k].deep > d)) k--;
+          if (k < 0 || !r[k].list) to = d || 2; else if (r[k].deep === d) { to = d + r[k].wide; for (let j = k + 1; j < i; j++) if (r[j].list) { to = r[j].deep; break; } }
+        }
+        for (let j = i; j <= e; j++) moved.add(j); if (to === d) continue; top.add(i);
+        for (let j = i; j <= e; j++) { if (r[j].blank) continue; r[j].deep = Math.max(0, r[j].deep + to - d); if (!r[j].inner) o[j] = ' '.repeat(r[j].deep) + o[j].trimStart(); }
+      }
+      if (!top.size) return null; const now = before(r), num = r.map(x => x.num);   // 번호 목록은 1, 2, 3으로 이어지던 것만 다시 잇는다
+      r.forEach((x, i) => {
+        if (x.num < 0) return; const p = now[i], q = was[i];
+        if (top.has(i)) num[i] = p >= 0 && r[p].num >= 0 ? num[p] + 1 : 1;
+        else if ((p !== q || p >= 0 && num[p] !== r[p].num) && p >= 0 && r[p].num >= 0 && q >= 0 && r[q].num >= 0 && x.num === r[q].num + 1) num[i] = num[p] + 1;
+        if (num[i] !== x.num) o[i] = o[i].replace(/\d+/, num[i]);
+      });
+      return o;
+    }
+    // 화면의 문단들로 만든 줄 정보. 글로 적지 않고 바로 만들어 빠르다
+    const ofUnits = us => us.map(u => { const t = u.kind === 'code' ? u.box.open : u.pre + (u.segs[0]?.x ?? u.segs[0]?.t ?? ''), list = /^(bullet|num|task)$/.test(u.kind); return { deep: deepOf(t), list, blank: u.kind !== 'code' && !list && !t.trim() && u.segs.length < 2, pic: list && u.segs.some(g => g.x != null && g.x[0] === '!') }; });
+    return { rows, end, can, hidden, move, ofUnits };
+  })();
+
   // ---- 제목, 태그, 한 줄 보기 ----
   const strip = l => l.replace(Tint, '').replace(/\*\*|__|~~|==|`/g, '');
   const onlyTags = l => { const t = l.replace(TagAll, ''); return t !== l && !t.replace(/[ ,]/g, '').trim(); };
@@ -307,6 +363,6 @@ const Md = (() => {
   const escFile = f => f.replace(/[%\s()#[\]]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
   const sameText = (a, b) => fixLinks(a, '') === fixLinks(b, '');
   const locked = t => /^```thync-lock$/m.test(t);
-  return { onlyTags, read, write, one, inline, html, render, row, cls, esc, norm, title, isTitle, sanitize, tags, brief, fixLinks, sameText, locked, table, escFile, style, add, safe, deep, urls, lone, fileOf, grid, toTable, tabs, spotAt, meets, inside, look };
+  return { outline, onlyTags, read, write, one, inline, html, render, row, cls, esc, norm, title, isTitle, sanitize, tags, brief, fixLinks, sameText, locked, table, escFile, style, add, safe, deep, urls, lone, fileOf, grid, toTable, tabs, spotAt, meets, inside, look };
 })();
 if (typeof module !== 'undefined') module.exports = Md;

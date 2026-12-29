@@ -123,17 +123,18 @@ function enter(s) {
   store = s; synced = Date.now(); s.onchange = () => { synced = Date.now(); if (!demo && takePrefs(s)) wear(); draw(); ring(); }; if (!demo) { takePrefs(s); theme(); } s.onstate = t => toast(t); s.busy = n => n === open && !!(document.querySelector('.pane').contains(document.activeElement) || document.querySelector('.veil')); Md.look.cardOf = u => set.noPreview ? null : s.cards.get(u);
   s.oncards = () => { if (store !== s) return; draw(); if (open && !document.querySelector('.pane').contains(document.activeElement)) pane(); }; 
   if (!demo && CONFIG.tasksId) { const t = tasks = new TaskSync(s, set.email); t.onsay = toast; t.onchange = () => { if (tasks !== t) return; todoView?.refresh(); if (sel === '?tasks') main(); status(state); }; }
+  reader?.stop(); reader = null; if (!demo) { const r = reader = new Reader(s); let t = 0; r.idle = () => Date.now() - touchedAt > 3000; r.onread = () => { if (reader === r && query.trim() && !t) t = setTimeout(() => { t = 0; if (reader === r && sel !== '?trash') list(); }, 1500); }; setTimeout(() => r.tick(), 8000); }
   shell(); draw(); ring(); tasks?.tick();
   if (scrap) { const x = scrap; scrap = null; scrapBox(x); } else if (location.hash === '#new') { history.replaceState(null, '', location.pathname); fresh(); }
 }
 async function signOut() {
   if (dirty() && !await sure('아직 저장하지 못한 글이 있어요', '로그아웃하면 그 글은 사라져요.', '그래도 로그아웃')) return;
-  if (Object.keys(set.wait).length) await pushPrefs(); todoView?.leave(); todoView = null; tasks?.clear(); tasks = null; (Login.leave || Login.forget)(); set.email = ''; keep(); for (const u of [...store.pics.values(), ...store.thumbs.values()]) if (u) URL.revokeObjectURL(u); store = null; hello();
+  if (Object.keys(set.wait).length) await pushPrefs(); todoView?.leave(); todoView = null; tasks?.clear(); tasks = null; reader?.stop(); reader = null; (Login.leave || Login.forget)(); set.email = ''; keep(); for (const u of [...store.pics.values(), ...store.thumbs.values()]) if (u) URL.revokeObjectURL(u); store = null; hello();
 }
 
 // ---- 맞추기 ----
 async function sync(full) { if (!store || !store.ready) return; await work(() => full ? store.scan() : store.poll(), full ? '맞추는 중' : ''); if (state === '') synced = Date.now(); status(state); if (full && tasks) { tasks.fresh(); tasks.tick(); } }
-setInterval(() => { if (document.visibilityState === 'visible') tasks?.tick(); if (store && !demo && document.visibilityState === 'visible' && state !== 'login') { pushPrefs(); if (failed && dirty()) work(() => flush()); else sync(); } }, 20000);
+setInterval(() => { if (document.visibilityState === 'visible') { tasks?.tick(); if (state !== 'login') reader?.tick(); } if (store && !demo && document.visibilityState === 'visible' && state !== 'login') { pushPrefs(); if (failed && dirty()) work(() => flush()); else sync(); } }, 20000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') todoView?.leave(); else tasks?.tick(); if (!store || demo || state === 'login') return; if (document.visibilityState === 'hidden') { pushPrefs(); if (dirty()) work(() => flush()); } else sync(); });
 let leaving = false; addEventListener('beforeunload', e => { if (!demo && !leaving && dirty()) e.preventDefault(); });
 async function flush() { clearTimeout(saveTimer); for (const n of [...store.notes]) if ((n.fresh || n.text !== n.base) && !n.todo) await store.save(n); await store.saveAlarms(); }
@@ -209,11 +210,15 @@ const seen = n => n.locked ? leafOf(n.name) : n.text;
 
 const Names1 = new Intl.Collator('ko', { numeric: true }), nameless = n => /^메모 \d{4}-\d\d-\d\d \d{6}( \d+)?$/.test(leafOf(n.name));   // 2월이 10월보다 앞에 오고, 제목 없는 메모가 맨 앞이다
 const by = () => [(a, b) => a.edited < b.edited ? 1 : -1, (a, b) => a.born < b.born ? 1 : -1, (a, b) => { const [x, y] = [a, b].map(n => nameless(n) ? '' : leafOf(n.name)); return Names1.compare(x, y); }][set.sort];
+// 문서의 글에 없는 말을 붙인 그림과 PDF의 글자에서 찾는다. 모두 있으면 처음 찾은 자리를 돌려준다
+let reader = null, hits = new Map();
+function inPics(n, words) { if (!reader) return null; const all = reader.all(n), z = words.map(Letters.flat); if (!all || !z.every(w => all.includes(w))) return null; const t = reader.parts(n).find(t => reader.flat(t.at).includes(z[0])); return t && { ...t, n, say: Letters.near(reader.text(t.at), words[0]) }; }
+const hitLine = n => { const t = hits.get(n); return t ? h('button', { className: 'hit', type: 'button', title: '이 글자가 있는 자리로 가기', onclick: e => { e.stopPropagation(); if (chosen) return choose(n); goTo(t); } }, h('b', {}, Letters.kind(t.at) === 'pdf' ? 'PDF 속 글자' : '그림 속 글자'), ' ' + t.say) : ''; };
 function shown() {
   let l = store.notes.filter(inCat); const q = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const has = t => q.every(w => t.toLowerCase().includes(w));
   if (sel === '?trash') return store.bin.filter(t => has(t.from + '\n' + (Md.locked(t.text) ? '' : t.text)));
-  if (q.length) l = l.filter(n => has(n.name + '\n' + seen(n)));
+  hits = new Map(); if (q.length) l = l.filter(n => { const t = (n.name + '\n' + seen(n)).toLowerCase(), no = q.filter(w => !t.includes(w)); if (!no.length) return true; const at = inPics(n, no); if (at) hits.set(n, at); return !!at; });
   if (sel === '?alarm') return l.filter(n => n.alarm).sort((a, b) => Alarm.at(a.alarm) - Alarm.at(b.alarm));
   if (picks.length) l = l.filter(n => { const t = Md.tags(seen(n)).map(low); return picks.every(p => t.includes(low(p))); });
   if (day) l = l.filter(n => dayKey(n.born) === day);
@@ -312,29 +317,29 @@ function main() {
   const bar = h('div', { className: 'bar' }, sel === '?tasks' ? [h('button', { className: 'pill new2', onclick: newTodo }, '+ 할일 문서 만들기'), ...tasks.accounts.map(e => h('button', { className: 'pill', onclick: v => menu(v, [[TaskLogin.has(e) ? '다시 로그인' : '다시 연결', () => todo.signIn(e)], ['이 아이디 로그아웃', async () => { if (!tasks.ops.some(o => o.email === e) || await sure('아직 구글에 보내지 못한 할일이 있어요', '로그아웃하면 그 내용은 사라져요.', '그래도 로그아웃')) tasks?.signOut(e); }]]) }, e + (TaskLogin.has(e) ? '' : ' (연결 끊김)')))] : null, day ? h('button', { className: 'pill day', onclick: () => { day = null; draw(); } }, `${Math.floor(day / 100) % 100 + 1}월 ${day % 100}일 ×`) : null,
     [...tags.values()].filter(t => !sel.startsWith(TagKey) || low(t[0]) !== low(sel.slice(2))).sort((a, b) => b[1] - a[1]).map(([t, n]) => { const on = picks.some(p => low(p) === low(t)); return h('button', { className: 'pill' + (on ? ' on' : ''), ariaPressed: String(on), onclick: () => { picks = on ? picks.filter(p => low(p) !== low(t)) : [...picks, t]; main(); } }, '#' + t + ' ' + n); }));
   const find = finding ? h('div', { className: 'find', html: svg('Search', 18) }) : null;
-  if (find) { find.append(input || h('input', { type: 'search', placeholder: sel === '?look' ? '파일, 링크, 문서 이름 찾기' : '제목, 내용, 태그 찾기', ariaLabel: '검색', value: query, oninput: e => { query = e.target.value; list(); } })); }
+  if (find) { find.append(input || h('input', { type: 'search', placeholder: sel === '?look' ? '파일, 링크, 문서 이름 찾기' : '제목, 내용, 태그, 그림 속 글자 찾기', ariaLabel: '검색', value: query, oninput: e => { query = e.target.value; list(); } })); }
   const box1 = h('div', { className: 'list' });
   el.replaceChildren(h('div', { className: 'again', hidden: state !== 'login' }, h('span', {}, '구글 연결 시간이 끝났어요.'), h('button', { onclick: reconnect }, '다시 연결')), top, ...find ? [find] : [], bar, box1); sided(); list(); box1.scrollTop = was; if (focus) input.focus();
 }
 function list() {
   if (sel === '?look') return looks();
   const el = document.querySelector('.list'), trash = sel === '?trash', l = shown(); el.className = 'list' + (set.rows || trash ? '' : ' cards');
-  if (!l.length) return el.replaceChildren(h('div', { className: 'none' }, trash && !store.bin.length ? '휴지통이 비어 있어요.' : query.trim() || picks.length || day ? '찾는 문서가 없어요.' : sel === '?tasks' ? '아직 할일 문서가 없어요. 위의 단추를 누르면 구글 할일을 불러와요.' : sel === '?alarm' ? '알람을 맞춘 문서가 없어요. 문서를 열고 종을 눌러 맞춰 보세요.' : '아직 문서가 없어요. 노란 단추를 눌러 새 문서를 만들어 보세요.'));
+  const wait = !trash && query.trim() && reader?.left().length, more = wait ? h('p', { className: 'unread' }, `아직 글자를 읽지 않은 그림과 PDF가 ${wait}개 있어요. 싱크메모를 켜 두면 차례대로 읽어요.`) : '';
+  if (!l.length) return el.replaceChildren(h('div', { className: 'none' }, trash && !store.bin.length ? '휴지통이 비어 있어요.' : query.trim() || picks.length || day ? '찾는 문서가 없어요.' : sel === '?tasks' ? '아직 할일 문서가 없어요. 위의 단추를 누르면 구글 할일을 불러와요.' : sel === '?alarm' ? '알람을 맞춘 문서가 없어요. 문서를 열고 종을 눌러 맞춰 보세요.' : '아직 문서가 없어요. 노란 단추를 눌러 새 문서를 만들어 보세요.'), more);
   if (sel === '?alarm') {
     let g = -1; const now = new Date();
     el.replaceChildren(...l.flatMap(n => { const k = Alarm.group(n.alarm, now), one = (set.rows ? row : card)(n); return k === g ? [one] : [h('h2', { className: 'grp' + (k ? '' : ' late') }, Alarm.groups[g = k]), one]; }), store.ringing.some(a => a.todo != null) ? h('p', { className: 'none', style: 'padding:24px 0' }, '할일마다 맞춘 알람은 PC용에서 볼 수 있어요.') : '');
-  } else el.replaceChildren(...l.map(trash ? binRow : set.rows ? row : card)); pictures(el);
+  } else el.replaceChildren(...l.map(trash ? binRow : set.rows ? row : card), more); pictures(el);
 }
 // ---- 빠른보기: 문서에 든 이미지, 링크, 첨부파일을 모아 본다. 누르면 그것이 든 문서가 그 자리에서 열린다. 잠긴 문서는 열어 둔 동안에도 뺀다 ----
-const LookKinds = { pic: '이미지', link: '링크', file: '첨부파일' }, LookIcon = { pic: 'Picture', file: 'Clip', link: 'Link' }, held = new WeakMap();
+const LookKinds = { pic: '이미지', link: '링크', file: '첨부파일' }, LookIcon = { pic: 'Picture', file: 'Clip', link: 'Link' };
 let lookKind = '', lookMost = 200;
 function things() {
   const q = query.trim().toLowerCase().split(/\s+/).filter(Boolean), o = [];
   for (const n of store.notes.filter(n => !n.locked && (!day || dayKey(n.born) === day)).sort(by())) {
-    let k = held.get(n); if (k?.text !== n.text) held.set(n, k = { text: n.text, l: thingsIn(n.text) });
-    for (const t of k.l) {
+    for (const t of partsOf(n)) {
       const i = t.kind === 'link' && !set.noPreview ? store.cards.get(t.at) : null, x = { ...t, n, pic: i?.Image, name: t.name || i?.Title || '' };
-      if (q.length) { const s = [x.name, x.at, n.name].join('\n').toLowerCase(); if (!q.every(w => s.includes(w))) continue; } o.push(x);
+      if (q.length) { const s = [x.name, x.at, n.name].join('\n').toLowerCase(), f = t.kind === 'link' ? '' : reader?.flat(t.at) || ''; if (!q.every(w => s.includes(w) || f.includes(Letters.flat(w)))) continue; } o.push(x);
     }
   }
   return o;
@@ -398,9 +403,8 @@ function starHead() { const b = document.querySelector('.pane .star2'); if (b &&
 function marks(n) {
   if (chosen) return [h('span', { className: 'chk' + (chosen.has(n) ? ' yes' : ''), html: chosen.has(n) ? svg('Check', 18) : '' })];
   const stop = f => e => { e.stopPropagation(); f(); };
-  return [   // PC용의 카드와 같은 차례: 별, 종, 자물쇠, 휴지통
+  return [n.todo && !n.alarm ? null : h('button', { className: 'mk' + (n.alarm ? ' keep ring' : ''), title: bellTip(n), ariaLabel: bellTip(n), onclick: stop(() => alarmBox(n)), html: svg(n.alarm ? 'BellOn' : 'Bell', 18) }),
     h('button', { className: 'mk star1' + (n.star ? ' keep star' : ''), title: n.star ? '고정 풀기' : '맨 위에 고정하기', ariaLabel: n.star ? '고정 풀기' : '맨 위에 고정하기', onclick: stop(() => starred(n)), html: svg(n.star ? 'StarOn' : 'Star', 18) }),
-    n.todo && !n.alarm ? null : h('button', { className: 'mk' + (n.alarm ? ' keep ring' : ''), title: bellTip(n), ariaLabel: bellTip(n), onclick: stop(() => alarmBox(n)), html: svg(n.alarm ? 'BellOn' : 'Bell', 18) }),
     n.todo ? null : h('button', { className: 'mk' + (n.locked ? ' keep' : ''), title: n.locked ? '잠금 없애기' : '문서 잠그기', ariaLabel: n.locked ? '잠금 없애기' : '문서 잠그기', onclick: stop(() => n.locked ? unlockNote(n) : lockNote(n)), html: svg(n.locked ? 'LockClosed' : 'LockOpen', 18) }),
     h('button', { className: 'mk', title: '휴지통으로 보내기', ariaLabel: '휴지통으로 보내기', onclick: stop(() => toss(n)), html: svg('Trash', 18) }), h('button', { className: 'mk more', title: '더 보기', ariaLabel: '더 보기', onclick: e => noteMenu(e, n), html: svg('More', 18) })];
 }
@@ -409,11 +413,11 @@ const dateText = n => sel === '?alarm' ? '알람 ' + Alarm.short(n.alarm) : set.
 function card(n) {
   const c = colorOf(store.colorOf(placeOf(n), n.own)), cat = catOf(placeOf(n));
   return movable(h('article', { ...act(n), className: 'card' + (chosen ? chosen.has(n) ? ' on' : '' : open === n ? ' on' : ''), style: `background:${c[2]}` }, h('div', { className: 't', style: `background:${c[3]}` }, h('b', {}, leafOf(n.name)), marks(n)),
-    n.locked ? h('div', { className: 'big', html: svg('LockClosed', 46) }) : h('div', { className: 'v', html: Md.render(n.text, 24) }), h('div', { className: 'f' }, dateText(n) + (cat ? ' · ' + shortOf(cat) : ''))), { note: n });
+    n.locked ? h('div', { className: 'big', html: svg('LockClosed', 46) }) : h('div', { className: 'v', html: Md.render(n.text, 24) }), hitLine(n), h('div', { className: 'f' }, dateText(n) + (cat ? ' · ' + shortOf(cat) : ''))), { note: n });
 }
 function row(n) {
   const c = colorOf(store.colorOf(placeOf(n), n.own)), cat = catOf(placeOf(n));
-  return movable(h('article', { ...act(n), className: 'row' + (chosen ? chosen.has(n) ? ' on' : '' : open === n ? ' on' : ''), style: `border-left-color:${c[4]}` }, h('div', { className: 'w' }, h('span', { className: 't' }, leafOf(n.name)), h('small', {}, n.locked ? '잠긴 문서' : Md.brief(n.text, leafOf(n.name))), cat ? h('small', {}, (store.icon(cat) || '') + ' ' + cat) : null), marks(n), h('small', { className: 'when' }, dateText(n))), { note: n });
+  return movable(h('article', { ...act(n), className: 'row' + (chosen ? chosen.has(n) ? ' on' : '' : open === n ? ' on' : ''), style: `border-left-color:${c[4]}` }, h('div', { className: 'w' }, h('span', { className: 't' }, leafOf(n.name)), h('small', {}, n.locked ? '잠긴 문서' : Md.brief(n.text, leafOf(n.name))), hitLine(n), cat ? h('small', {}, (store.icon(cat) || '') + ' ' + cat) : null), marks(n), h('small', { className: 'when' }, dateText(n))), { note: n });
 }
 const binRow = t => movable(h('article', { className: 'row', style: `border-left-color:${colorOf(store.colorOf(t.from, t.color))[4]};cursor:default` }, h('div', { className: 'w' }, h('span', { className: 't' }, leafOf(t.from)), h('small', {}, Md.locked(t.text) ? '잠긴 문서' : Md.brief(t.text, leafOf(t.from))), h('small', {}, catOf(t.from) || '미분류')),
   h('button', { className: 'pill', onclick: () => work(() => store.restore(t)) }, '되살리기'), h('button', { className: 'pill', onclick: async () => { if (await sure('완전히 지울까요?', '구글드라이브의 휴지통에는 30일 동안 남아 있어요.', '지우기')) work(() => store.purge([t])); } }, '지우기')), { bin: t });
@@ -623,7 +627,7 @@ function pane() {
   if (!n) return el.replaceChildren(h('p', {}, '문서를 누르면 여기에 통째로 보여요.', h('br'), '바로 고칠 수도 있어요.'));
   el.dataset.kind = kindOf(n); todoView?.leave(); todoView = null;
   const body = h('div', { className: 'body' }), ro = store.readOnly(n), attach = async f => { if (!await bigOk(f)) return; const md = await work(() => store.attach(f), '올리는 중'); return md && Md.fixLinks(md, catOf(n.name)); };
-  el.replaceChildren(h('div', { className: 'head' }, ib('Close', '닫기', () => close(), 'backBtn'), h('b', {}, leafOf(n.name)), ib(n.star ? 'StarOn' : 'Star', starTip(n), () => starred(n), 'star2' + (n.star ? ' on2' : '')), n.todo && !n.alarm ? null : ib(n.alarm ? 'BellOn' : 'Bell', bellTip(n), () => alarmBox(n), 'bell' + (n.alarm ? ' on1' : '')), ib('Trash', '휴지통으로 보내기', () => toss(n)), !n.todo && (!n.locked || n.key) ? ib('Share', '공유', e => menu(e, shareItems(n))) : null, n.key ? ib('LockOpen', '지금 다시 잠그기', () => shutNow(n)) : null, ib('More', '메뉴', e => noteMenu(e, n))), body,
+  el.replaceChildren(h('div', { className: 'head' }, ib('Close', '닫기', () => close(), 'backBtn'), h('b', {}, leafOf(n.name)), n.todo && !n.alarm ? null : ib(n.alarm ? 'BellOn' : 'Bell', bellTip(n), () => alarmBox(n), 'bell' + (n.alarm ? ' on1' : '')), n.key ? ib('LockOpen', '지금 다시 잠그기', () => shutNow(n)) : null, !n.todo && (!n.locked || n.key) ? ib('Share', '공유', e => menu(e, shareItems(n))) : null, ib(n.star ? 'StarOn' : 'Star', starTip(n), () => starred(n), 'star2' + (n.star ? ' on2' : '')), ib('Trash', '휴지통으로 보내기', () => toss(n)), ib('More', '메뉴', e => noteMenu(e, n))), body,
     h('div', { className: 'foot' }, h('span', {}, '작성 ' + when(n.born)), h('span', {}, '수정 ' + when(n.edited))));
   const doc = h('div', { className: 'doc' });
   if (ro) {

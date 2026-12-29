@@ -2,7 +2,7 @@
 // 여기는 화면을 모른다. 바뀌면 onchange를 부른다.
 const Names = {
   color: '포스트잇 색상.json', born: '포스트잇 만든 시각.json', order: '포스트잇 카테고리.json', alarm: '싱크메모 알람.json', tasks: '싱크메모 구글할일.json',
-  lock: '싱크메모 잠금.json', trash: '휴지통', trashInfo: '휴지통/휴지통 정보.json', history: '.포스트잇 수정기록', links: '.싱크메모 링크', prefs: '싱크메모 설정.json', mark: '.싱크메모 폴더'
+  lock: '싱크메모 잠금.json', trash: '휴지통', trashInfo: '휴지통/휴지통 정보.json', history: '.포스트잇 수정기록', links: '.싱크메모 링크', prefs: '싱크메모 설정.json', letters: '싱크메모 글자.json', mark: '.싱크메모 폴더'
 };
 const OURS = ['images', 'files', '포스트잇_이미지', '싱크메모_첨부파일'], SEP = ' › ';
 const catOf = n => n.includes('/') ? n.slice(0, n.lastIndexOf('/')) : '', leafOf = n => n.slice(n.lastIndexOf('/') + 1), join = (c, l) => c ? c + '/' + l : l;
@@ -36,13 +36,15 @@ function thingsIn(text) {
   }
   return r;
 }
+// 문서에 든 것을 기억해 두고, 글이 바뀌었을 때만 다시 살펴본다
+const heldParts = new WeakMap(), partsOf = n => { let k = heldParts.get(n); if (k?.text !== n.text) heldParts.set(n, k = { text: n.text, l: thingsIn(n.text) }); return k.l; };
 const placeOf = n => n.going ?? n.name;   // 화면에 보일 자리. 옮기는 중이면 옮겨 갈 곳
 const low = s => s.normalize('NFC').toLowerCase();
 
 class Store {
   notes = []; cats = []; colors = {}; bornMap = {}; alarms = {}; tasks = {}; trashInfo = {}; bin = [];
   files = new Map(); dirs = new Map(); texts = new Map(); pics = new Map();
-  prefs = {};
+  prefs = {}; letters = {};   // letters: 그림과 PDF 속 글자(read.js)
   waiting = new Map();   // 아직 저장 폴더에 못 적은 알람: ID → { was, now }
   onchange = () => { }; onstate = () => { }; token = null; ready = false;
   constructor(drive) { this.drive = drive; }
@@ -86,7 +88,7 @@ class Store {
     };
     walk(root, '');
     const [colors, born, order, alarms, tasks, info] = await Promise.all([Names.color, Names.born, Names.order, Names.alarm, Names.tasks, Names.trashInfo].map(p => this.map(p)));
-    this.prefs = await this.map(Names.prefs) ?? this.prefs;
+    this.prefs = await this.map(Names.prefs) ?? this.prefs; this.letters = await this.map(Names.letters) ?? this.letters;
     // 읽지 못한 것(undefined)은 앞서 읽은 것을 그대로 쓴다
     this.colors = colors ?? this.colors; this.bornMap = born ?? this.bornMap; this.alarms = alarms ?? this.alarms; this.tasks = tasks ?? this.tasks; this.trashInfo = info ?? this.trashInfo;
     const at = Array.isArray(order) ? order.map(low) : [];

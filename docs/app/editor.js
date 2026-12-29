@@ -12,6 +12,7 @@ class Editor {
     root.addEventListener('paste', e => this.paste(e));
     root.addEventListener('drop', e => { e.preventDefault(); this.files([...e.dataTransfer.files]); });
     root.addEventListener('dragover', e => e.preventDefault());
+    document.addEventListener('selectionchange', this.watch = () => { if (root.isConnected) this.here(); else if (this.shown) document.removeEventListener('selectionchange', this.watch); });
     for (const t of ['copy', 'cut']) root.addEventListener(t, e => this.copy(e));
     root.addEventListener('mousedown', e => { if (this.onArrow(e)) e.preventDefault(); });   // 접는 화살표를 누를 때는 커서도 폰의 자판도 그대로 둔다
     root.addEventListener('click', e => {
@@ -126,10 +127,16 @@ class Editor {
     };
     walk(el); return found || [el, el.lastChild?.nodeName === 'BR' ? 0 : el.childNodes.length];
   }
+  // 빈 줄은 낮게 보이는데, 커서가 있는 빈 줄은 글이 있는 줄과 같은 높이로 둔다. 안 그러면 엔터 뒤 첫 글자를 칠 때 줄이 한 번 더 내려간다(PC는 RichEdit.cs의 Dress)
+  here() {
+    this.shown = true; const s = getSelection(); let el = s.rangeCount && this.root.contains(s.focusNode) ? s.focusNode : null; if (!el) return;
+    if (el === this.root) el = this.root.children[s.focusOffset]; else while (el.parentNode !== this.root) el = el.parentNode;
+    for (const x of this.root.querySelectorAll('[data-on]')) if (x !== el) delete x.dataset.on; if (el?.dataset && el.dataset.on == null) el.dataset.on = '';
+  }
   put(a, b = a) {
     const p = this.point(a), q = this.point(b), s = getSelection(); this.root.focus({ preventScroll: true });
     s.setBaseAndExtent(p[0], p[1], q[0], q[1]); this.lastSel = { a, b, one: a[0] === b[0] && a[1] === b[1] };
-    const el = this.root.children[a[0]]; el?.scrollIntoView({ block: 'nearest' });
+    this.here(); const el = this.root.children[a[0]]; el?.scrollIntoView({ block: 'nearest' });
   }
   cut(segs, from, to = 1e9) {
     const r = []; let at = 0;

@@ -55,7 +55,7 @@ function box(title, body, acts, wide) {
     const was = document.activeElement, done = v => { veil.remove(); was?.focus?.(); ok(v); };
     const b = h('div', { className: 'box', role: 'dialog', ariaModal: 'true', ariaLabel: title }, h('h2', {}, title), body, h('div', { className: 'acts' }, acts.map(([t, v, main]) => h('button', { className: 'btn' + (main ? ' main1' : ''), type: 'button', onclick: async () => { const r = typeof v === 'function' ? await v(b) : v; if (r !== undefined) done(r); } }, t))));
     b.done = done; if (wide) b.style.width = 'min(720px,100%)';
-    const veil = h('div', { className: 'veil', onpointerdown: e => { if (e.target === veil && !b.querySelector('textarea')) done(null); }, onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) { e.preventDefault(); b.querySelector('.main1')?.click(); } } }, b);
+    const veil = h('div', { className: 'veil', onpointerdown: e => { if (e.target === veil && !b.querySelector('textarea')) { spend(); done(null); } }, onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) { e.preventDefault(); b.querySelector('.main1')?.click(); } } }, b);
     document.body.append(veil); (b.querySelector('[data-first]') || b.querySelector('input,textarea,select') || b.querySelector('.main1') || b.querySelector('button')).focus();
   });
 }
@@ -70,7 +70,10 @@ function menu(e, items, still) {
   document.body.append(menuEl); const r = e.type === 'contextmenu' ? { left: e.clientX, bottom: e.clientY } : e.currentTarget.getBoundingClientRect();
   menuEl.style.left = Math.max(8, Math.min(r.left, innerWidth - menuEl.offsetWidth - 8)) + 'px'; menuEl.style.top = Math.max(8, Math.min(r.bottom + 4, innerHeight - menuEl.offsetHeight - 8)) + 'px'; if (!still) menuEl.querySelector('button')?.focus();
 }
-document.addEventListener('pointerdown', e => { if (menuEl && !menuEl.contains(e.target)) shut(); });
+// 바깥을 눌러 무엇을 닫았으면, 그 누름이 뒤에 있던 문서나 단추까지 누르지 않게 한다. 새로 누르면 풀린다
+let spent = false; const spend = () => { spent = true; }; addEventListener('pointerdown', () => { spent = false; }, true);
+for (const t of ['mousedown', 'click', 'contextmenu']) addEventListener(t, e => { if (!spent || !e.isTrusted || (t === 'click' && !e.detail)) return; e.preventDefault(); e.stopImmediatePropagation(); if (t === 'click') spent = false; }, true);
+document.addEventListener('pointerdown', e => { if (menuEl && !menuEl.contains(e.target)) { shut(); if (e.pointerType === 'touch') spend(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
 const palette = (now, go) => h('div', { className: 'pals' }, COLORS.map(c => h('button', { title: c[1], ariaLabel: c[1], className: c[0] === now ? 'on' : '', style: `background:${c[3]}`, onclick: () => { shut(); go(c[0]); } })));
 const { tableSize, tableBox, emojiBox, linkBox } = sheets({ h, box, menu, shut, toast, sure }), locks = lockBoxes({ h, svg, keep: { known: m => store.known(m), trust: (who, m) => store.trust(who, m), save: m => store.saveMaster(m) } }), todo = todoScreen({ h, ib, svg, box, menu, shut, toast, work: (...a) => work(...a), pictures: e => pictures(e) }, () => tasks), share = sharing({ h, sure, toast, work: (...a) => work(...a), blobOf: p => store.blobOf(p) });
@@ -173,7 +176,7 @@ function shell() {
       ib('Bell', '알람', () => pick('?alarm'), 'wide'), ib('Import', '문서 불러오기 (싱크메모로 받은 파일이나 md, txt 파일. 이 창에 끌어다 놓아도 돼요)', importPick, 'wide'), ib('Trash', '휴지통', () => pick('?trash'), 'wide bin1'), h('div', { className: 'gap' }),
       ib(set.dark ? 'MoonOn' : 'SunOn', '블랙모드', dark, 'wide sun'), ib('Sync', '지금 바로 동기화', () => sync(true), 'wide'), ib('Gear', '옵션', options)),
     h('aside', { className: 'side', ariaLabel: '카테고리' }), h('main', { className: 'main' }), h('section', { className: 'pane empty', ariaLabel: '문서' }), gripOf());
-  root.addEventListener('pointerdown', e => { if (root.classList.contains('open') && !e.target.closest('.side')) { root.classList.remove('open'); if (!e.target.closest('.rail')) { e.preventDefault(); e.stopPropagation(); } } }, true);
+  root.addEventListener('pointerdown', e => { if (root.classList.contains('open') && !e.target.closest('.side')) { root.classList.remove('open'); shut(); spend(); e.preventDefault(); e.stopPropagation(); } }, true);
   root.querySelector('.bin1').dataset.key = '?trash'; dragging(root); holding(root);
   root.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files') && !e.target.closest('.pane')) e.preventDefault(); });
   root.addEventListener('drop', e => { if (e.dataTransfer.files.length && !e.target.closest('.pane')) { e.preventDefault(); importFiles([...e.dataTransfer.files]); } });

@@ -332,7 +332,7 @@ function list() {
   if (sel === '?alarm') {
     let g = -1; const now = new Date();
     el.replaceChildren(...l.flatMap(n => { const k = Alarm.group(n.alarm, now), one = (set.rows ? row : card)(n); return k === g ? [one] : [h('h2', { className: 'grp' + (k ? '' : ' late') }, Alarm.groups[g = k]), one]; }), store.ringing.some(a => a.todo != null) ? h('p', { className: 'none', style: 'padding:24px 0' }, '할일마다 맞춘 알람은 PC용에서 볼 수 있어요.') : '');
-  } else el.replaceChildren(...l.map(trash ? binRow : set.rows ? row : card), more); pictures(el);
+  } else el.replaceChildren(...l.map(trash ? binRow : set.rows ? row : card), more); pictures(el); unroll(el);
 }
 // ---- 빠른보기: 문서에 든 이미지, 링크, 첨부파일을 모아 본다. 누르면 그것이 든 문서가 그 자리에서 열린다. 잠긴 문서는 열어 둔 동안에도 뺀다 ----
 const LookKinds = { pic: '이미지', link: '링크', file: '첨부파일' }, LookIcon = { pic: 'Picture', file: 'Clip', link: 'Link' };
@@ -414,10 +414,19 @@ function marks(n) {
 }
 const act = n => ({ tabIndex: 0, role: 'button', ariaLabel: leafOf(n.name), ariaPressed: chosen ? String(chosen.has(n)) : null, onclick: e => chosen ? choose(n) : e.target.closest('.v a[href],.v [data-file]') ? tap(e) : show(n), oncontextmenu: e => { if (!CONFIG.app) return noteMenu(e, n); e.preventDefault(); choose(n); }, onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) chosen ? choose(n) : show(n); } });
 const dateText = n => sel === '?alarm' ? '알람 ' + Alarm.short(n.alarm) : set.sort === 1 || day ? '작성 ' + when(n.born) : '수정 ' + when(n.edited);
+// 카드 안의 글. 마우스로는 카드 안에서 휠로 내려 본다(PC용의 Paper처럼 긴 글은 처음 24줄만 그리고, 마우스를 올려 두거나 굴리면 500줄까지). 손가락으로는 카드가 아니라 목록이 넘어간다(style.css의 .v)
+let rolled = null;   // 내려 보던 카드. 그 사이 목록을 새로 그려도 자리를 지킨다
+function peek(n) {
+  let more = n.text.split('\n').length > 24, timer = 0; const v = h('div', { className: 'v', tabIndex: -1, html: Md.render(n.text, 24) });
+  v.whole = () => { clearTimeout(timer); if (!more) return; more = false; const top = v.scrollTop; v.innerHTML = Md.render(n.text, 500); v.scrollTop = top; pictures(v); };
+  v.addEventListener('mouseenter', () => { if (more) timer = setTimeout(v.whole, 150); }); v.addEventListener('mouseleave', () => clearTimeout(timer)); v.addEventListener('wheel', () => v.whole(), { passive: true });
+  v.addEventListener('scroll', () => { if (v.isConnected) rolled = v.scrollTop ? { n, top: v.scrollTop, at: Date.now() } : null; }); v.note = n; return v;
+}
+function unroll(el) { if (!rolled || Date.now() - rolled.at > 60e3) return; const r = rolled, v = [...el.querySelectorAll('.card .v')].find(x => x.note === r.n); if (v) { v.whole(); v.scrollTop = r.top; } }
 function card(n) {
   const c = colorOf(store.colorOf(placeOf(n), n.own)), cat = catOf(placeOf(n));
   return movable(h('article', { ...act(n), className: 'card' + (chosen ? chosen.has(n) ? ' on' : '' : open === n ? ' on' : ''), style: `background:${c[2]}` }, h('div', { className: 't', style: `background:${c[3]}` }, h('b', {}, leafOf(n.name)), marks(n)),
-    n.locked ? h('div', { className: 'big', html: svg('LockClosed', 46) }) : h('div', { className: 'v', html: Md.render(n.text, 24) }), hitLine(n), h('div', { className: 'f' }, dateText(n) + (cat ? ' · ' + shortOf(cat) : ''))), { note: n });
+    n.locked ? h('div', { className: 'big', html: svg('LockClosed', 46) }) : peek(n), hitLine(n), h('div', { className: 'f' }, dateText(n) + (cat ? ' · ' + shortOf(cat) : ''))), { note: n });
 }
 function row(n) {
   const c = colorOf(store.colorOf(placeOf(n), n.own)), cat = catOf(placeOf(n));

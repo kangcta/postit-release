@@ -4,6 +4,7 @@ const Names = {
   color: '포스트잇 색상.json', born: '포스트잇 만든 시각.json', order: '포스트잇 카테고리.json', alarm: '싱크메모 알람.json', tasks: '싱크메모 구글할일.json',
   lock: '싱크메모 잠금.json', trash: '휴지통', trashInfo: '휴지통/휴지통 정보.json', history: '.포스트잇 수정기록', links: '.싱크메모 링크', prefs: '싱크메모 설정.json', letters: '싱크메모 글자.json', mark: '.싱크메모 폴더'
 };
+const MaxText = 1000000;   // 이보다 큰 글 파일은 읽지 않는다(PC용 Store.cs와 같게). 열려 있던 문서는 커져도 그대로 둔다
 const OURS = ['images', 'files', '포스트잇_이미지', '싱크메모_첨부파일'], SEP = ' › ';
 const catOf = n => n.includes('/') ? n.slice(0, n.lastIndexOf('/')) : '', leafOf = n => n.slice(n.lastIndexOf('/') + 1), join = (c, l) => c ? c + '/' + l : l;
 const topOf = c => { const i = c.indexOf(SEP); return i <= 0 ? '' : c.slice(0, i); }, shortOf = c => topOf(c) ? c.slice(topOf(c).length + SEP.length) : c;
@@ -97,7 +98,7 @@ class Store {
     const at = Array.isArray(order) ? order.map(low) : [];
     const rank = c => { const i = at.indexOf(low(c)); return i < 0 ? 1e9 : i; };
     this.cats = [...this.dirs.keys()].filter(d => d && !d.includes('/') && d !== Names.trash && !/^[.$]/.test(d) && !OURS.includes(d)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, 'ko'));
-    const list = [...this.files].filter(([p, i]) => /\.md$/i.test(p) && (i.size || 0) <= 300000 && (!p.includes('/') || this.cats.includes(catOf(p))));
+    const list = [...this.files].filter(([p, i]) => /\.md$/i.test(p) && ((i.size || 0) <= MaxText || this.notes.some(n => n.id === i.id)) && (!p.includes('/') || this.cats.includes(catOf(p))));
     const gone = [...this.files].filter(([p]) => /\.md$/i.test(p) && catOf(p) === Names.trash);
     await this.each([...list, ...gone], async ([p, i]) => { await this.text(i); });
 

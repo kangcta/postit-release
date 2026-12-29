@@ -56,7 +56,7 @@ svg{width:20px;height:20px;fill:currentColor;flex:none;display:block}
 .find input::placeholder{text-overflow:ellipsis}@media(max-width:479px){.find input::placeholder{font-size:14px}}
 .list{flex:1;overflow-y:auto;padding:4px 16px 90px}
 .list.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;align-content:start}
-.card{height:224px;border-radius:8px;border:1px solid #0002;color:#282828;display:flex;flex-direction:column;overflow:hidden;cursor:pointer;position:relative;text-align:left}
+.card{content-visibility:auto;contain-intrinsic-size:auto 224px;height:224px;border-radius:8px;border:1px solid #0002;color:#282828;display:flex;flex-direction:column;overflow:hidden;cursor:pointer;position:relative;text-align:left}
 .card.on,.row.on{box-shadow:0 0 0 2.5px var(--blue)}
 .card .t{display:flex;align-items:center;gap:4px;padding:7px 6px 7px 12px;font-weight:700;min-height:38px}
 .card .t b,.row .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

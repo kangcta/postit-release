@@ -266,7 +266,7 @@ function unaim() { document.querySelectorAll('.aim,.aimTop,.aimEnd').forEach(x =
 // 놓을 곳을 정해 aim에 담는다. 놓을 수 없는 자리면 null
 function aimAt(e) {
   unaim(); const b = e.target.closest?.('.cat,.rail .bin1'); if (!b) return; const key = b.dataset.key;
-  if (!drag.cat) { if (key === '*' || key[0] === '?' && key !== '?trash' || drag.bin && key === '?trash' || drag.all?.every(n => n.todo) && key !== '?trash') return; if (drag.all && key !== '?trash' && drag.all.every(n => n.todo || key === catOf(placeOf(n)))) return; b.classList.add('aim'); aim = { key }; return; }
+  if (!drag.cat) { if (key === '*' || key[0] === '?' && key !== '?trash' || drag.bin && key === '?trash' || drag.all?.every(n => n.todo) && key !== '?trash') return; if (key === VoiceCat && !(drag.bin ? [drag.bin] : drag.all.filter(n => !n.todo)).every(isVoice)) return; if (drag.all && key !== '?trash' && drag.all.every(n => n.todo || key === catOf(placeOf(n)))) return; b.classList.add('aim'); aim = { key }; return; }
   if (!key || /^[?*]/.test(key) || key === VoiceCat || topOf(key) === VoiceCat || key === drag.cat || topOf(key) === drag.cat) return; const all = store.tree(), r = b.getBoundingClientRect(), y = (e.clientY - r.top) / r.height, whole = all.some(c => topOf(c) === drag.cat);
   if (!whole && !topOf(key) && key !== topOf(drag.cat) && y > .27 && y < .73) { b.classList.add('aim'); aim = { top: key, before: null }; return; }   // 줄 가운데는 그 안으로, 줄 사이는 그 자리로
   let after = y >= .5, top = topOf(key); if (after && !top && all.some(c => topOf(c) === key && c !== drag.cat)) { if (whole) return; top = key; } if (whole && top) return;
@@ -422,7 +422,7 @@ function pickBar() {
 function starMany(l) { const on = !l.every(n => n.star); chosen = null; work(() => store.star(l, on)); main(); starHead(); toast(on ? `${l.length}개에 별을 넣었어요. 맨 위에 모여요.` : `${l.length}개의 별을 뺐어요.`); }
 async function moveMany(l) {
   const go = l.filter(n => !n.todo), rest = l.length - go.length; if (!go.length) return toast('할일 문서는 카테고리를 옮길 수 없어요.');
-  const at = new Set(go.map(n => catOf(placeOf(n)))), s = catSelect(at.size === 1 ? [...at][0] : ''), r = await box(`문서 ${go.length}개 옮기기`, h('div', {}, s, rest ? h('p', { className: 'tip' }, `할일 문서 ${rest}개는 옮기지 않고 그대로 둬요.`) : null), [['그만두기', null], ['옮기기', () => s.value || '\0', 1]]);
+  const at = new Set(go.map(n => catOf(placeOf(n)))), s = catSelect(at.size === 1 ? [...at][0] : '', go.every(isVoice)), r = await box(`문서 ${go.length}개 옮기기`, h('div', {}, s, rest ? h('p', { className: 'tip' }, `할일 문서 ${rest}개는 옮기지 않고 그대로 둬요.`) : null), [['그만두기', null], ['옮기기', () => s.value || '\0', 1]]);
   if (!r) return; sendMany(go, r === '\0' ? '' : r);
 }
 async function sendMany(go, to) {
@@ -545,10 +545,10 @@ async function masterBox() {
 }
 
 async function moveBox(n) {
-  const s = catSelect(catOf(placeOf(n))), r = await box('카테고리 옮기기', s, [['그만두기', null], ['옮기기', () => s.value || '\0', 1]]);
+  const s = catSelect(catOf(placeOf(n)), isVoice(n)), r = await box('카테고리 옮기기', s, [['그만두기', null], ['옮기기', () => s.value || '\0', 1]]);
   if (r) { await work(() => store.move(n, r === '\0' ? '' : r)); if (open === n) pane(); }
 }
-const catSelect = now => h('select', { ariaLabel: '카테고리' }, h('option', { value: '' }, '미분류'), store.tree().map(c => h('option', { value: c, selected: c === now }, topOf(c) ? '　' + shortOf(c) : c)));
+const catSelect = (now, voice) => h('select', { ariaLabel: '카테고리' }, h('option', { value: '' }, '미분류'), store.tree().filter(c => c !== VoiceCat || voice).map(c => h('option', { value: c, selected: c === now }, topOf(c) ? '　' + shortOf(c) : c)));
 // 스크랩과 아카이브 창의 카테고리 칸. 맨 아래 "+ 새 카테고리"를 고르면 이름 칸이 나오고, 저장할 때 만든다
 function catPick(now, name) {
   const New = '\0', s = catSelect(now), i = h('input', { ariaLabel: '새 카테고리 이름', placeholder: '새 카테고리 이름', maxLength: 60, autocomplete: 'off', value: name || '', style: 'margin-top:8px' });
@@ -558,7 +558,7 @@ function catPick(now, name) {
     // 고른 것을 { cat, fresh: 새로 만들 이름 }으로. 이름이 없거나 못 쓰는 이름이면 알리고 null
     get() {
       if (s.value !== New) return { cat: s.value }; const n = Md.sanitize(i.value.replace(/›/g, ' ').trim()), had = store.tree().find(c => low(c) === low(n));
-      if (had) return { cat: had }; const why = !i.value.trim() || !n ? '새 카테고리의 이름을 적어 주세요.' : n === Names.trash || /^[.$]/.test(n) || OURS.includes(n) ? '이 이름은 싱크메모가 쓰고 있어요. 다른 이름을 적어 주세요.' : '';
+      if (had && had !== VoiceCat) return { cat: had }; const why = !i.value.trim() || !n ? '새 카테고리의 이름을 적어 주세요.' : n === Names.trash || n === VoiceCat || /^[.$]/.test(n) || OURS.includes(n) ? '이 이름은 싱크메모가 쓰고 있어요. 다른 이름을 적어 주세요.' : '';
       if (why) { toast(why); i.focus(); return null; } return { cat: n, fresh: n };
     }
   };
@@ -633,7 +633,8 @@ setInterval(ring, 3000);
 // 태그를 고른 채 만들면 그 태그를 붙이고, 날짜와 검색은 푼다. 그래야 새 문서가 목록에 보인다
 if (CONFIG.app) window.appOpen = id => { const n = id && store?.notes.find(x => x.id === id); if (n) show(n); else if (!id && store) fresh(); else toast('메모를 찾지 못했어요. 지워졌을 수 있어요.'); };   // 폰의 위젯에서
 if (CONFIG.app) window.appParts = { h, box, sure, toast, two, work: (...a) => work(...a), show: n => show(n), close: () => close(), draw: () => draw(), store: () => store, open: () => open, cat: () => sel === '*' || sel[0] === '?' ? '' : sel };   // voice.js(음성 메모)가 쓴다
-function fresh() { const c = sel === '*' || sel[0] === '?' ? '' : sel, n = store.create(c); const with1 = [...sel.startsWith(TagKey) ? [sel.slice(2)] : [], ...picks]; if (with1.length) n.text = n.given = '\n\n#' + with1.join(' #'); const url = window.copied?.() || '', add = url && withUrl(n, url); day = null; query = ''; const q = document.querySelector('.find input'); if (q) q.value = ''; show(n); editor?.put([add ? add.at : 0, 0]); document.querySelector('textarea.raw')?.focus(); if (add) add.go(); }
+function fresh() { if (sel === VoiceCat) { sel = ''; picks = []; }   // 음성 메모 칸에는 녹음한 메모만 둔다
+  const c = sel === '*' || sel[0] === '?' ? '' : sel, n = store.create(c); const with1 = [...sel.startsWith(TagKey) ? [sel.slice(2)] : [], ...picks]; if (with1.length) n.text = n.given = '\n\n#' + with1.join(' #'); const url = window.copied?.() || '', add = url && withUrl(n, url); day = null; query = ''; const q = document.querySelector('.find input'); if (q) q.value = ''; show(n); editor?.put([add ? add.at : 0, 0]); document.querySelector('textarea.raw')?.focus(); if (add) add.go(); }
 // 폰 앱: 복사해 둔 인터넷 주소를 새 문서에 넣는다. 우선 사이트 이름을 제목으로 두고, 제목과 그림을 찾으면 바꾼다. "빼기"를 누르면 그 줄만 빠진다
 function withUrl(n, url) {
   const host = Md.write([{ kind: 'head', pre: '# ', segs: [{ t: new URL(url).hostname }] }]), before = n.text, mine = store; let head = host, out = false; n.text = `${host}\n\n${url}\n\n${before}`; n.given = null;

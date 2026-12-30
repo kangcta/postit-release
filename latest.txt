@@ -1,3 +1,3 @@
-3.4
-ThyncMemo-3.4.exe
-ec51e56c1f643622db5f6723e4c426f1b43ffe65206bee644c9b292e2f36ba71
+3.5
+ThyncMemo-3.5.exe
+69f583028b3d91aac594f4b8d2092d05e0f8e04fdff0b930e85fbae88e2ddd1c

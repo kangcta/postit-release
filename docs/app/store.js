@@ -8,8 +8,9 @@ const MaxText = 1000000;   // 이보다 큰 글 파일은 읽지 않는다(PC용
 const OURS = ['images', 'files', '포스트잇_이미지', '싱크메모_첨부파일'], SEP = ' › ';
 const catOf = n => n.includes('/') ? n.slice(0, n.lastIndexOf('/')) : '', leafOf = n => n.slice(n.lastIndexOf('/') + 1), join = (c, l) => c ? c + '/' + l : l;
 const VoiceCat = '음성 메모';   // 녹음한 메모가 처음 들어가는 카테고리(보통 폴더). 화면에서는 Google Tasks 아래에 따로 보인다. PC용은 SubCat.Voice
-// 아직 카테고리에 넣지 않은 음성 메모인지: 폰이 녹음한 파일을 가리키는 글(PC용은 SubCat.Said)
-const voiceLoose = n => !n.todo && !catOf(placeOf(n)) && /\]\(files\/녹음(?:%20| )\d{4}-\d\d-\d\d(?:%20| )\d{6}\.m4a\)/.test(n.text);
+// 음성 메모인지: 폰이 녹음한 파일을 가리키는 글(PC용은 SubCat.Said). 음성 메모 칸에는 이런 문서만 넣는다(사용자 결정)
+const isVoice = n => !n.todo && /\]\((?:\.\.\/)?files\/녹음(?:%20| )\d{4}-\d\d-\d\d(?:%20| )\d{6}\.m4a\)/.test(n.text);
+const voiceLoose = n => !catOf(placeOf(n)) && isVoice(n), NotVoice = '음성 메모 칸에는 폰에서 녹음한 메모만 넣을 수 있어요.';
 const topOf = c => { const i = c.indexOf(SEP); return i <= 0 ? '' : c.slice(0, i); }, shortOf = c => topOf(c) ? c.slice(topOf(c).length + SEP.length) : c;
 const Temp = /^메모 \d{4}-\d\d-\d\d \d{6}( \d+)?$/;   // 아직 제목이 없는 메모의 이름
 const stamp = d => d.toISOString().slice(0, 19) + 'Z';
@@ -229,6 +230,7 @@ class Store {
   savedAt(url, but) { const k = linkKey(url); return k ? this.notes.filter(n => n !== but && !n.locked && !n.dead && linksIn(n.text).some(u => linkKey(u) === k)).sort((a, b) => a.edited < b.edited ? 1 : -1)[0] || null : null; }
   blank(n) { return !n.id && (!n.text.trim() || n.text === n.given); }
   create(cat, text = '', name = '') {   // name: 첫 줄 대신 쓸 제목
+    if (cat === VoiceCat && !isVoice({ text })) cat = '';
     const d = new Date(), two = x => String(x).padStart(2, '0');
     const base = name && Md.sanitize(name) || Md.title(text) || `메모 ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
     let at = d; while (this.notes.some(n => bornKey(n) === stamp(at))) at = new Date(+at + 1000);   // 만든 시각으로 알아보므로 겹치지 않게 한다
@@ -311,6 +313,7 @@ class Store {
     this.dress(n); this.changed();
   }
   move(n, cat) {
+    if (cat === VoiceCat && catOf(placeOf(n)) !== cat && !isVoice(n)) return Promise.reject(new Error(NotVoice));
     const going = join(cat, leafOf(n.name)), end = () => { if (n.going === going) delete n.going; };
     return this.quick(() => { if (!n.todo) n.going = going; }, async () => {
       if (n.todo || n.dead || catOf(n.name) === cat) return end();
@@ -462,6 +465,7 @@ class Store {
     }, () => { for (const x of l) if (!x.done && x.n.id) { end(x); this.bin = this.bin.filter(t => t !== x.t); if (!this.notes.includes(x.n)) this.notes.push(x.n); } }).then(() => { for (const { n } of l) n.dead = true; });
   }
   restore(t, to) {   // to: 되살릴 카테고리. 없으면 있던 곳. 아직 보내는 중이면(path 없음) 제 파일이 이름을 쓰고 있어, 빈 이름은 차례가 왔을 때 찾는다
+    if (to === VoiceCat && !isVoice(t)) return Promise.reject(new Error(NotVoice));
     const id = t.item.id, want = to == null ? t.from : join(to, leafOf(t.from)), name = t.path ? this.free(want) : want, text = Md.locked(t.text) ? t.text : Md.fixLinks(t.text, catOf(name));
     const n = this.dress({ id, name, text, base: text, md5: t.item.md5Checksum, born: t.born || t.item.createdTime, edited: t.item.modifiedTime }), f = { note: n }; n.own = t.color || n.own; let done = false;
     const end = () => { if (this.flux.get(id) === f) this.flux.delete(id); }, away = () => { this.notes = this.notes.filter(x => x !== n); };

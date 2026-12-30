@@ -477,14 +477,15 @@ function peek(n) {
   v.addEventListener('scroll', () => { if (v.isConnected) rolled = v.scrollTop ? { n, top: v.scrollTop, at: Date.now() } : null; }); v.note = n; return v;
 }
 function unroll(el) { if (!rolled || Date.now() - rolled.at > 60e3) return; const r = rolled, v = [...el.querySelectorAll('.card .v')].find(x => x.note === r.n); if (v) { v.whole(); v.scrollTop = r.top; } }
+const catName = n => { const c = catOf(placeOf(n)); return n.todo ? 'Tasks' : c === VoiceCat ? '음성' : c; };   // 카드와 줄에 언제나 보이는 카테고리 이름(PC의 CatName)
 function card(n) {
-  const c = colorOf(store.colorOf(placeOf(n), n.own)), cat = catOf(placeOf(n));
+  const c = colorOf(store.colorOf(placeOf(n), n.own)), cat = catName(n);
   return movable(h('article', { ...act(n), className: 'card' + (chosen ? chosen.has(n) ? ' on' : '' : open === n ? ' on' : ''), style: `background:${c[2]}` }, h('div', { className: 't', style: `background:${c[3]}` }, h('b', {}, leafOf(n.name)), marks(n)),
-    n.locked ? h('div', { className: 'big', html: svg('LockClosed', 46) }) : peek(n), hitLine(n), h('div', { className: 'f' }, dateText(n) + (cat ? ' · ' + (cat === VoiceCat ? '음성' : shortOf(cat)) : ''))), { note: n });
+    n.locked ? h('div', { className: 'big', html: svg('LockClosed', 46) }) : peek(n), hitLine(n), h('div', { className: 'f' }, dateText(n) + (cat ? ' · ' + shortOf(cat) : ''))), { note: n });
 }
 function row(n) {
-  const c = colorOf(store.colorOf(placeOf(n), n.own)), cat = catOf(placeOf(n));
-  return movable(h('article', { ...act(n), className: 'row' + (chosen ? chosen.has(n) ? ' on' : '' : open === n ? ' on' : ''), style: `border-left-color:${c[4]}` }, h('div', { className: 'w' }, h('span', { className: 't' }, leafOf(n.name)), h('small', {}, n.locked ? '잠긴 문서' : Md.brief(n.text, leafOf(n.name))), hitLine(n), cat ? h('small', {}, cat === VoiceCat ? '음성' : (store.icon(cat) || '') + ' ' + cat) : null), marks(n), h('small', { className: 'when' }, dateText(n))), { note: n });
+  const c = colorOf(store.colorOf(placeOf(n), n.own)), cat = catName(n);
+  return movable(h('article', { ...act(n), className: 'row' + (chosen ? chosen.has(n) ? ' on' : '' : open === n ? ' on' : ''), style: `border-left-color:${c[4]}` }, h('div', { className: 'w' }, h('span', { className: 't' }, leafOf(n.name)), h('small', {}, n.locked ? '잠긴 문서' : Md.brief(n.text, leafOf(n.name))), hitLine(n), cat ? h('small', {}, (!n.todo && store.icon(cat) || '') + ' ' + cat) : null), marks(n), h('small', { className: 'when' }, dateText(n))), { note: n });
 }
 const binRow = t => movable(h('article', { className: 'row', style: `border-left-color:${colorOf(store.colorOf(t.from, t.color))[4]};cursor:default` }, h('div', { className: 'w' }, h('span', { className: 't' }, leafOf(t.from)), h('small', {}, Md.locked(t.text) ? '잠긴 문서' : Md.brief(t.text, leafOf(t.from))), h('small', {}, catOf(t.from) || '미분류')),
   h('button', { className: 'pill', onclick: () => work(() => store.restore(t)) }, '되살리기'), h('button', { className: 'pill', onclick: async () => { if (await sure('완전히 지울까요?', '구글드라이브의 휴지통에는 30일 동안 남아 있어요.', '지우기')) work(() => store.purge([t])); } }, '지우기')), { bin: t });

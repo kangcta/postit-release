@@ -458,7 +458,7 @@ function unroll(el) { if (!rolled || Date.now() - rolled.at > 60e3) return; cons
 function card(n) {
   const c = colorOf(store.colorOf(placeOf(n), n.own)), cat = catOf(placeOf(n));
   return movable(h('article', { ...act(n), className: 'card' + (chosen ? chosen.has(n) ? ' on' : '' : open === n ? ' on' : ''), style: `background:${c[2]}` }, h('div', { className: 't', style: `background:${c[3]}` }, h('b', {}, leafOf(n.name)), marks(n)),
-    n.locked ? h('div', { className: 'big', html: svg('LockClosed', 46) }) : peek(n), hitLine(n), h('div', { className: 'f' }, dateText(n) + (cat && cat !== VoiceCat ? ' · ' + shortOf(cat) : ''), cat === VoiceCat ? h('span', { className: 'said' }, '음성') : null)), { note: n });
+    n.locked ? h('div', { className: 'big', html: svg('LockClosed', 46) }) : peek(n), hitLine(n), h('div', { className: 'f' }, dateText(n) + (cat ? ' · ' + (cat === VoiceCat ? '음성' : shortOf(cat)) : ''))), { note: n });
 }
 function row(n) {
   const c = colorOf(store.colorOf(placeOf(n), n.own)), cat = catOf(placeOf(n));
@@ -883,7 +883,7 @@ async function incoming() {
   for (const k of await c.keys()) await c.delete(k); return { ...x, pics };
 }
 // 다른 기기용을 받는 곳. 비어 있으면 "준비하고 있어요"로 보인다. 웹스토어와 플레이스토어의 주소가 나오면 여기에 넣는다(PC용은 src/Guide.cs)
-const Get = { pc: 'https://github.com/kangcta/postit-release', web: 'https://memo.officeapplab.com/app/', chrome: '', phone: '' };
+const Get = { pc: 'https://github.com/kangcta/postit-release', web: 'https://memo.officeapplab.com/app/', chrome: '', phone: '', guide: 'https://kangcta.github.io/guide.html' };   // guide: 옵션 창의 사용 설명서. 주소가 바뀌면 src/Guide.cs의 Book도 함께
 const getBtn = (url, t, soon) => url ? h('a', { className: 'btn get', href: url, target: '_blank', rel: 'noopener' }, t) : h('span', { className: 'soon' }, soon);
 const steps = (t, ...l) => [h('h3', {}, t), h('ol', {}, ...l.map(x => h('li', {}, ...[].concat(x))))], B = t => h('b', {}, t);
 function howTo() {
@@ -913,7 +913,7 @@ function options() {
   // not: 저장하는 값과 문구의 뜻이 반대인 것(quiet, noPreview). PC용의 문구와 같다
   const c = (k, t, go, not) => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: set[k] !== !!not, onchange: e => { set[k] = e.target.checked !== !!not; keep(); go(); } }), t);
   box('옵션', h('div', {}, c('dark', '블랙모드', () => { theme(); document.querySelector('.sun').innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); document.querySelector('.maker').replaceWith(maker(set.dark ? '-dark' : '')); }), c('raw', '마크다운 문법으로 편집하기 (저장은 항상 .md로 됩니다.)', () => { if (open) pane(); }), c('quiet', '알람이 울릴 때 소리 내기', () => { if (set.quiet) hush(); }, true), c('noPreview', '링크를 붙이면 미리보기 카드로 보이기', () => { draw(); if (open) pane(); }, true), c('noDup', '이미 저장한 링크면 스크랩할 때 알려 주기', () => { }, true), h('p', { style: 'font-size:15px;margin:6px 0 0' }, '설정은 구글드라이브에 저장돼서 다른 기기에서도 같아요.'),
-    h('div', { className: 'chips', style: 'margin-top:10px' }, h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); howTo(); } }, '스크랩하는 방법'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); others(); } }, Others), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); importPick(); } }, '문서 불러오기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); masterBox(); } }, '마스터 비밀번호'), CONFIG.app && window.voiceKeys ? h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); window.voiceKeys(); } }, '음성 메모 바로가기') : null), CONFIG.app ? h('p', { style: 'font-size:13.5px;margin:16px 0 0' }, '안드로이드 시험판 ' + CONFIG.app) : null, maker(set.dark ? '-dark' : '')), [['닫기', null, 1]]);
+    h('div', { className: 'chips', style: 'margin-top:10px' }, getBtn(Get.guide, '사용 설명서'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); howTo(); } }, '스크랩하는 방법'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); others(); } }, Others), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); importPick(); } }, '문서 불러오기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); masterBox(); } }, '마스터 비밀번호'), CONFIG.app && window.voiceKeys ? h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); window.voiceKeys(); } }, '음성 메모 바로가기') : null), CONFIG.app ? h('p', { style: 'font-size:13.5px;margin:16px 0 0' }, '안드로이드 시험판 ' + CONFIG.app) : null, maker(set.dark ? '-dark' : '')), [['닫기', null, 1]]);
 }
 
 // ---- 시작 ----

@@ -218,7 +218,7 @@ const by = () => [(a, b) => a.edited < b.edited ? 1 : -1, (a, b) => a.born < b.b
 // 문서의 글에 없는 말을 붙인 그림과 PDF의 글자에서 찾는다. 모두 있으면 처음 찾은 자리를 돌려준다
 let reader = null, hits = new Map();
 function inPics(n, words) { if (!reader) return null; const all = reader.all(n), z = words.map(Letters.flat); if (!all || !z.every(w => all.includes(w))) return null; const t = reader.parts(n).find(t => reader.flat(t.at).includes(z[0])); return t && { ...t, n, say: Letters.near(reader.text(t.at), words[0]) }; }
-const hitLine = n => { const t = hits.get(n); return t ? h('button', { className: 'hit', type: 'button', title: '이 글자가 있는 자리로 가기', onclick: e => { e.stopPropagation(); if (chosen) return choose(n); goTo(t); } }, h('b', {}, Letters.kind(t.at) === 'pdf' ? 'PDF 속 글자' : '그림 속 글자'), ' ' + t.say) : ''; };
+const hitLine = n => { const t = hits.get(n); return t ? h('button', { className: 'hit', type: 'button', title: '이 글자가 있는 자리로 가기', onclick: e => { e.stopPropagation(); if (picked(e, n)) return; if (chosen) return choose(n); goTo(t); } }, h('b', {}, Letters.kind(t.at) === 'pdf' ? 'PDF 속 글자' : '그림 속 글자'), ' ' + t.say) : ''; };
 function shown() {
   let l = store.notes.filter(inCat); const q = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const has = t => q.every(w => t.toLowerCase().includes(w));
@@ -265,7 +265,7 @@ function unaim() { document.querySelectorAll('.aim,.aimTop,.aimEnd').forEach(x =
 // 놓을 곳을 정해 aim에 담는다. 놓을 수 없는 자리면 null
 function aimAt(e) {
   unaim(); const b = e.target.closest?.('.cat,.rail .bin1'); if (!b) return; const key = b.dataset.key;
-  if (!drag.cat) { if (key === '*' || key[0] === '?' && key !== '?trash' || drag.bin && key === '?trash' || drag.note?.todo && key !== '?trash') return; if (drag.note && key === catOf(placeOf(drag.note))) return; b.classList.add('aim'); aim = { key }; return; }
+  if (!drag.cat) { if (key === '*' || key[0] === '?' && key !== '?trash' || drag.bin && key === '?trash' || drag.all?.every(n => n.todo) && key !== '?trash') return; if (drag.all && key !== '?trash' && drag.all.every(n => n.todo || key === catOf(placeOf(n)))) return; b.classList.add('aim'); aim = { key }; return; }
   if (!key || /^[?*]/.test(key) || key === drag.cat || topOf(key) === drag.cat) return; const all = store.tree(), r = b.getBoundingClientRect(), y = (e.clientY - r.top) / r.height, whole = all.some(c => topOf(c) === drag.cat);
   if (!whole && !topOf(key) && key !== topOf(drag.cat) && y > .27 && y < .73) { b.classList.add('aim'); aim = { top: key, before: null }; return; }   // 줄 가운데는 그 안으로, 줄 사이는 그 자리로
   let after = y >= .5, top = topOf(key); if (after && !top && all.some(c => topOf(c) === key && c !== drag.cat)) { if (whole) return; top = key; } if (whole && top) return;
@@ -274,7 +274,8 @@ function aimAt(e) {
 function dropped() {
   const d = drag, a = aim; drag = null; unaim(); if (!a) return;
   if (d.cat) return work(async () => { const now = await store.putCat(d.cat, a.top, a.before); if (sel === d.cat) sel = now; draw(); }, '옮기는 중');
-  if (d.bin) return work(() => store.restore(d.bin, a.key)); if (a.key === '?trash') return toss(d.note); work(() => store.move(d.note, a.key));
+  if (d.bin) return work(() => store.restore(d.bin, a.key)); const l = d.all; if (a.key === '?trash') { if (l.length > 1) chosen = null; toss(l); return main(); } if (l.length < 2) return work(() => store.move(d.note, a.key));
+  const go = l.filter(n => !n.todo); sendMany(go, a.key); if (go.length < l.length) toast(`${go.length}개를 옮겼어요. 할일 문서 ${l.length - go.length}개는 그대로 뒀어요.`);
 }
 // 손가락으로 길게 누르면 오른쪽 단추처럼 메뉴가 나온다. 끌 수 있는 것을 길게 누르면 폰이 끌기로 알기 때문에, 손가락일 때는 끌기를 끄고 직접 잰다
 function holding(root) {
@@ -292,8 +293,8 @@ function holding(root) {
 }
 function dragging(root) {
   root.addEventListener('dragstart', e => {
-    const el = e.target.closest?.('[draggable=true]'); if (!el?.drag) return; drag = el.drag; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.clearData(); e.dataTransfer.setData('text/x-thync', '1');
-    const g = h('div', { className: 'ghost' }, drag.cat ? shortOf(drag.cat) : leafOf(drag.note?.name ?? drag.bin.from)); document.body.append(g); e.dataTransfer.setDragImage(g, -12, -8); setTimeout(() => g.remove());
+    const el = e.target.closest?.('[draggable=true]'); if (!el?.drag) return; drag = el.drag; if (drag.note) drag = { note: drag.note, all: chosen?.has(drag.note) ? picking() : [drag.note] }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.clearData(); e.dataTransfer.setData('text/x-thync', '1');
+    const g = h('div', { className: 'ghost' }, drag.cat ? shortOf(drag.cat) : drag.all?.length > 1 ? `문서 ${drag.all.length}개` : leafOf(drag.note?.name ?? drag.bin.from)); document.body.append(g); e.dataTransfer.setDragImage(g, -12, -8); setTimeout(() => g.remove());
   });
   root.addEventListener('dragover', e => { if (!drag) return; aimAt(e); if (aim) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } });
   root.addEventListener('drop', e => { if (drag) { e.preventDefault(); e.stopPropagation(); dropped(); } }, true); document.addEventListener('dragend', () => { drag = null; unaim(); });
@@ -394,20 +395,36 @@ function goTo(t) {
   for (const i of p.querySelectorAll('[data-pic]')) if (!i.querySelector('img')) { const o = new MutationObserver(() => { const g = i.querySelector('img'); if (g) { o.disconnect(); g.addEventListener('load', () => { if (Date.now() < until) go(); }); } }); o.observe(i, { childList: true }); setTimeout(() => o.disconnect(), 6000); }   // 위쪽 그림이 늦게 나오면 자리가 밀린다
   let until = Date.now() + 6000; for (const v of ['pointerdown', 'wheel', 'keydown']) p.addEventListener(v, () => { until = 0; }, { once: true, passive: true });
 }
-// ---- 여러 개 고르기: 폰 앱에서 문서를 길게 누르면 켜진다. 하나씩 하는 메뉴는 점 세 개 단추에 있다 ----
-let chosen = null;   // 고른 문서들
+// ---- 여러 개 고르기: 웹은 Ctrl이나 Shift를 누른 채 누르거나 점 세 개 메뉴로, 폰 앱은 문서를 길게 눌러 켠다. 켜진 동안은 그냥 눌러도 더하고 뺀다 ----
+let chosen = null, pinned = null;   // 고른 문서들, Shift로 이어 고를 때의 처음 문서
+const quit = () => { chosen = pinned = null; main(); };
+// 처음 누른 문서(없으면 열어 둔 문서)부터 여기까지, 지금 보이는 차례대로 모두 더한다
+function chooseTo(n) {
+  const l = shown(), from = l.indexOf(chosen && pinned ? pinned : open), to = l.indexOf(n); if (from < 0 || to < 0) return choose(n);
+  chosen ||= new Set(); pinned = l[from]; for (const x of l.slice(Math.min(from, to), Math.max(from, to) + 1)) chosen.add(x); main();
+}
+// 누를 때 Ctrl(맥은 Command)이나 Shift를 누르고 있었으면 고르기로 받는다
+const picked = (e, n) => { const add = e.ctrlKey || e.metaKey; if (!add && !e.shiftKey) return false; e.preventDefault(); e.shiftKey ? chooseTo(n) : choose(n); return true; };
+const manyMenu = e => { const l = picking(); menu(e, [h('div', { style: 'padding:6px 12px;font-size:13.5px' }, `고른 문서 ${l.length}개`), ['카테고리 옮기기', () => moveMany(l)], [l.every(n => n.star) ? '고정 풀기' : '맨 위에 고정하기', () => starMany(l)], ['휴지통으로 보내기', () => { chosen = null; toss(l); main(); }], '-', ['고르기 그만두기', quit]]); };
+document.addEventListener('keydown', e => {
+  if (!chosen || e.defaultPrevented || e.isComposing || document.querySelector('.veil') || e.target.closest?.('input,textarea,select,[contenteditable=true]')) return;
+  if (e.key === 'Escape' && !menuEl) quit(); else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === 'KeyA') { e.preventDefault(); chosen = new Set([...chosen, ...shown()]); main(); }
+}, true);
 const picking = () => { chosen = new Set([...chosen].filter(n => store.notes.includes(n))); return [...chosen]; };
-function choose(n) { chosen ||= new Set(); chosen.has(n) ? chosen.delete(n) : chosen.add(n); if (!chosen.size) chosen = null; main(); }
+function choose(n) { chosen ||= new Set(); pinned = n; chosen.has(n) ? chosen.delete(n) : chosen.add(n); if (!chosen.size) chosen = null; main(); }
 function pickBar() {
-  const l = picking(), all = shown(), whole = all.length && all.every(n => chosen.has(n)), stop = () => { chosen = null; main(); }, some = f => () => l.length ? f(l) : toast('문서를 하나 이상 골라 주세요.');
+  const l = picking(), all = shown(), whole = all.length && all.every(n => chosen.has(n)), stop = quit, some = f => () => l.length ? f(l) : toast('문서를 하나 이상 골라 주세요.');
   return h('header', { className: 'top pickBar' }, ib('Close', '고르기 그만두기', stop, 'stop'), h('h1', { ariaLive: 'polite' }, l.length + '개'), h('button', { className: 'pill', type: 'button', onclick: () => { chosen = new Set(whole ? [] : all); main(); } }, whole ? '모두 풀기' : '모두'),
-    h('button', { className: 'pill', type: 'button', onclick: some(moveMany) }, '카테고리'), ib(l.length && l.every(n => n.star) ? 'StarOn' : 'Star', l.length && l.every(n => n.star) ? '별 빼기' : '별 넣기', some(starMany), 'star3'), ib('Trash', '휴지통으로 보내기', some(l => { chosen = null; toss(l); main(); }), 'toss3'));
+    h('button', { className: 'pill', type: 'button', title: '카테고리 옮기기', onclick: some(moveMany) }, '옮기기'), ib(l.length && l.every(n => n.star) ? 'StarOn' : 'Star', l.length && l.every(n => n.star) ? '별 빼기' : '별 넣기', some(starMany), 'star3'), h('button', { className: 'pill toss3', type: 'button', title: '휴지통으로 보내기', ariaLabel: '휴지통으로 보내기', onclick: some(l => { chosen = null; toss(l); main(); }), html: svg('Trash', 20) + '<span>지우기</span>' }));
 }
 function starMany(l) { const on = !l.every(n => n.star); chosen = null; work(() => store.star(l, on)); main(); starHead(); toast(on ? `${l.length}개에 별을 넣었어요. 맨 위에 모여요.` : `${l.length}개의 별을 뺐어요.`); }
 async function moveMany(l) {
   const go = l.filter(n => !n.todo), rest = l.length - go.length; if (!go.length) return toast('할일 문서는 카테고리를 옮길 수 없어요.');
   const at = new Set(go.map(n => catOf(placeOf(n)))), s = catSelect(at.size === 1 ? [...at][0] : ''), r = await box(`문서 ${go.length}개 옮기기`, h('div', {}, s, rest ? h('p', { className: 'tip' }, `할일 문서 ${rest}개는 옮기지 않고 그대로 둬요.`) : null), [['그만두기', null], ['옮기기', () => s.value || '\0', 1]]);
-  if (!r) return; const to = r === '\0' ? '' : r, now = go.filter(n => store.notes.includes(n)); chosen = null; const done = work(() => Promise.all(now.map(n => store.move(n, to)))); main(); toast(`${now.length}개를 ${to ? shortOf(to) : '미분류'}(으)로 옮겼어요.`); await done; if (now.includes(open)) pane();
+  if (!r) return; sendMany(go, r === '\0' ? '' : r);
+}
+async function sendMany(go, to) {
+  const now = go.filter(n => store.notes.includes(n)); chosen = null; const done = work(() => Promise.all(now.map(n => store.move(n, to)))); main(); toast(`${now.length}개를 ${to ? shortOf(to) : '미분류'}(으)로 옮겼어요.`); await done; if (now.includes(open)) pane();
 }
 // 별: 맨 위에 고정한다. 열어 둔 문서의 별 단추도 함께 바꾼다
 const starTip = n => n.star ? '고정 풀기' : '맨 위에 고정하기';
@@ -425,7 +442,7 @@ function marks(n) {
     n.todo ? null : h('button', { className: 'mk' + (n.locked ? ' keep' : ''), title: n.locked ? '잠금 없애기' : '문서 잠그기', ariaLabel: n.locked ? '잠금 없애기' : '문서 잠그기', onclick: stop(() => n.locked ? unlockNote(n) : lockNote(n)), html: svg(n.locked ? 'LockClosed' : 'LockOpen', 18) }),
     h('button', { className: 'mk', title: '휴지통으로 보내기', ariaLabel: '휴지통으로 보내기', onclick: stop(() => toss(n)), html: svg('Trash', 18) }), h('button', { className: 'mk more', title: '더 보기', ariaLabel: '더 보기', onclick: e => noteMenu(e, n), html: svg('More', 18) })];
 }
-const act = n => ({ tabIndex: 0, role: 'button', ariaLabel: leafOf(n.name), ariaPressed: chosen ? String(chosen.has(n)) : null, onclick: e => chosen ? choose(n) : e.target.closest('.v a[href],.v [data-file],.v [data-doc]') ? tap(e) : show(n), oncontextmenu: e => { if (!CONFIG.app) return noteMenu(e, n); e.preventDefault(); choose(n); }, onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) chosen ? choose(n) : show(n); } });
+const act = n => ({ tabIndex: 0, role: 'button', ariaLabel: leafOf(n.name), ariaPressed: chosen ? String(chosen.has(n)) : null, onmousedown: e => { if (e.shiftKey) e.preventDefault(); }, onclick: e => picked(e, n) || (chosen ? choose(n) : e.target.closest('.v a[href],.v [data-file],.v [data-doc]') ? tap(e) : show(n)), oncontextmenu: e => { if (!CONFIG.app) return chosen?.has(n) ? manyMenu(e) : noteMenu(e, n); e.preventDefault(); choose(n); }, onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) chosen ? choose(n) : show(n); } });
 const dateText = n => sel === '?alarm' ? '알람 ' + Alarm.short(n.alarm) : set.sort === 1 || day ? '작성 ' + when(n.born) : '수정 ' + when(n.edited);
 // 카드 안의 글. 마우스로는 카드 안에서 휠로 내려 본다(PC용의 Paper처럼 긴 글은 처음 24줄만 그리고, 마우스를 올려 두거나 굴리면 500줄까지). 손가락으로는 카드가 아니라 목록이 넘어간다(style.css의 .v)
 let rolled = null;   // 내려 보던 카드. 그 사이 목록을 새로 그려도 자리를 지킨다
@@ -474,7 +491,7 @@ const latch = n => n.todo ? null : n.key ? ib('LockOpen', '지금 다시 잠그�
 function noteMenu(e, n, head) {   // head: 연 문서의 윗줄에서. 그 줄에 자물쇠 단추가 보이면 같은 말은 뺀다
   const own = n.own && n.own !== 'cat', twice = head && (n.locked ? n.key ? '지금 다시 잠그기' : '잠금 없애기' : document.querySelector('.latch')?.offsetWidth && '문서 잠그기');
   // 할일 문서에는 PC용처럼 공유, 글 복사하기, 카테고리 옮기기가 없다
-  menu(e, [!n.todo && ['카테고리 옮기기', () => moveBox(n)], [n.star ? '고정 풀기' : '맨 위에 고정하기', () => starred(n)], (!n.todo || n.alarm) && [n.alarm ? '알람 바꾸기' : '알람 맞추기', () => alarmBox(n)], n.id && (!n.locked || n.key) && ['수정기록', () => past(n)], ...lockItems(n).filter(i => !i || i[0] !== twice), !n.todo && (!n.locked || n.key) && ['글 복사하기', () => navigator.clipboard.writeText(bodyOf(n)).then(() => toast('마크다운 글을 복사했어요.'), () => toast('복사하지 못했어요.'))],
+  menu(e, [!head && !CONFIG.app && [chosen ? '이 문서도 고르기' : '여러 개 고르기', () => choose(n)], !n.todo && ['카테고리 옮기기', () => moveBox(n)], [n.star ? '고정 풀기' : '맨 위에 고정하기', () => starred(n)], (!n.todo || n.alarm) && [n.alarm ? '알람 바꾸기' : '알람 맞추기', () => alarmBox(n)], n.id && (!n.locked || n.key) && ['수정기록', () => past(n)], ...lockItems(n).filter(i => !i || i[0] !== twice), !n.todo && (!n.locked || n.key) && ['글 복사하기', () => navigator.clipboard.writeText(bodyOf(n)).then(() => toast('마크다운 글을 복사했어요.'), () => toast('복사하지 못했어요.'))],
     n.todo && tasks?.link(n)?.email && ['할일 목록 바꾸기', () => todo.change(n)], n.todo && tasks?.link(n)?.email && ['Google Tasks와 연결 끊기', () => unlink(n)], ['휴지통으로 보내기', () => toss(n)], '-',
     [(own ? '' : '✓ ') + (catOf(n.name) ? '카테고리 색 따르기' : '기본(현재 카테고리 없음)'), () => work(async () => { await store.color(n, 'cat'); paint(); })], palette(own ? n.own : null, c => work(async () => { await store.color(n, c); paint(); }))]);
 }

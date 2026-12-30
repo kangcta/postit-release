@@ -297,7 +297,7 @@ class Editor {
     const d = e.clipboardData, text = Md.norm(d.getData('text/plain')), web = d.getData('text/html'); e.preventDefault();
     if (d.files.length && !text) return this.files([...d.files]);
     if (text.includes('\t') && /<table\b/i.test(web)) {   // 엑셀에서 복사한 칸은 표로
-      const rows = Md.tabs(text, web), n = rows[0].length; if (n > 1 && rows.length * n <= 2000) return this.insert(Md.toTable(rows, Array(n).fill(''), rows.merged));
+      const rows = Md.tabs(text, web), n = rows[0].length; if (n > 1) return rows.length * n > 2000 ? this.toobig?.() : this.insert(Md.toTable(rows, Array(n).fill(''), rows.merged));
     }
     if (text) this.insert(text.replace(/\n$/, ''));
   }

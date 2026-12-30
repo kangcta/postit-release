@@ -84,16 +84,22 @@ function sharing({ h, sure, toast, work, blobOf }) {
 .paper1 .task::before{content:"";position:absolute;left:.1em;top:.27em;width:1.05em;height:1.05em;box-sizing:border-box;border:1.5px solid #666;border-radius:4px;background:#fff;color:#fff;font-size:1em;line-height:1;text-align:center;font-weight:700}.paper1 .done{color:#777;text-decoration:line-through}.paper1 .done::before{content:"✓";background:#3B6FB5;border-color:#3B6FB5;font-size:1em;text-decoration:none;display:inline-block}
 .paper1 .quote{border-left:3px solid #aaa;padding-left:.7em;color:#555}.paper1 .quote+.quote{margin-top:0;padding-top:.3em}.paper1 .code{font-family:Consolas,"Malgun Gothic",monospace;font-size:.93em;background:#f0f0f0;margin:0;padding:0 .6em;white-space:pre-wrap}.paper1 code{background:#eee;padding:0 .25em;border-radius:3px}
 .paper1 mark{background:#ffe033;color:inherit}.paper1 mark.pink{background:#FF96C2}.paper1 a{color:#145AAA}.paper1 .tag{color:#2E68B0}.paper1 .file::before{content:"📎 "}.paper1 .rule{display:block;height:1px;background:#bbb;margin:.7em 0}
-.paper1 .pic img{display:block;max-width:100%;height:auto;margin:.4em 0;break-inside:avoid}.paper1 .table{display:block;overflow-x:auto}.paper1 table{border-collapse:collapse;font-size:.94em;margin:.3em 0}.paper1 th,.paper1 td{white-space:normal;border:1px solid #999;padding:.3em .6em;vertical-align:top;min-width:3em}.paper1 th{background:#eee}.paper1 tr{break-inside:avoid}
+.paper1 .pic img{display:block;max-width:100%;height:auto;margin:.4em 0;break-inside:avoid}.paper1 .table{display:block;overflow-x:auto}.paper1 td.n,.paper1 th.n{white-space:nowrap}.paper1 .w{min-width:4.5em}.paper1 table{border-collapse:collapse;font-size:.94em;margin:.3em 0}.paper1 th,.paper1 td{white-space:normal;border:1px solid #999;padding:.3em .6em;vertical-align:top;min-width:3em}.paper1 th{background:#eee}.paper1 tr{break-inside:avoid}
 .paper1 a.link1{display:flex;max-width:32em;border:1px solid #ddd;border-radius:8px;overflow:hidden;color:inherit;text-decoration:none;margin:.4em 0;line-height:1.4;break-inside:avoid}.paper1 .link1 img{width:7em;min-height:5em;object-fit:cover;flex:none}.paper1 .link1>span{padding:.5em .7em;display:grid;align-content:center;flex:1;min-width:0}.paper1 .link1 b,.paper1 .link1 small{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}.paper1 .link1 small{font-size:.8em;color:#777}`;
   const dataUrl = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); });
   // 글을 종이로 그린다. 그림은 안에 담고, 첨부파일은 이름만 남긴다
   async function page(text) {
     const el = h('div', { className: 'paper1', html: Md.render(text) }); let missing = 0;
     for (const s of el.querySelectorAll('[data-pic]')) { const b = await blobOf(s.dataset.pic); if (b) s.replaceChildren(h('img', { src: await dataUrl(b.slice(0, b.size, Send.mime(s.dataset.pic))), alt: '' })); else { missing++; s.textContent = '(그림을 찾지 못했어요)'; } }
+    // 표의 칸은 글이 몇 자 이상이면 너무 좁아지지 않게 한다. 숫자 칸은 줄을 바꾸지 않는다(PC용 TablePanel과 같은 규칙)
+    for (const c of el.querySelectorAll('.table td:not(.n),.table th:not(.n)')) if (c.colSpan === 1 && Math.max(...c.innerText.split('\n').map(s => s.length)) > 4) c.classList.add('w');
     for (const s of el.querySelectorAll('*')) for (const a of [...s.attributes]) if (a.name === 'contenteditable' || a.name.startsWith('data-') && a.name !== 'data-n') s.removeAttribute(a.name);
     return { el, missing };
   }
+  // 종이보다 넓은 표는 통째로 줄인다. 종이와 그림은 옆으로 밀어 볼 수 없다
+  const fit = el => { for (const t of el.querySelectorAll('.table>table')) { const have = t.parentNode.clientWidth, need = t.offsetWidth; if (need > have + 1) for (let z = have / need * .985, i = 0; i < 9; i++, z *= .98) { t.style.zoom = z.toFixed(3); if (t.getBoundingClientRect().width < have - 2) break; } t.parentNode.style.overflow = 'visible'; } };
+  // 화면 밖에 따로 떼어 그린다. 화면의 모양이 섞이지 않는다
+  const aside = el => { const o = h('div', { style: 'position:fixed;left:-9999px;top:0' }); o.attachShadow({ mode: 'open' }).append(h('style', {}, Paper), el); document.body.append(o); return o; };
   const save = (name, blob) => { const u = URL.createObjectURL(blob); h('a', { href: u, download: name }).click(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
   const lost = n => n ? sure('빠진 것이 있어요', `그림이나 첨부파일 ${n}개를 구글드라이브에서 찾지 못해 빠졌어요.`, '확인') : null, making = f => work(async () => { try { return await f(); } catch (e) { if (!(e instanceof Bad)) throw e; toast(e.message); return null; } }, '만드는 중');
 
@@ -103,16 +109,16 @@ function sharing({ h, sure, toast, work, blobOf }) {
   }
   // 브라우저의 인쇄 창에서 "PDF로 저장"한다. 글자가 그림이 아니라 글자로 남아 찾기와 복사가 된다
   async function pdf(name, text) {
-    const p = await making(() => page(text)); if (!p) return; await lost(p.missing); document.querySelector('.print1')?.remove(); const was = document.title;
-    const el = h('div', { className: 'print1' }, h('style', {}, Paper + '\n@page{margin:16mm 15mm}'), p.el); document.body.append(el); document.title = name; await Promise.all([document.fonts.ready, ...[...el.querySelectorAll('img')].map(i => i.decode().catch(() => { }))]);
+    const p = await making(() => page(text)); if (!p) return; await lost(p.missing); document.querySelector('.print1')?.remove(); p.el.style.width = '180mm'; const o = aside(p.el); await document.fonts.ready; fit(p.el); p.el.style.width = ''; o.remove(); const was = document.title;
+    const el = h('div', { className: 'print1' }, h('style', {}, Paper + '\n@page{margin:16mm 15mm}.paper1 .pic img{max-height:255mm;width:auto}'), p.el); document.body.append(el); document.title = name; await Promise.all([document.fonts.ready, ...[...el.querySelectorAll('img')].map(i => i.decode().catch(() => { }))]);
     addEventListener('afterprint', () => { document.title = was; el.remove(); }, { once: true }); print();
   }
   // 카톡에 붙일 그림 한 장. 휴대폰에서 읽기 좋게 폭을 좁게 그린다
   async function shot(text) {
     const p = await page(text), font = async f => dataUrl(await (await fetch(f)).blob()), fonts = (await Promise.all([[400, 'ThyncSquare-Regular.woff2'], [700, 'ThyncSquare-Bold.woff2']].map(async ([w, f]) => `@font-face{font-family:Thync;font-weight:${w};src:url(${await font(f)})}`))).join('');
-    p.el.style.cssText = 'width:460px;padding:26px;box-sizing:content-box'; const box = h('div', { style: 'position:fixed;left:-9999px;top:0' }); box.attachShadow({ mode: 'open' }).append(h('style', {}, Paper), p.el); document.body.append(box);   // 화면의 모양이 섞이지 않게 따로 떼어 그린다
+    p.el.style.cssText = 'width:460px;padding:26px;box-sizing:content-box'; const box = aside(p.el);
     try {
-      await Promise.all([document.fonts.ready, ...[...p.el.querySelectorAll('img')].map(i => i.decode().catch(() => { }))]); const w = 512, tall = Math.ceil(p.el.getBoundingClientRect().height); if (tall > 6000) throw new Bad('메모가 너무 길어서 그림 한 장에 담을 수 없어요. 대신 PDF로 저장해 주세요.');
+      await Promise.all([document.fonts.ready, ...[...p.el.querySelectorAll('img')].map(i => i.decode().catch(() => { }))]); fit(p.el); const w = 512, tall = Math.ceil(p.el.getBoundingClientRect().height); if (tall > 6000) throw new Bad('메모가 너무 길어서 그림 한 장에 담을 수 없어요. 대신 PDF로 저장해 주세요.');
       const x = new XMLSerializer().serializeToString(p.el), i = new Image(); i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${tall}"><foreignObject width="100%" height="100%"><style xmlns="http://www.w3.org/1999/xhtml">${Md.esc(fonts + Paper)}</style>${x}</foreignObject></svg>`); await i.decode();
       const c = h('canvas', { width: w * 2, height: tall * 2 }), g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(i, 0, 0, c.width, c.height); return await new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('그림을 만들지 못함')), 'image/png'));
     } finally { box.remove(); }

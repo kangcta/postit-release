@@ -34,8 +34,9 @@ const Md = (() => {
     while (last + 1 < lines.length && lines[last + 1].trim() && lines[last + 1].includes('|')) rows.push(split(lines[++last]));
     const n = Math.max(...rows.map(r => r.length)), align = rule.map(s => s.endsWith(':') ? s.startsWith(':') ? 'center' : 'right' : s.startsWith(':') ? 'left' : '');
     rows.forEach(r => { while (r.length < n) r.push(''); }); const merged = findMerged(rows);
-    for (let c = 0; c < n; c++) if (!align[c]) align[c] = isNum(rows, merged, c) ? 'right' : 'left';
-    return { rows, align, last, merged };
+    const nums = align.concat(Array(n - align.length).fill('')).map((_, c) => isNum(rows, merged, c));
+    for (let c = 0; c < n; c++) if (!align[c]) align[c] = nums[c] ? 'right' : 'left';
+    return { rows, align, last, merged, nums };
   }
   // 제목 아래가 모두 숫자인 칸인지. 빈칸과 줄표, 가로로 합친 칸은 세지 않는다
   function isNum(rows, merged, c) { const all = rows.slice(1).filter((_, i) => !merged.some(m => m.w > 1 && has(m, i + 1, c))).map(r => r[c].replace(/\*/g, '').trim()).filter(s => s && s !== '-'); return all.length > 0 && all.every(s => NumCell.test(s)); }
@@ -59,7 +60,7 @@ const Md = (() => {
   }
 
   // 표 창에서 쓰는 모양: 칸의 글과, 정해 둔 맞춤만(정하지 않은 칸은 빈 글)
-  function grid(raw) { const l = raw.split('\n'), t = table(l, 0); if (!t) return null; const r = split(l[1]); return { rows: t.rows, merged: t.merged, align: t.align.map((_, i) => { const s = r[i] || ''; return s.endsWith(':') ? s.startsWith(':') ? 'center' : 'right' : s.startsWith(':') ? 'left' : ''; }) }; }
+  function grid(raw) { const l = raw.split('\n'), t = table(l, 0); if (!t) return null; const r = split(l[1]); return { rows: t.rows, merged: t.merged, align: t.align.map((_, i) => { const s = r[i] || ''; return s.endsWith(':') ? s.startsWith(':') ? 'center' : t.nums[i] ? '' : 'right' : s.startsWith(':') ? 'left' : ''; }) }; }
   function toTable(rows, align, merged = []) {
     const safe = s => s.replace(/\r/g, '').trim().replace(/\|/g, '\\|').replace(/[ \t]*\n[ \t]*/g, '<br>').replace(/\t/g, ' '), row = c => '| ' + c.join(' | ') + ' |';
     const num = c => isNum(rows, merged, c), all = rows.map(r => r.map(safe).map(s => s === '<' || s === '^' ? '\\' + s : s)); for (const m of merged) for (const [r, c] of inside(m)) if (!first(m, r, c)) all[r][c] = c === m.c ? '^' : '<';
@@ -75,7 +76,11 @@ const Md = (() => {
     }
     const n = Math.max(...rows.map(r => r.length)); rows.forEach(r => { while (r.length < n) r.push(''); });
     // 가려진 칸 자리에 글이 있으면 줄이 어긋난 것이라 합치지 않는다
-    rows.merged = spans(web).filter(m => m.r < rows.length && m.c < n).map(m => ({ ...m, h: Math.min(m.h, rows.length - m.r), w: Math.min(m.w, n - m.c) })).filter(m => m.h * m.w > 1 && inside(m).every(([r, c]) => first(m, r, c) || !rows[r][c])); return rows;
+    rows.merged = spans(web).filter(m => m.r < rows.length && m.c < n).map(m => ({ ...m, h: Math.min(m.h, rows.length - m.r), w: Math.min(m.w, n - m.c) })).filter(m => m.h * m.w > 1 && inside(m).every(([r, c]) => first(m, r, c) || !rows[r][c]));
+    // 맨 아래와 맨 오른쪽의 빈칸은 뺀다
+    while (rows.length > 1 && !rows.merged.some(m => m.r + m.h === rows.length) && rows.at(-1).every(v => !v)) rows.pop();
+    while (rows[0].length > 1 && !rows.merged.some(m => m.c + m.w === rows[0].length) && rows.every(r => !r.at(-1))) rows.forEach(r => r.pop());
+    return rows;
   }
 
   // ---- 줄 안의 꾸밈: {t, b, i, s, m(형광펜), c(글씨 색), k(코드), u(주소), a(자동으로 파란 글), x(통째로 다루는 것)} ----
@@ -248,7 +253,7 @@ const Md = (() => {
     if (m) return `<span class="atom file" contenteditable="false" data-x="${esc(x)}" data-file="${esc(fileOf(m[2]) || '')}">${esc(m[1].replace(/^📎\s*/u, ''))}</span>`;
     if (Rule.test(x)) return `<span class="atom rule" contenteditable="false" data-x="${esc(x)}"></span>`;
     const t = table(x.split('\n'), 0);
-    if (t) return `<div class="atom table" contenteditable="false" data-x="${esc(x)}"><table>${t.rows.map((r, i) => '<tr>' + r.map((c, k) => { const m = spotAt(t.merged, i, k); return !first(m, i, k) ? '' : `<t${i ? 'd' : 'h'}${m.w > 1 ? ` colspan="${m.w}"` : ''}${m.h > 1 ? ` rowspan="${m.h}"` : ''} style="text-align:${t.align[k]}">${c.split('\n').map(s => html(inline(s))).join('<br>')}</t${i ? 'd' : 'h'}>`; }).join('') + '</tr>').join('')}</table></div>`;
+    if (t) return `<div class="atom table" contenteditable="false" data-x="${esc(x)}"><table>${t.rows.map((r, i) => '<tr>' + r.map((c, k) => { const m = spotAt(t.merged, i, k); return !first(m, i, k) ? '' : `<t${i ? 'd' : 'h'}${m.w > 1 ? ` colspan="${m.w}"` : ''}${m.h > 1 ? ` rowspan="${m.h}"` : ''}${m.w === 1 && t.nums[k] ? ' class="n"' : ''} style="text-align:${t.align[k]}">${c.split('\n').map(s => html(inline(s))).join('<br>')}</t${i ? 'd' : 'h'}>`; }).join('') + '</tr>').join('')}</table></div>`;
     return `<span class="atom" contenteditable="false" data-x="${esc(x)}">${esc(x)}</span>`;
   }
   function html(segs) {
@@ -269,7 +274,7 @@ const Md = (() => {
   function row(u) {
     const n = deep(u), mark = u.kind === 'num' ? /\d+/.exec(u.pre)[0] + '.' : '';
     const src = u.kind === 'text' && u.raw != null && u.segs.some(g => g.u || g.a) && body_(u, u.segs) === u.seen ? card(u.raw.trim()) : '';
-    return `<div class="${cls(u)}"${mark ? ` data-n="${mark}"` : ''}${n ? ` style="margin-left:${n * .45}em"` : ''}>${src || html(u.segs) || '<br>'}</div>`;
+    return `<div class="${cls(u)}"${mark ? ` data-n="${mark}"` : ''}${n || mark.length > 3 ? ` style="${n ? `margin-left:${n * .45}em` : ''}${mark.length > 3 ? `;padding-left:${1.75 + (mark.length - 3) * .6}em` : ''}"` : ''}>${src || html(u.segs) || '<br>'}</div>`;
   }
   const render = (text, most = 1e9, cardOf) => { const was = look.cardOf; if (cardOf) look.cardOf = cardOf; try { return read(text).slice(0, most).map(row).join(''); } finally { look.cardOf = was; } };
 

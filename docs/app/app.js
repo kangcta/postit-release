@@ -40,9 +40,11 @@ function takePrefs(s) {
   }
   last = { ...set }; hold(); return any;
 }
+// 문서 칸을 다시 그린다. 글을 고치는 중이거나 표 창, 링크 창이 떠 있으면 그대로 둔다(창에 적던 것이 갈 곳을 잃는다)
+const again = () => { if (open && !document.querySelector('.veil') && !document.querySelector('.pane').contains(document.activeElement)) pane(); };
 function wear() {   // 다른 기기에서 바꾼 설정을 화면에 입힌다
   theme(); document.querySelector('.shell')?.classList.toggle('fold', set.fold); sided(); const b = document.querySelector('.sun'); if (b) b.innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn');
-  if (set.quiet) hush(); if (open && !document.querySelector('.pane').contains(document.activeElement)) pane();
+  if (set.quiet) hush(); again();
 }
 
 let tasks = null, todoView = null;   // Google Tasks (tasks.js). 구글에 등록한 할일용 ID가 없거나 연습 중이면 없다
@@ -121,7 +123,8 @@ function enter(s) {
   // 이 기기가 믿는 마스터(공개키와 항목의 사본). 비밀번호나 풀린 열쇠는 담지 않는다
   if (!demo) { const k = 'thync-master:' + set.email; s.vault = { get: () => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } }, set: v => localStorage.setItem(k, JSON.stringify(v)) }; }
   store = s; synced = Date.now(); s.onchange = () => { synced = Date.now(); if (!demo && takePrefs(s)) wear(); draw(); ring(); }; if (!demo) { takePrefs(s); theme(); } s.onstate = t => toast(t); s.busy = n => n === open && !!(document.querySelector('.pane').contains(document.activeElement) || document.querySelector('.veil')); Md.look.cardOf = u => set.noPreview ? null : s.cards.get(u); Md.look.docOf = (d, t) => titleOf(s.docAt(d, t));
-  s.oncards = () => { if (store !== s) return; draw(); if (open && !document.querySelector('.pane').contains(document.activeElement)) pane(); }; 
+  s.onmoved = (old, now) => { if (store === s && sel === old) sel = now; };   // 이름이 바뀐 카테고리를 보고 있었으면 따라간다
+  s.oncards = () => { if (store !== s) return; draw(); again(); };
   if (!demo && CONFIG.tasksId) { const t = tasks = new TaskSync(s, set.email); t.onsay = toast; t.onchange = () => { if (tasks !== t) return; todoView?.refresh(); if (sel === '?tasks') main(); status(state); }; }
   reader?.stop(); reader = null; if (!demo) { const r = reader = new Reader(s); let t = 0; r.idle = () => Date.now() - touchedAt > 3000; r.onread = () => { if (reader === r && query.trim() && !t) t = setTimeout(() => { t = 0; if (reader === r && sel !== '?trash') list(); }, 1500); }; setTimeout(() => r.tick(), 8000); }
   shell(); draw(); ring(); tasks?.tick();
@@ -179,8 +182,9 @@ function shell() {
     h('aside', { className: 'side', ariaLabel: '카테고리' }), h('main', { className: 'main' }), h('section', { className: 'pane empty', ariaLabel: '문서' }), gripOf());
   root.addEventListener('pointerdown', e => { if (root.classList.contains('open') && !e.target.closest('.side')) { root.classList.remove('open'); shut(); spend(); e.preventDefault(); e.stopPropagation(); } }, true);
   root.querySelector('.bin1').dataset.key = '?trash'; dragging(root); holding(root);
-  root.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files') && !e.target.closest('.pane')) e.preventDefault(); });
-  root.addEventListener('drop', e => { if (e.dataTransfer.files.length && !e.target.closest('.pane')) { e.preventDefault(); importFiles([...e.dataTransfer.files]); } });
+  root.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files') && !e.defaultPrevented) { e.preventDefault(); if (e.target.closest('.pane') && !editor) e.dataTransfer.dropEffect = 'none'; } });
+  // 글 바깥(윗줄, 서식 줄)에 놓아도 브라우저가 그 파일을 열어 화면을 떠나지 않게 한다
+  root.addEventListener('drop', e => { const l = [...e.dataTransfer.files]; if (!l.length || e.defaultPrevented) return; e.preventDefault(); if (!e.target.closest('.pane')) importFiles(l); else editor?.files(l); });
   $.replaceChildren(root); wideTo(set.wide); pane();
 }
 // 오른쪽 문서 칸의 왼쪽 가장자리를 끌어 너비 바꾸기. 화면 크기가 기기마다 달라 이 브라우저에만 남긴다(PC용도 그 PC에만). 너무 좁거나 넓지 않게 막는 것은 style.css의 --pw가 한다
@@ -230,6 +234,7 @@ function draw() { if (!store || !document.querySelector('.shell')) return; side(
 // 태그마다 문서 수, 가나다순 (왼쪽 메뉴)
 function allTags() { const m = new Map(); for (const n of store.notes) for (const t of tagsOf(n)) { const k = low(t); m.has(k) ? m.get(k)[1]++ : m.set(k, [t, 1]); } return [...m.values()].sort((a, b) => Names1.compare(a[0], b[0])); }
 function side() {
+  if (sel && !/^[?*]/.test(sel) && !store.tree().includes(sel)) { sel = '*'; picks = []; }   // 보던 카테고리가 없어졌으면 전체로
   const el = document.querySelector('.side'), top = el.querySelector('.cats')?.scrollTop || 0, count = c => store.notes.filter(n => catOf(placeOf(n)) === c || c && topOf(catOf(placeOf(n))) === c).length;
   const own = key => key && !/^[?*]/.test(key), cat = (key, icon, name, n, dot, cls = '') => { const b = h('button', { className: 'cat ' + cls + (sel === key ? ' on' : ''), onclick: () => pick(key), oncontextmenu: e => { if (own(key)) catMenu(e, key); } }, icon, h('span', { className: 'n' }, name), dot ? h('span', { className: 'd', style: 'background:' + dot }) : null, h('span', { className: 'c' }, n || '')); b.dataset.key = key; if (!own(key)) return b; b.draggable = true; b.drag = { cat: key }; const par = store.cats.some(c => topOf(c) === key), hid = set.catsShut.includes(key); return h('div', { className: 'catw' + (par ? ' par' : '') }, b, par ? ib(hid ? 'Right' : 'Down', hid ? '서브 카테고리 펼치기' : '접기', () => { set.catsShut = hid ? set.catsShut.filter(c => c !== key) : [...set.catsShut, key]; keep(); if (!hid && topOf(sel) === key) pick(key); else side(); }, 'foldc') : null, ib('More', shortOf(key) + ' 메뉴', e => catMenu(e, key))); };
   const fold = (t, k, more) => h('div', { className: 'lab' }, h('button', { type: 'button', ariaExpanded: String(!set[k]), title: t + (set[k] ? ' 펼치기' : ' 접기'), onclick: () => { set[k] = !set[k]; keep(); side(); } }, h('span', {}, t), more ? null : h('span', { html: svg(set[k] ? 'Right' : 'Down', 14) })), more, more ? ib(set[k] ? 'Right' : 'Down', t + (set[k] ? ' 펼치기' : ' 접기'), () => { set[k] = !set[k]; keep(); side(); }, 'foldl') : null);
@@ -545,7 +550,7 @@ async function catMake(name) {   // 만들었거나 이미 있으면 true
 }
 async function past(n) {
   let l = await work(() => store.history(n)); if (!l) return; if (n.key) l = await Promise.all(l.map(async o => Md.locked(o.Text) ? { ...o, Text: await Lock.open(o.Text, n.key) ?? o.Text } : o)); if (!l.length) return toast('아직 수정기록이 없어요.');
-  const s = h('select', { ariaLabel: '언제의 내용' }, l.map((o, i) => h('option', { value: i }, new Date(o.Time).toLocaleString('ko-KR')))), v = h('div', { className: 'old' }), d = () => { v.innerHTML = Md.locked(l[s.value].Text) ? '다른 비밀번호로 잠근 내용이라 볼 수 없어요.' : Md.render(l[s.value].Text); }; s.onchange = d; d();
+  const s = h('select', { ariaLabel: '언제의 내용' }, l.map((o, i) => h('option', { value: i }, new Date(o.Time).toLocaleString('ko-KR')))), v = h('div', { className: 'old' }), d = () => { v.innerHTML = Md.locked(l[s.value].Text) ? '다른 비밀번호로 잠근 내용이라 볼 수 없어요.' : Md.render(l[s.value].Text); pictures(v); }; s.onchange = d; d();
   const ok = await box('수정기록', h('div', {}, s, v), [['닫기', null], ...store.readOnly(n) ? [] : [['이 내용으로 되돌리기', () => Md.locked(l[s.value].Text) ? undefined : true, 1]]], 1);
   if (ok) { n.kept = false; edited(n, Md.fixLinks(l[s.value].Text, catOf(n.name))); show(n, 1); }
 }
@@ -696,7 +701,7 @@ function pane() {
       rect: k => { const s = getComputedStyle(ta), b = ta.getBoundingClientRect(), m = h('div', { style: `position:fixed;visibility:hidden;white-space:pre-wrap;overflow-wrap:break-word;box-sizing:border-box;left:${b.left}px;top:${b.top - ta.scrollTop}px;width:${ta.clientWidth}px;font:${s.font};padding:${s.padding}` }, ta.value.slice(0, ta.selectionStart - k)), i = h('span', {}, '#'); m.append(i); document.body.append(m); const r = i.getBoundingClientRect(); m.remove(); return r; } }; tagHelp({ h }, where, usedTags); docHelp(where, n, true);
   }
   else {
-    editor = new Editor(doc, { change: t => { edited(n, t); }, attach, open: tap }); editor.draw = pictures; doc.setAttribute('aria-label', '글'); doc.setAttribute('role', 'textbox'); doc.setAttribute('aria-multiline', 'true'); editor.onfold = k => folded(n, k); editor.set(bodyOf(n), foldsOf(n)); body.append(doc); pictures(doc); const ed = editor; tagHelp({ h }, ed.asTags, usedTags); const askDoc = docHelp(ed.asTags, n);
+    editor = new Editor(doc, { change: t => { edited(n, t); }, attach, open: tap }); editor.draw = pictures; editor.toobig = () => sure('표가 너무 커요', '칸이 너무 많아 표로 넣으면 메모가 느려져요. 필요한 부분만 복사하거나, 클립 단추로 엑셀 파일을 붙여 주세요.', '확인'); doc.setAttribute('aria-label', '글'); doc.setAttribute('role', 'textbox'); doc.setAttribute('aria-multiline', 'true'); editor.onfold = k => folded(n, k); editor.set(bodyOf(n), foldsOf(n)); body.append(doc); pictures(doc); const ed = editor; tagHelp({ h }, ed.asTags, usedTags); const askDoc = docHelp(ed.asTags, n);
     const t = (icon, tip, go, cls = '', k) => { const b = ib(icon, tip, go, cls); b.onpointerdown = e => e.preventDefault(); if (k) b.style.setProperty('--k', k); return b; }, need = r => { if (r === false) toast('먼저 꾸밀 글자를 골라 주세요.'); };
     // 색을 고르는 단추: 누르면 색과 지우기가 나온다. 고른 글자가 풀리지 않게 초점은 글에 둔다.
     const pens = (icon, tip, key, k, list) => t(icon, tip, e => {
@@ -704,7 +709,7 @@ function pane() {
       menu(e, list.map(([name, v = null, c]) => { const b = h('button', { role: 'menuitem', onclick: () => { shut(); ed.style(key, v); } }, h('i', { className: 'dot1' + (c ? '' : ' none1'), style: c ? 'background:' + c : '' }), name); b.onpointerdown = e => e.preventDefault(); return b; }), 1);
     }, 'hl', k);
     const pick = accept => h('input', { type: 'file', multiple: true, accept, hidden: true, onchange: e => { ed.files([...e.target.files]); e.target.value = ''; } }), file = pick(''), pic = pick('image/*');
-    const sheet = async (old, t) => { const md = await tableBox(t, old == null); if (md && editor === ed) ed.putTable(old, md); };
+    const sheet = async (old, t) => { const md = await tableBox(t, old == null); if (md && open === n) editor?.putTable(old, md); };
     const link = ed.onlink = async () => { const k = ed.linkNow(), r = await linkBox(k.name, k.url); if (r && editor === ed) ed.putLink(k, r.name, r.url); };
     doc.addEventListener('dblclick', e => { const x = e.target.closest('.atom.table')?.dataset.x; if (x) sheet(x, Md.grid(x)); });
     doc.addEventListener('click', e => { const l = e.target.closest('.atom.table') && e.target.closest('.l'); if (l) ed.put([[...doc.children].indexOf(l), 1]); });
@@ -803,12 +808,12 @@ async function scrapBox(x) {
   const where = lab('주소', f.url), more = h('button', { className: 'pill', type: 'button', onclick: () => { more.hidden = true; where.hidden = false; f.url.focus(); } }, '+ 주소 넣기'); where.hidden = pics.length > 0 && !url; more.hidden = !where.hidden; f.text.classList.toggle('low', pics.length > 0 && !text);
   // 폰 앱은 여기서 아카이브로 바꿀 수 있다. 웹은 다른 사이트를 읽을 수 없어 크롬 확장앱이 한다
   const ways = window.readPage && !pics.length ? h('div', { className: 'ways' }, h('button', { className: 'pill on', type: 'button', ariaPressed: 'true' }, '스크랩'), h('button', { className: 'pill', type: 'button', ariaPressed: 'false', onclick: e => {
-    const u = f.url.value.trim(); if (!/^https?:\/\/\S+$/i.test(u)) { toast('아카이브할 주소를 먼저 넣어 주세요.'); return f.url.focus(); } e.currentTarget.closest('.box').done({ whole: u });
+    const u = f.url.value.trim(); if (!/^https?:\/\/\S+$/i.test(u) || !URL.canParse(u)) { toast('아카이브할 주소를 먼저 넣어 주세요.'); return f.url.focus(); } e.currentTarget.closest('.box').done({ whole: u });
   } }, '아카이브 (본문 통째로)')) : null;
   const md = await box('스크랩', h('div', { className: 'long1' }, ways, shows.el, look, where, more, dup.el, lab('제목', f.title), hint, lab('내용', f.text), f.cat.el, lab('태그', f.tags), chips),
     [['그만두기', null], ['저장', async () => {
       const u = f.url.value.trim(), t = f.title.value.trim().replace(/\s+/g, ' '), b = f.text.value.trim(); if (!u && !t && !b && off.size === pics.length) { toast('저장할 내용이 없어요.'); return; }
-      if (u && !/^https?:\/\/\S+$/i.test(u)) { toast('주소는 https:// 로 시작해야 해요.'); return; }
+      if (u && !/^https?:\/\/\S+$/i.test(u)) { toast('주소는 https:// 로 시작해야 해요.'); return; } if (u && !URL.canParse(u)) { toast('주소가 잘못된 것 같아요. 다시 확인해 주세요.'); return; }
       const c = f.cat.get(); if (!c || !await allOk(pics, off)) return;
       const known = u && store.cards.get(Store.link('x', u).slice(4, -1)) || store.cards.get(u), T = t || (known && !/^https?:/i.test(known.Title) ? known.Title : ''), safeT = Md.write([{ kind: 'head', pre: '# ', segs: [{ t: T || (u ? new URL(u).hostname : b.split('\n')[0].slice(0, 40)) || '스크랩' }] }]);
       const tags = f.tags.value.split(/[\s,#]+/).map(k => k.replace(/[^\p{L}\p{M}\p{N}_/-]/gu, '')).filter(k => /\p{L}/u.test(k)).map(k => '#' + k).join(' ');

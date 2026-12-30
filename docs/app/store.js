@@ -494,7 +494,7 @@ class Store {
     const h = this.dirs.get(Names.history + '/' + old); if (h) await this.drive.move(h, now, h.parents[0]);
     const swap = m => { for (const k of Object.keys(m)) if (k.includes('/') && catOf(k) === old) { m[now + '/' + leafOf(k)] = m[k]; delete m[k]; } };
     await this.edit(Names.born, swap); await this.edit(Names.color, swap);
-    this.cats = this.cats.map(c => c === old ? now : c);
+    this.cats = this.cats.map(c => c === old ? now : c); this.onmoved?.(old, now);
   }
   renameCat(old, name) {
     return this.run(async () => {

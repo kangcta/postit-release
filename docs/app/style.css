@@ -44,7 +44,11 @@ svg{width:20px;height:20px;fill:currentColor;flex:none;display:block}
 .main{background:var(--main);border:1px solid var(--line);border-bottom:0;display:flex;flex-direction:column;overflow:hidden}
 .top{display:flex;align-items:center;gap:8px;padding:12px 16px 8px}
 .top h1{font-size:20px;line-height:1.3;margin:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bar{display:flex;gap:6px;padding:0 16px 8px;overflow-x:auto;scrollbar-width:none}
+.bar{display:flex;align-items:flex-start;flex-wrap:wrap;gap:0 6px;padding:0 16px 8px}
+.pills{flex:1 1 0;display:flex;flex-wrap:wrap;gap:6px;height:31px;overflow:hidden}.pills>*{height:31px}.moreTags{flex:none;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;order:1;height:31px;padding:0 8px;border-radius:8px;font-size:13.5px;color:var(--dim)}.moreTags:hover{background:var(--hover)}
+@media(hover:none){.bar:not(.wide) .pills{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}}
+.bar.wide .pills{flex:0 0 100%;order:2;height:auto;max-height:105px;overflow-y:auto;overscroll-behavior:contain}
+.bar .tagFind{display:none}.bar.wide .tagFind{display:flex;flex:1;margin:0 0 7px;height:36px}.tagFind .no1{display:none;flex:none;font-size:13.5px;color:var(--dim)}.tagFind.none1 .no1{display:block}
 .bar:empty{display:none}
 .pill{background:var(--pill);border-radius:99px;padding:5px 12px;font-size:13.5px;white-space:nowrap;flex:none}
 .pill:hover{background:var(--pick)}.pill.on{background:#5F5A4E;color:#fff}.pill.day{background:var(--teal);color:#fff}
@@ -52,7 +56,7 @@ svg{width:20px;height:20px;fill:currentColor;flex:none;display:block}
 .pill .num{color:#0B7285;margin-left:3px}.dark .pill .num{color:#35C8DC}.pill.on .num{color:#B5F1F9!important}
 .find{display:flex;align-items:center;gap:8px;background:var(--field);border:1px solid var(--line);border-radius:9px;padding:0 10px;margin:0 16px 10px;height:42px}
 .find input{min-width:0;text-overflow:ellipsis;flex:1;border:0;background:none;outline:0;height:100%;font-size:16px}
-.find input::-webkit-search-cancel-button{display:none}.wipe{border:0;background:none;color:var(--dim);font-size:22px;line-height:1;width:34px;height:38px;margin-right:-8px;cursor:pointer}.find input:placeholder-shown+.wipe{display:none}
+.find input::-webkit-search-cancel-button{display:none}.wipe{border:0;background:none;color:var(--dim);font-size:22px;line-height:1;width:34px;height:38px;margin-right:-8px;cursor:pointer}.find input:placeholder-shown~.wipe{display:none}
 .find input::placeholder{text-overflow:ellipsis}@media(max-width:479px){.find input::placeholder{font-size:14px}}
 .list{flex:1;overflow-y:auto;padding:4px 16px 90px}
 .list.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;align-content:start}

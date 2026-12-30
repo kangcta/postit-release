@@ -207,7 +207,7 @@ function sided() {
 }
 function dark() { set.dark = !set.dark; keep(); theme(); const b = document.querySelector('.sun'); if (b) b.innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); }
 const theme = () => document.documentElement.classList.toggle('dark', set.dark);
-function pick(k) { if (k !== sel) lookKind = ''; sel = k; chosen = null; picks = []; document.querySelector('.shell').classList.remove('open'); draw(); document.querySelector('.list').scrollTop = 0; }
+function pick(k) { if (k !== sel) lookKind = ''; sel = k; chosen = null; picks = []; tagWide = false; document.querySelector('.shell').classList.remove('open'); draw(); document.querySelector('.list').scrollTop = 0; }
 const inCat = n => sel.startsWith(TagKey) ? tagsOf(n).some(t => low(t) === low(sel.slice(2))) : sel === '?tasks' ? n.todo : sel === '*' || sel[0] === '?' ? true : sel === '' ? !catOf(placeOf(n)) && !n.todo : catOf(placeOf(n)) === sel || topOf(catOf(placeOf(n))) === sel;
 const dayKey = t => { const d = new Date(t); return d.getFullYear() * 1e4 + d.getMonth() * 100 + d.getDate(); };
 const tags1 = new WeakMap(), tagsOf = n => { const t = seen(n); let k = tags1.get(n); if (k?.t !== t) tags1.set(n, k = { t, l: Md.tags(t) }); return k.l; };   // 글이 그대로면 다시 찾지 않는다
@@ -314,8 +314,29 @@ function catMenu(e, c) {
     ['카테고리 삭제 (문서는 미분류로)', async () => { if (await sure(`'${shortOf(c)}' 카테고리를 삭제할까요?`, "안에 있는 문서는 지워지지 않고 '미분류'로 옮겨져요." + (store.tree().some(x => topOf(x) === c) ? ' 서브 카테고리와 그 안의 문서는 그대로 남고, 밖으로 나와요.' : ''), '삭제')) { await work(() => store.dropCat(c), '옮기는 중'); if (sel === c) pick('*'); } }]]);
 }
 
+// ---- 문서 목록 위의 태그 줄: 평소에는 한 줄, "더보기"로 펼쳐도 세 줄까지만 보이고 나머지는 그 안에서 내려 본다. PC용 Overview.cs의 FitPills와 같다 ----
+let tagWide = false, tagWord = null; const tagSize = new ResizeObserver(() => fitTags());
+const tagFind = h('div', { className: 'find tagFind', html: svg('Search', 16) });
+function setWide(on) { tagWide = on; tagWord.value = ''; fitTags(); const p = document.querySelector('.pills'); if (p) p.scrollTop = p.scrollLeft = 0; if (on && matchMedia('(hover:hover)').matches) tagWord.focus(); }
+function fitTags() {
+  const bar = document.querySelector('.bar'), box = bar?.querySelector('.pills'); if (!box) return; const more = bar.querySelector('.moreTags'), all = [...box.children], q = tagWord.value.trim().replace(/^#/, '');
+  const at = [box.scrollTop, box.scrollLeft]; for (const b of all) b.hidden = false; bar.classList.remove('wide'); more.hidden = true; const over = box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > box.clientHeight + 1, wide = over && tagWide;
+  more.hidden = !over; bar.classList.toggle('wide', wide); let none = false;
+  if (wide && q) { for (const b of all) b.hidden = b.dataset.tag != null && TagFind.fit(b.dataset.tag, q) < 0; none = !all.some(b => b.dataset.tag != null && !b.hidden); }
+  tagFind.classList.toggle('none1', none); [box.scrollTop, box.scrollLeft] = at;
+  // 접혀서 안 보이는 고른 태그는 단추에 이름을 적어 준다
+  const r = box.getBoundingClientRect(), hid = over && !wide ? all.filter(b => { const x = b.getBoundingClientRect(); return b.classList.contains('on') && b.dataset.tag != null && (x.top > r.bottom - 5 || x.right > r.right + 5 || x.left < r.left - 5); }) : [];
+  more.textContent = wide ? '접기' : hid.length ? `더보기 (#${hid[0].dataset.tag}${hid.length > 1 ? ' 외 ' + (hid.length - 1) : ''})` : '더보기'; more.ariaExpanded = String(wide);
+}
+tagWord = h('input', { type: 'search', ariaLabel: '태그 찾기', placeholder: '태그 찾기', enterKeyHint: 'search', oninput: () => { fitTags(); document.querySelector('.pills').scrollTop = 0; }, onkeydown: e => {
+  if (e.isComposing) return;
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (tagWord.value) { tagWord.value = ''; fitTags(); } else setWide(false); }
+  if (e.key === 'Enter' && tagWord.value.trim().replace(/^#/, '')) { e.preventDefault(); document.querySelector('.pills [data-tag]:not([hidden]):not(.on)')?.click(); tagWord.select(); }
+} });
+tagFind.append(tagWord, h('span', { className: 'no1' }, '없는 태그예요'), h('button', { type: 'button', className: 'wipe', title: '지우기', ariaLabel: '지우기', onclick: () => { tagWord.value = ''; fitTags(); tagWord.focus(); } }, '×'));
+
 function main() {
-  const el = document.querySelector('.main'), was = el.querySelector('.list')?.scrollTop || 0, input = el.querySelector('.find input'), focus = input && document.activeElement === input;
+  const el = document.querySelector('.main'), was = el.querySelector('.list')?.scrollTop || 0, input = el.querySelector('.find input'), focus = input && document.activeElement === input, tagIn = document.activeElement === tagWord, pillsWas = el.querySelector('.pills'), pillsAt = [pillsWas?.scrollTop || 0, pillsWas?.scrollLeft || 0];
   const trash = sel === '?trash', name = sel === '*' ? '전체' : sel === '' ? '미분류' : trash ? '휴지통' : sel === '?alarm' ? '알람' : sel === '?look' ? '빠른보기' : sel === '?tasks' ? 'Google Tasks' : sel.startsWith(TagKey) ? '#' + sel.slice(2) : sel;
   const top = chosen ? pickBar() : h('header', { className: 'top' }, ib('Bullets', '카테고리', () => document.querySelector('.shell').classList.add('open'), 'menuBtn'), ib(set.fold ? 'MenuOpen' : 'MenuShut', '왼쪽 메뉴 접기', () => { set.fold = !set.fold; keep(); document.querySelector('.shell').classList.toggle('fold', set.fold); main(); }, 'foldBtn'), h('h1', {}, name),
     trash ? store.bin.length ? h('button', { className: 'pill', onclick: async () => { if (await sure(`휴지통의 문서 ${store.bin.length}개를 모두 비울까요?`, '비운 문서는 구글드라이브의 휴지통에 30일 동안 남아 있어요.', '비우기')) work(() => store.purge(store.bin), '비우는 중'); } }, '비우기') : null
@@ -323,15 +344,16 @@ function main() {
     h('button', { className: 'sideBtn', type: 'button', role: 'switch', onclick: () => { set.side = !set.side; keep(); if (!set.side && open) close(); sided(); }, html: svg('Side', 20) + '<i></i>' }));
   const tags = new Map(); if (!trash && sel !== '?alarm' && sel !== '?look') for (const n of store.notes.filter(inCat)) for (const t of tagsOf(n)) { const k = low(t); tags.has(k) ? tags.get(k)[1]++ : tags.set(k, [t, 1]); }
   const voices = sel === VoiceCat ? store.notes.filter(voiceLoose) : [];
-  const bar = h('div', { className: 'bar' }, sel === '?tasks' ? [h('button', { className: 'pill new2', onclick: newTodo }, '+ 할일 문서 만들기'), ...tasks.accounts.map(e => h('button', { className: 'pill', onclick: v => menu(v, [[TaskLogin.has(e) ? '다시 로그인' : '다시 연결', () => todo.signIn(e)], ['이 아이디 로그아웃', async () => { if (!tasks.ops.some(o => o.email === e) || await sure('아직 구글에 보내지 못한 할일이 있어요', '로그아웃하면 그 내용은 사라져요.', '그래도 로그아웃')) tasks?.signOut(e); }]]) }, e + (TaskLogin.has(e) ? '' : ' (연결 끊김)')))] : null, sel === VoiceCat && voices.length ? h('button', { className: 'pill new2', title: '미분류에 있는 음성 메모를 이 칸으로 옮겨요', onclick: () => sendMany(voices, VoiceCat) }, `미분류의 음성 메모 ${voices.length}개 가져오기`) : null, day ? h('button', { className: 'pill day', onclick: () => { day = null; draw(); } }, `${Math.floor(day / 100) % 100 + 1}월 ${day % 100}일 ×`) : null,
-    [...tags.values()].filter(t => !sel.startsWith(TagKey) || low(t[0]) !== low(sel.slice(2))).sort((a, b) => b[1] - a[1]).map(([t, n]) => { const on = picks.some(p => low(p) === low(t)); return h('button', { className: 'pill' + (on ? ' on' : ''), ariaPressed: String(on), onclick: () => { picks = on ? picks.filter(p => low(p) !== low(t)) : [...picks, t]; main(); } }, '#' + t + ' ', h('b', { className: 'num' }, n)); }));
+  const pills = h('div', { className: 'pills' }, sel === '?tasks' ? [h('button', { className: 'pill new2', onclick: newTodo }, '+ 할일 문서 만들기'), ...tasks.accounts.map(e => h('button', { className: 'pill', onclick: v => menu(v, [[TaskLogin.has(e) ? '다시 로그인' : '다시 연결', () => todo.signIn(e)], ['이 아이디 로그아웃', async () => { if (!tasks.ops.some(o => o.email === e) || await sure('아직 구글에 보내지 못한 할일이 있어요', '로그아웃하면 그 내용은 사라져요.', '그래도 로그아웃')) tasks?.signOut(e); }]]) }, e + (TaskLogin.has(e) ? '' : ' (연결 끊김)')))] : null, sel === VoiceCat && voices.length ? h('button', { className: 'pill new2', title: '미분류에 있는 음성 메모를 이 칸으로 옮겨요', onclick: () => sendMany(voices, VoiceCat) }, `미분류의 음성 메모 ${voices.length}개 가져오기`) : null, day ? h('button', { className: 'pill day', onclick: () => { day = null; draw(); } }, `${Math.floor(day / 100) % 100 + 1}월 ${day % 100}일 ×`) : null,
+    [...tags.values()].filter(t => !sel.startsWith(TagKey) || low(t[0]) !== low(sel.slice(2))).sort((a, b) => b[1] - a[1] || Names1.compare(a[0], b[0])).map(([t, n]) => { const on = picks.some(p => low(p) === low(t)); return h('button', { className: 'pill' + (on ? ' on' : ''), ariaPressed: String(on), 'data-tag': t, onclick: () => { picks = on ? picks.filter(p => low(p) !== low(t)) : [...picks, t]; main(); } }, '#' + t + ' ', h('b', { className: 'num' }, n)); }));
+  const bar = h('div', { className: 'bar' }, pills.children.length ? [tagFind, h('button', { type: 'button', className: 'moreTags', onclick: () => setWide(!tagWide) }), pills] : null);
   // 검색 칸은 늘 보인다(사용자 결정). 다시 그려도 치던 칸을 그대로 쓴다
   const word = input || h('input', { type: 'search', ariaLabel: '검색', value: query, enterKeyHint: 'search', oninput: e => { query = e.target.value; list(); }, onkeydown: e => { if (e.key === 'Enter' && !e.isComposing) e.target.blur(); } });
   if (word.value !== query) word.value = query;
   word.placeholder = (sel === '?look' ? '이름, 링크, 그림, PDF' : '제목, 내용, 태그, 그림, PDF') + (innerWidth < 480 ? ' 찾기' : ' 속 글자 찾기');
   const find = h('div', { className: 'find', html: svg('Search', 18) }); find.append(word, h('button', { type: 'button', className: 'wipe', title: '지우기', ariaLabel: '지우기', onclick: () => { word.value = query = ''; list(); } }, '×'));
   const box1 = h('div', { className: 'list' });
-  el.replaceChildren(h('div', { className: 'again', hidden: state !== 'login' }, h('span', {}, '구글 연결 시간이 끝났어요.'), h('button', { onclick: reconnect }, '다시 연결')), top, find, bar, box1); sided(); list(); box1.scrollTop = was; if (focus) input.focus();
+  el.replaceChildren(h('div', { className: 'again', hidden: state !== 'login' }, h('span', {}, '구글 연결 시간이 끝났어요.'), h('button', { onclick: reconnect }, '다시 연결')), top, find, bar, box1); sided(); list(); box1.scrollTop = was; if (focus) input.focus(); tagSize.disconnect(); if (pills.isConnected) { [pills.scrollTop, pills.scrollLeft] = pillsAt; fitTags(); [pills.scrollTop, pills.scrollLeft] = pillsAt; tagSize.observe(bar); if (tagIn && bar.classList.contains('wide')) tagWord.focus(); }
 }
 function list() {
   if (sel === '?look') return looks();

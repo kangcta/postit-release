@@ -543,6 +543,7 @@ class Store {
     const h = this.dirs.get(Names.history + '/' + old); if (h) await this.drive.move(h, now, h.parents[0]);
     const swap = m => { for (const k of Object.keys(m)) if (k.includes('/') && catOf(k) === old) { m[now + '/' + leafOf(k)] = m[k]; delete m[k]; } };
     await this.edit(Names.born, swap); await this.edit(Names.color, swap);
+    for (const n of this.notes) if (!n.id && catOf(n.name) === old) n.name = join(now, leafOf(n.name));   // 열어만 두고 아직 적지 않은 새 문서. 옛 이름으로 두면 적을 때 옛 카테고리가 되살아난다
     this.cats = this.cats.map(c => c === old ? now : c); this.onmoved?.(old, now);
   }
   renameCat(old, name) {

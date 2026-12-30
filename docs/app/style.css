@@ -58,7 +58,7 @@ svg{width:20px;height:20px;fill:currentColor;flex:none;display:block}
 .list.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;align-content:start}
 .card{content-visibility:auto;contain-intrinsic-size:auto 224px;height:224px;border-radius:8px;border:1px solid #0002;color:#282828;display:flex;flex-direction:column;overflow:hidden;cursor:pointer;position:relative;text-align:left}
 .card.on,.row.on{box-shadow:0 0 0 2.5px var(--blue)}
-.card .t{display:flex;align-items:center;gap:4px;padding:7px 6px 7px 12px;font-weight:700;min-height:38px}
+.card .t{display:flex;align-items:center;gap:4px;padding:7px 6px 7px 12px;font-weight:700;min-height:42px}
 .card .t b,.row .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card .v{flex:1;overflow:hidden;padding:8px 12px;font-size:13px;pointer-events:none}
 .hit{flex:none;display:block;border:0;border-radius:6px;background:#FFE9A8;color:#282828;font:inherit;font-size:13px;line-height:1.45;text-align:left;padding:5px 9px;cursor:pointer;overflow:hidden}.hit:hover{background:#FFDF85}.hit b{color:#7A4E00}

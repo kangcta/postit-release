@@ -7,6 +7,9 @@ const Names = {
 const MaxText = 1000000;   // 이보다 큰 글 파일은 읽지 않는다(PC용 Store.cs와 같게). 열려 있던 문서는 커져도 그대로 둔다
 const OURS = ['images', 'files', '포스트잇_이미지', '싱크메모_첨부파일'], SEP = ' › ';
 const catOf = n => n.includes('/') ? n.slice(0, n.lastIndexOf('/')) : '', leafOf = n => n.slice(n.lastIndexOf('/') + 1), join = (c, l) => c ? c + '/' + l : l;
+const VoiceCat = '음성 메모';   // 녹음한 메모가 처음 들어가는 카테고리(보통 폴더). 화면에서는 Google Tasks 아래에 따로 보인다. PC용은 SubCat.Voice
+// 아직 카테고리에 넣지 않은 음성 메모인지: 폰이 녹음한 파일을 가리키는 글(PC용은 SubCat.Said)
+const voiceLoose = n => !n.todo && !catOf(placeOf(n)) && /\]\(files\/녹음(?:%20| )\d{4}-\d\d-\d\d(?:%20| )\d{6}\.m4a\)/.test(n.text);
 const topOf = c => { const i = c.indexOf(SEP); return i <= 0 ? '' : c.slice(0, i); }, shortOf = c => topOf(c) ? c.slice(topOf(c).length + SEP.length) : c;
 const Temp = /^메모 \d{4}-\d\d-\d\d \d{6}( \d+)?$/;   // 아직 제목이 없는 메모의 이름
 const stamp = d => d.toISOString().slice(0, 19) + 'Z';
@@ -192,7 +195,7 @@ class Store {
   // ---- 쓰기 ----
   async dirId(p) {
     if (this.dirs.has(p)) return this.dirs.get(p).id;
-    const d = await this.drive.dir(leafOf(p), await this.dirId(catOf(p))); this.dirs.set(p, d);
+    const d = await this.drive.dir(leafOf(p), await this.dirId(catOf(p))); this.dirs.set(p, d); if (p === VoiceCat && !this.cats.includes(p)) this.cats.push(p);
     // PC용은 이 표시가 없는 images, files를 카테고리로 볼 수 있다
     if (p === 'images' || p === 'files') this.files.set(p + '/' + Names.mark, await this.drive.put('싱크메모가 문서에 붙인 그림과 파일을 모아 두는 폴더예요. 이 파일은 지우지 마세요.\r\n', { name: Names.mark, parent: d.id, type: 'application/octet-stream' }));
     return d.id;
@@ -485,7 +488,7 @@ class Store {
   async _order() { await this.edit(Names.order, () => this.tree().filter(c => this.cats.includes(c)), []); }
   addCat(name, top) {
     return this.run(async () => {
-      const c = top ? top + SEP + name : name; if (this.cats.some(x => low(x) === low(c))) throw new Error('같은 이름의 카테고리가 있어요.');
+      const c = top ? top + SEP + name : name; if (c === VoiceCat) throw new Error('음성 메모 칸은 Google Tasks 아래에 이미 있어요.'); if (this.cats.some(x => low(x) === low(c))) throw new Error('같은 이름의 카테고리가 있어요.');
       await this.dirId(c); this.cats.push(c); await this._order(); this.changed(); return c;
     });
   }
@@ -498,7 +501,7 @@ class Store {
   }
   renameCat(old, name) {
     return this.run(async () => {
-      const now = topOf(old) ? topOf(old) + SEP + name : name; if (now === old) return;
+      const now = topOf(old) ? topOf(old) + SEP + name : name; if (now === old) return; if (now === VoiceCat) throw new Error('음성 메모 칸은 Google Tasks 아래에 이미 있어요.');
       if (this.tree().some(x => low(x) === low(now) && x !== old)) throw new Error('같은 이름의 카테고리가 있어요.');
       for (const n of this.notes) await this._save(n);
       for (const c of this.cats.filter(c => c === old || topOf(c) === old)) await this._renameCat(c, c === old ? now : now + SEP + shortOf(c));

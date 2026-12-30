@@ -64,7 +64,7 @@ svg{width:20px;height:20px;fill:currentColor;flex:none;display:block}
 .hit{flex:none;display:block;border:0;border-radius:6px;background:#FFE9A8;color:#282828;font:inherit;font-size:13px;line-height:1.45;text-align:left;padding:5px 9px;cursor:pointer;overflow:hidden}.hit:hover{background:#FFDF85}.hit b{color:#7A4E00}
 .card .hit{margin:0 8px;max-height:50px}.row .hit{justify-self:start;max-width:100%;margin:3px 0;text-overflow:ellipsis;white-space:nowrap}.unread{grid-column:1/-1;margin:4px 0 0;color:var(--dim);font-size:14px;text-align:center}
 @media(hover:hover) and (pointer:fine){.card .v{overflow-y:auto;overflow-x:hidden;pointer-events:auto;scrollbar-width:thin;scrollbar-color:#0006 transparent;outline:0}}
-.card .f{display:flex;gap:6px;font-size:12.5px;color:#0009;padding:5px 12px 7px;white-space:nowrap;overflow:hidden}
+.card .f{display:flex;gap:6px;font-size:12.5px;color:#0009;padding:5px 12px 7px;white-space:nowrap;overflow:hidden}.card .f .said{margin-left:auto;font-weight:700;color:#666}
 .card .big{margin:auto}.card .big svg{width:46px;height:46px}
 .mk{width:28px;height:28px;display:grid;place-items:center;border-radius:7px;flex:none}.mk:hover{background:#0002}
 .mk svg{width:18px;height:18px}.mk.star{color:#B87A00}.mk.ring{color:#D9423C}

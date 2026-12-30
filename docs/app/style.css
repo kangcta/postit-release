@@ -205,6 +205,7 @@ body:has(.long1) .toast{bottom:auto;top:16px}body:has(.newer) .toast{bottom:92px
 .hello h1{font-size:36px;line-height:1.1;margin:14px 0 6px}.hello p{margin:0 0 24px;font-size:17px}
 .hello .btn{display:block;width:100%;margin-top:10px;background:#fff8}.hello .btn.main1{background:#282828}
 .hello small{display:block;margin-top:22px;font-size:14px;line-height:1.6}.hello a{color:inherit}
+.hello .used{margin-top:26px;padding:16px 16px 18px;background:#fff8;border-radius:12px}.hello .used h2{font-size:17px;margin:0 0 6px}.hello .used p{font-size:15px;line-height:1.6;margin:0 0 6px}.hello .used .btn{background:#fff}.hello.first>div>small{margin-top:10px}.hello.first p,.hello.first small{word-break:keep-all;overflow-wrap:anywhere}
 .err{background:#fff;border-radius:9px;padding:10px 14px;margin:12px 0;color:#A3201B}
 
 .menuBtn{display:none!important}

@@ -102,21 +102,37 @@ function hello(err) {
     err ? h('div', { className: 'err', role: 'alert' }, err) : null,
     CONFIG.clientId ? h('button', { className: 'btn main1', onclick: signIn }, '구글 아이디로 로그인') : h('div', { className: 'err' }, '구글 로그인은 준비하는 중이에요.'),
     h('button', { className: 'btn', onclick: startDemo }, '연습용 메모로 둘러보기'),
-    h('small', {}, 'PC용 싱크메모와 같은 구글 아이디로 로그인하세요. 메모는 내 구글드라이브에만 저장되고, 싱크메모가 만든 파일만 볼 수 있어요. ', h('a', { href: 'https://memo.officeapplab.com/privacy.html', target: '_blank', rel: 'noopener' }, '개인정보처리방침')), maker('-yellow'))));
+    h('small', {}, '처음이어도 바로 쓸 수 있어요. PC용 싱크메모를 쓰고 있다면 같은 구글 아이디로 로그인하세요. 메모는 내 구글드라이브에만 저장되고, 싱크메모가 만든 파일만 볼 수 있어요. ', h('a', { href: 'https://memo.officeapplab.com/privacy.html', target: '_blank', rel: 'noopener' }, '개인정보처리방침')), maker('-yellow'))));
 }
 // 만든 곳의 로고. on: 바탕에 맞춘 것 ('' 밝은 바탕, '-dark' 어두운 바탕, '-yellow' 노란 바탕)
 const maker = on => h('div', { className: 'maker' }, h('img', { src: `icons/office${on}.png`, alt: 'Office App Lab' }));
 async function signIn() { try { await Login.ask(set.email); } catch (e) { return hello(e.message); } start(); }
 async function reconnect() { try { await Login.ask(set.email); } catch (e) { return toast(e.message); } if (await work(() => flush(), '맞추는 중') !== null) sync(); }
+const waiting = t => $.replaceChildren(h('main', { className: 'hello' }, h('div', {}, h('img', { src: 'icons/192.png', alt: '' }), h('p', { role: 'status' }, t))));
 async function start() {
-  demo = false; $.replaceChildren(h('main', { className: 'hello' }, h('div', {}, h('img', { src: 'icons/192.png', alt: '' }), h('p', { role: 'status' }, '메모를 가져오는 중이에요'))));
+  demo = false; waiting('메모를 가져오는 중이에요');
   const s = new Store(new GoogleDrive());
   try { set.email = await s.drive.email(); keep(); await s.scan(); }
   catch (e) {
     if (!(e instanceof DriveError || e instanceof NeedLogin || e.nofolder)) console.error(e);
-    return hello(e.nofolder ? `${set.email}의 구글드라이브에서 싱크메모를 찾지 못했어요. PC용 싱크메모에서 같은 아이디로 먼저 로그인했는지 확인해 주세요.` : e.message);
+    return e.nofolder ? first(s, await s.drive.binned().catch(() => false)) : hello(e.message);
   }
   enter(s);
+}
+// 드라이브에 싱크메모 폴더가 없다. 처음 온 사람이면 만들어 시작하고, PC용을 쓰던 사람이면 만들지 않고 까닭을 알려 준다. 어느 쪽인지는 사람이 고른다
+function first(s, binned) {
+  $.replaceChildren(h('main', { className: 'hello first' }, h('div', {},
+    h('img', { src: 'icons/192.png', alt: '' }), h('h1', {}, '반가워요!'), h('p', {}, B(set.email), '에는 아직 메모가 없어요. 처음이라면 바로 시작하세요.'),
+    h('button', { className: 'btn main1', type: 'button', onclick: async () => {
+      waiting('메모를 담을 곳을 만드는 중이에요');
+      try { await s.begin([firstNote(), 'blue']); } catch (e) { if (!(e instanceof DriveError || e instanceof NeedLogin)) console.error(e); return hello(e.message); }
+      enter(s);
+    } }, '처음이에요, 바로 시작하기'),
+    h('small', {}, "내 구글드라이브에 '싱크메모' 폴더를 만들고 메모를 거기에 저장해요."),
+    h('section', { className: 'used' }, h('h2', {}, '싱크메모를 쓰고 있었나요?'),
+      h('p', {}, binned ? "구글드라이브의 휴지통에 '싱크메모' 폴더가 있어요. 그 메모를 계속 쓰려면 드라이브의 휴지통에서 폴더를 복원한 뒤 다시 찾아보세요." : 'PC용 전체보기에서 왼쪽 맨 위의 사람 아이콘을 누르고 이 아이디로 먼저 로그인하세요. PC의 메모가 여기에도 나와요.'),
+      h('button', { className: 'btn', type: 'button', onclick: start }, '다시 찾아보기'),
+      h('button', { className: 'btn', type: 'button', onclick: () => { (Login.leave || Login.forget)(); set.email = ''; keep(); hello(); } }, '다른 아이디로 로그인')))));
 }
 async function startDemo() { demo = true; const s = new Store(new DemoDrive(demoFiles())); await s.scan(); enter(s); }
 function enter(s) {
@@ -922,6 +938,25 @@ function howTo() {
   box('스크랩하는 방법', h('div', { className: 'how' }, matchMedia('(hover:none)').matches ? [...phone, ...pc] : [...pc, ...phone]), close);
 }
 // PC용, 웹, 모바일 앱이 서로를 소개한다. 지금 쓰고 있는 것은 뺀다. PC용의 같은 글은 src/Guide.cs
+// 웹이나 폰에서 처음 시작한 사람에게 넣어 주는 안내 문서. PC용은 src/Guide.cs의 Devices(제목이 같아야 나중에 PC용을 설치해도 겹치지 않는다)
+// 한 번 만들어진 문서는 고쳐 줄 수 없으므로 새 버전이 나와도 그대로인 주소만 적는다. 웹과 폰에서 글이 같아야 한다(둘이 같은 때 시작하면 하나로 합친다)
+const firstNote = () => [
+  '# PC, 웹, 휴대폰에서 싱크메모 쓰기', '',
+  '싱크메모는 PC, 웹, 휴대폰에서 함께 쓸 수 있어요. **같은 구글 아이디**로 로그인하면 한 곳에서 적은 메모가 다른 곳에도 그대로 보여요.', '',
+  '## 먼저 해 보기', '',
+  '- **새 문서**: 더하기(+)를 누르고 적으면 돼요. 첫 줄이 제목이 되고, 적은 글은 저절로 저장돼요.',
+  '- **알람**: 문서의 종 모양을 누르고 시간을 정하면 그때 알려 줘요.',
+  '- **스크랩**: 사슬 모양을 누르고 인터넷 주소를 넣으면 링크가 메모로 저장돼요.', '',
+  '- [ ] 이 네모를 눌러 보세요', '',
+  '## 다른 기기에서도 쓰기', '',
+  `- **PC (윈도우)**: 메모를 바탕화면에 포스트잇처럼 붙여 둬요. [PC 버전 내려받기](${Get.pc})`,
+  '- PC에 설치한 뒤 전체보기 왼쪽 맨 위의 사람 아이콘에서 같은 아이디로 로그인하면 이 메모들이 그대로 나와요.',
+  `- **웹**: 설치하지 않고 어느 컴퓨터에서나 열어요. [웹 버전 열기](${Get.web})`,
+  Get.phone ? `- **휴대폰 (안드로이드)**: [휴대폰 앱 받기](${Get.phone})` : `- **휴대폰 (안드로이드)**: 준비 중이에요. 나오면 [여기](${Get.guide}#phone)에서 받을 수 있어요.`,
+  '- 휴대폰 앱에서는 말한 것을 글로 적어 주는 **음성 메모**와, 보던 글을 "공유"로 저장하는 것도 돼요.', '',
+  '## 더 알아보기', '',
+  `그림으로 보는 설명은 [사용 설명서](${Get.guide})에 있어요.`, '',
+  '다 읽었으면 이 메모는 지워도 돼요. 다시 생기지 않아요.', ''].join('\n');
 const Others = CONFIG.app ? 'PC와 웹에서도 쓰기' : 'PC와 모바일에서도 쓰기';
 function others() {
   const one = (t, say, ...more) => h('section', {}, h('h3', {}, t), h('p', {}, say), ...more);
@@ -945,7 +980,7 @@ theme();
 (async () => {
   if ('serviceWorker' in navigator && !CONFIG.app && !CONFIG.demo && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });
   scrap = await incoming().catch(() => null);
-  addEventListener('hashchange', async () => { const x = await incoming(); if (!x) return; if (store) scrapBox(x); else { scrap = x; if (CONFIG.clientId && document.querySelector('.hello')) hello(Later); } });
+  addEventListener('hashchange', async () => { const x = await incoming(); if (!x) return; if (store) scrapBox(x); else { scrap = x; if (CONFIG.clientId && document.querySelector('.hello:not(.first)')) hello(Later); } });
   if (CONFIG.demo) return startDemo();
   if (CONFIG.clientId) Login.load().catch(e => hello(e.message));
   addEventListener('pagehide', () => todoView?.leave());

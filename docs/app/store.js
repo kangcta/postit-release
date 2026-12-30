@@ -79,13 +79,15 @@ class Store {
   again = Infinity;
   async _scan(from) {
     const mark = await this.drive.mark(), token = from ?? mark; this.again = this.ready ? this.again > Date.now() ? this.again : Infinity : Date.now() + 60000;
-    const all = await this.drive.list();
-    const kids = new Map(); all.sort((a, b) => a.createdTime < b.createdTime ? -1 : a.createdTime > b.createdTime ? 1 : a.id < b.id ? -1 : 1);
-    for (const i of all) { const p = i.parents?.[0]; if (p) kids.has(p) ? kids.get(p).push(i) : kids.set(p, [i]); }
-    // 표시(appProperties)가 있는 폴더가 먼저다. 안 보이면 이름으로 찾는다.
-    const isDir = i => i.mimeType === FOLDER, ids = new Set(all.map(i => i.id));
-    const root = all.find(i => isDir(i) && i.appProperties?.thync) || all.find(i => isDir(i) && i.name === '싱크메모' && !ids.has(i.parents?.[0]));
-    if (!root) { const e = new Error('nofolder'); e.nofolder = true; throw e; }
+    let all, kids; const isDir = i => i.mimeType === FOLDER, look = async () => {
+      all = await this.drive.list(); kids = new Map(); all.sort((a, b) => a.createdTime < b.createdTime ? -1 : a.createdTime > b.createdTime ? 1 : a.id < b.id ? -1 : 1);
+      for (const i of all) { const p = i.parents?.[0]; if (p) kids.has(p) ? kids.get(p).push(i) : kids.set(p, [i]); }
+      return all.filter(i => isDir(i) && i.appProperties?.thync);
+    };
+    // 표시(appProperties)가 있는 폴더가 먼저다. 안 보이면 이름으로 찾는다. 둘 이상이면 먼저 만든 것에 모은다
+    let roots = await look(); if (roots.length > 1 && await this._gather(roots, kids)) roots = await look();
+    const ids = new Set(all.map(i => i.id)), root = roots[0] || all.find(i => isDir(i) && i.name === '싱크메모' && !ids.has(i.parents?.[0]));
+    if (!root) { this.token = token; const e = new Error('nofolder'); e.nofolder = true; throw e; }   // token: 다음에 찾을 때 그사이 생긴 폴더를 놓치지 않게
     this.files = new Map(); this.dirs = new Map([['', root]]);
     const walk = (d, at) => {
       for (const i of kids.get(d.id) || []) {
@@ -121,6 +123,46 @@ class Store {
     this.notes = next; this._flux(); for (const n of [...this.notes]) await this._reopen(n);
     this.bin = gone.map(([p, i]) => { const leaf = leafOf(p).slice(0, -3), [from, color, born] = (this.trashInfo[leaf] || leaf).split('\n'); return { leaf, from, color: color || null, born: born || null, text: this.texts.get(i.id).text, item: i, path: p }; }).sort((a, b) => a.item.modifiedTime < b.item.modifiedTime ? 1 : -1); this._flux();
     this.token = token; this.ready = true; this.changed(); this.findCards();
+  }
+  // ---- 처음 쓰는 사람 ----
+  // 저장 폴더를 만들고 안내 문서(guide: [글, 색])를 넣는다. 반드시 사람이 "처음"이라고 누른 뒤에만 부른다: 폴더가 안 보이는 까닭이 여럿이라(PC용이 드라이브 앱 폴더에 저장하는 경우, 다른 아이디) 혼자 정하면 안 된다
+  // 그사이 다른 기기가 만들었으면 그것을 쓴다. 거의 같은 때 둘이 만들었으면 _scan이 먼저 만든 쪽으로 모은다
+  begin(guide) {
+    return this.run(async () => {
+      const again = async () => { const c = await this.drive.changes(this.token); await this._scan(c.token); };
+      try { return await again(); } catch (e) { if (!e.nofolder) throw e; }
+      const mine = await this.drive.dir('싱크메모', 'root', { thync: 'root' }); await again();
+      if (!guide || this.dirs.get('').id !== mine.id || this.notes.length || this.bin.length) return;
+      const n = this.create('', guide[0]); n.own = guide[1]; try { await this._save(n); } catch (e) { if (e instanceof NeedLogin) throw e; }   // 못 올렸으면 적던 글처럼 남아 다음에 올라간다
+    });
+  }
+  // 두 기기가 거의 같은 때 처음 시작해서 폴더가 둘이 된 경우. 규칙은 PC용 Cloud.cs의 Merge와 같다. 옮긴 것이 있으면 true
+  // 목록은 늦을 수 있으므로 하나씩 지금 모습을 물어보고 옮긴다. 비운 폴더는 한동안 두었다가 치운다: 다른 기기가 아직 거기에 적고 있을 수 있다
+  async _gather(roots, kids) {
+    const live = []; for (const r of roots) if (await this.drive.find(r.id)) live.push(r);
+    let any = live.length < roots.length; for (const r of live.slice(1)) any = await this._pour(r, live[0], kids) || any; return any;
+  }
+  async _pour(from, to, kids) {
+    const left = kids.get(from.id) || [], isDir = i => i.mimeType === FOLDER, key = i => (isDir(i) ? '/' : '') + low(i.name), have = new Map(); let any = false;
+    for (const i of kids.get(to.id) || []) if (!have.has(key(i))) have.set(key(i), i);
+    if (!left.length && Date.now() - Date.parse(from.createdTime) > 6e5) { await this.drive.trash(from.id); return true; }
+    for (const x of left) {
+      const i = await this.drive.find(x.id); if (i?.parents?.[0] !== from.id) continue;
+      let was = have.get(key(i)); if (was && !isDir(i)) was = await this.drive.find(was.id);
+      if (!was) have.set(key(i), await this.drive.move(i, i.name, to.id));
+      else if (isDir(i)) { any = await this._pour(i, was, kids) || any; continue; }
+      else if (was.md5Checksum === i.md5Checksum) await this.drive.trash(i.id);
+      else if (/\.json$/i.test(i.name)) {   // 색, 만든 시각처럼 함께 쓰는 파일은 합친다. 둘 다 있는 것은 먼저 만든 쪽
+        let a, b; try { a = JSON.parse(await this.text(was)); b = JSON.parse(await this.text(i)); } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
+        if (a && b && Array.isArray(a) === Array.isArray(b)) { const had = Array.isArray(a) && new Set(a.map(v => JSON.stringify(v))); await this.drive.put(JSON.stringify(had ? [...a, ...b.filter(v => !had.has(JSON.stringify(v)))] : { ...b, ...a }), { id: was.id, type: 'application/json' }); }
+        await this.drive.trash(i.id);
+      } else {
+        const [, base, ext] = /^(.*?)(\.[^.]*)?$/s.exec(i.name); let name, k = 1; do name = base + ' (다른 기기 내용)' + (k > 1 ? ' ' + k : '') + (ext || ''), k++; while (have.has(low(name)));
+        have.set(low(name), await this.drive.move(i, name, to.id));
+      }
+      any = true;
+    }
+    return any;
   }
   async each(list, job) { let k = 0; await Promise.all(Array.from({ length: 8 }, async () => { while (k < list.length) await job(list[k++]); })); }
   async text(i) {

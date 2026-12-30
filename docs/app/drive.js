@@ -87,7 +87,9 @@ class GoogleDrive {
     try { const i = await this.json(this.api + '/files/' + id + '?fields=' + this.fields); this.learn(i); return i.trashed ? null : i; } catch (e) { if (e.code === 404) { this.lost(id); return null; } throw e; }
   }
   async blob(id) { return (await this.send(this.api + '/files/' + id + '?alt=media')).blob(); }
-  async dir(name, parent) { return this.learn(await this.json(this.api + '/files?fields=' + this.fields, { method: 'POST', ...this.body({ name, mimeType: FOLDER, parents: [parent] }) })); }
+  async dir(name, parent, appProperties) { return this.learn(await this.json(this.api + '/files?fields=' + this.fields, { method: 'POST', ...this.body({ name, mimeType: FOLDER, parents: [parent], appProperties }) })); }
+  // 드라이브의 휴지통에 싱크메모 폴더가 있는지
+  async binned() { return !!(await this.json(this.api + '/files?' + this.q({ q: "trashed = true and 'me' in owners and appProperties has { key='thync' and value='root' }", pageSize: 10, spaces: 'drive', fields: 'files(id)' }))).files?.length; }
   // 이름만 바꾼 것이므로 수정한 시각은 그대로 둔다
   async move(i, name, parent) {
     const from = i.parents?.[0];

@@ -12,7 +12,6 @@ class Editor {
     root.addEventListener('paste', e => this.paste(e));
     root.addEventListener('drop', e => { e.preventDefault(); this.files([...e.dataTransfer.files]); });
     root.addEventListener('dragover', e => e.preventDefault());
-    document.addEventListener('selectionchange', this.watch = () => { if (root.isConnected) this.here(); else if (this.shown) document.removeEventListener('selectionchange', this.watch); });
     for (const t of ['copy', 'cut']) root.addEventListener(t, e => this.copy(e));
     root.addEventListener('mousedown', e => { if (this.onArrow(e)) e.preventDefault(); });   // 접는 화살표를 누를 때는 커서도 폰의 자판도 그대로 둔다
     root.addEventListener('click', e => {
@@ -23,7 +22,7 @@ class Editor {
   }
   set(text, keys = []) {
     const us = Md.read(text); if (keys.length) { const r = Md.outline.rows(text.split('\n')); for (const u of us) if (keys.includes(r[u.at].key)) u.shut = true; }
-    this.root.innerHTML = ''; this.root.append(...this.make(us)); this.past = []; this.next = []; this.last = text; this.when = 0; this.settle(true); this.told = this.keys().join(' ');
+    this.root.innerHTML = ''; this.root.append(...this.make(us)); this.slim([...this.root.children]); this.past = []; this.next = []; this.last = text; this.when = 0; this.settle(true); this.told = this.keys().join(' ');
   }
   make(us) {
     return us.map(u => { const t = document.createElement('template'); t.innerHTML = Md.row(u); const el = t.content.firstChild; this.units.set(el, u); return el; });
@@ -127,34 +126,39 @@ class Editor {
     };
     walk(el); return found || [el, el.lastChild?.nodeName === 'BR' ? 0 : el.childNodes.length];
   }
-  // 빈 줄은 낮게 보이는데, 커서가 있는 빈 줄은 글이 있는 줄과 같은 높이로 둔다. 안 그러면 엔터 뒤 첫 글자를 칠 때 줄이 한 번 더 내려간다(PC는 RichEdit.cs의 Dress)
-  here() {
-    this.shown = true; const s = getSelection(); let el = s.rangeCount && this.root.contains(s.focusNode) ? s.focusNode : null; if (!el) return;
-    if (el === this.root) el = this.root.children[s.focusOffset]; else while (el.parentNode !== this.root) el = el.parentNode;
-    for (const x of this.root.querySelectorAll('[data-on]')) if (x !== el) delete x.dataset.on; if (el?.dataset && el.dataset.on == null) el.dataset.on = '';
-  }
+  // 문단 사이의 빈 줄(slim)은 앞뒤를 바짝 붙여 보인다. 이 모양은 문서를 열 때 정하고, 커서가 드나들거나 글을 쳐도 바꾸지 않는다. 바꾸면 아래 글이 움직인다
+  // 엔터로 새로 생긴 빈 줄(fresh)은 처음부터 글이 있는 줄과 같은 자리에 둔다. 안 그러면 첫 글자를 칠 때 줄이 한 번 더 내려간다(PC는 RichEdit.cs의 Dress)
+  slim(els) { for (const el of els) { const u = this.units.get(el); if (u.kind === 'text' && !u.segs.length && el.previousElementSibling && el.nextElementSibling) el.classList.add('slim'); } }
+  fresh(el) { if (this.born?.has(el) && el.matches('.text:has(>br:only-child)')) { el.classList.remove('slim'); el.classList.add('fresh'); } this.born = null; }
   put(a, b = a) {
     const p = this.point(a), q = this.point(b), s = getSelection(); this.root.focus({ preventScroll: true });
     s.setBaseAndExtent(p[0], p[1], q[0], q[1]); this.lastSel = { a, b, one: a[0] === b[0] && a[1] === b[1] };
-    this.here(); const el = this.root.children[a[0]]; el?.scrollIntoView({ block: 'nearest' });
+    const el = this.root.children[a[0]]; if (el) this.fresh(el); el?.scrollIntoView({ block: 'nearest' });
   }
   cut(segs, from, to = 1e9) {
     const r = []; let at = 0;
     for (const g of segs) { const n = g.x != null ? 1 : g.t.length, x = Math.max(from - at, 0), y = Math.min(to - at, n); at += n; if (y > x) r.push(g.x != null ? g : { ...g, t: g.t.slice(x, y) }); }
     return r;
   }
-  replace(from, count, us) { const els = [...this.root.children].slice(from, from + count), fresh = this.make(us), ref = els.at(-1)?.nextSibling || null; els.forEach(e => e.remove()); fresh.forEach(f => this.root.insertBefore(f, ref)); this.draw?.(this.root); }
+  replace(from, count, us) { const els = [...this.root.children].slice(from, from + count), fresh = this.make(us), ref = els.at(-1)?.nextSibling || null; els.forEach(e => e.remove()); fresh.forEach(f => this.root.insertBefore(f, ref));
+    // 첫 줄은 있던 줄을 고친 것이니 자리를 그대로 잇는다
+    const keep = els[0] && fresh[0]?.classList.contains('text') && els[0].classList.contains('text'); if (keep) for (const c of ['slim', 'fresh']) fresh[0].classList.toggle(c, els[0].classList.contains(c));
+    const born = keep ? fresh.slice(1) : fresh; this.slim(born); this.born = new Set([...this.born || [], ...born]); this.draw?.(this.root);
+  }
 
   // ---- 바뀐 것 알리기와 되돌리기 ----
   touched() {
-    const f = this.folds, us = this.all(), t = Md.write(us); this.settle(false, us); if (t === this.last) return;
+    this.born = null; const f = this.folds, us = this.all(), t = Md.write(us); this.settle(false, us); if (t === this.last) return;
     const s = this.sel(), now = Date.now(); if (this.told || this.folds.length) { clearTimeout(this.telling); this.telling = setTimeout(() => this.tell(), 1000); }
     if (now - this.when > 700 || !this.past.length) this.past.push({ t: this.last, at: this.at, f }); if (this.past.length > 200) this.past.shift();
     this.when = now; this.at = s?.a; this.next = []; this.last = t; this.change(t);
   }
   step(from, to) {
     const s = from.pop(); if (!s) return; to.push({ t: this.last, at: this.at, f: this.folds });
-    const us = Md.read(s.t); for (const i of s.f || []) if (us[i]) us[i].shut = true; this.root.innerHTML = ''; this.root.append(...this.make(us)); this.settle(true); if (s.at && this.own(s.at[0])?.hid) this.reveal(s.at[0]); this.draw?.(this.root); this.last = s.t; this.at = s.at; this.when = 0; if (s.at) this.put(s.at); this.change(s.t);
+    const us = Md.read(s.t); for (const i of s.f || []) if (us[i]) us[i].shut = true;
+    const old = [...this.root.children], was = this.all().map(u => Md.write([u])), els = this.make(us), now = us.map(u => Md.write([u])), hold = (i, k) => { for (const c of ['slim', 'fresh']) els[k].classList.toggle(c, old[i].classList.contains(c)); return true; }, same = (i, k) => was[i] === now[k] && hold(i, k);   // 안 바뀐 줄은 자리를 그대로 둔다
+    let a = 0, z = 0; while (a < was.length && a < now.length && same(a, a)) a++; while (z < was.length - a && z < now.length - a && same(was.length - 1 - z, now.length - 1 - z)) z++;
+    this.root.innerHTML = ''; this.root.append(...els); const even = was.length === now.length, born = even ? [] : els.slice(a, els.length - z); if (even) { for (let i = a; i < els.length - z; i++) if (us[i].kind === 'text' && old[i].classList.contains('text')) hold(i, i); } this.slim(born); this.born = new Set(born); this.settle(true); if (s.at && this.own(s.at[0])?.hid) this.reveal(s.at[0]); this.draw?.(this.root); this.last = s.t; this.at = s.at; this.when = 0; if (s.at) this.put(s.at); this.change(s.t);
   }
   undo() { this.step(this.past, this.next); } redo() { this.step(this.next, this.past); }
 

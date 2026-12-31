@@ -11,7 +11,7 @@ const ib = (icon, tip, click, cls = '') => h('button', { className: 'ib ' + cls,
 
 // 화면 설정(Prefs)은 저장 폴더의 "싱크메모 설정.json"에 PC용과 함께 두어 어느 기기에서나 같게 하고(docs-format.md), 이 브라우저에도 남겨 로그인하기 전부터 쓴다.
 // email, whose(누구의 설정인지), wait(드라이브에 아직 못 적은 것과 바꾼 시각)는 이 브라우저에만 둔다. 메모 내용은 남기지 않는다.
-const SKey = 'thync-view', Prefs = { dark: false, rows: false, sort: 0, raw: false, fold: false, side: true, days: true, quiet: false, noPreview: false, noDup: false, scrapCat: '', tagsShut: false, catsHid: false, catsShut: [], folds: [] }, set = { ...Prefs, email: '', whose: '', wait: {} };
+const SKey = 'thync-view', Prefs = { dark: false, rows: false, sort: 0, raw: false, fold: false, side: true, days: true, quiet: false, noPreview: false, noDup: false, scrapCat: '', tagsShut: false, catsHid: false, catsShut: [], folds: [] }, set = { ...Prefs, email: '', whose: '', wait: {}, last: {} };
 const PrefName = { dark: 'dark', rows: 'titles', sort: 'sort', raw: 'mdEdit', fold: 'menuShut', side: 'side', days: 'daysFold', quiet: 'alarmQuiet', noPreview: 'noPreview', noDup: 'noDupCheck', scrapCat: 'webScrapCat', tagsShut: 'tagsShut', catsHid: 'catListShut', catsShut: 'catsShut', folds: 'folds' }, turn = (k, v) => k === 'days' ? !v : v;   // 파일에는 PC용의 이름과 뜻으로 적는다
 try { Object.assign(set, JSON.parse(localStorage.getItem(SKey))); } catch { }
 const alike = (a, b) => JSON.stringify(a) === JSON.stringify(b);   // catsShut과 folds는 배열이라 늘 새로 만들어 바꾼다
@@ -78,7 +78,8 @@ for (const t of ['mousedown', 'click', 'contextmenu']) addEventListener(t, e => 
 document.addEventListener('pointerdown', e => { if (menuEl && !menuEl.contains(e.target)) { shut(); if (e.pointerType === 'touch') spend(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
 const palette = (now, go) => h('div', { className: 'pals' }, COLORS.map(c => h('button', { title: c[1], ariaLabel: c[1], className: c[0] === now ? 'on' : '', style: `background:${c[3]}`, onclick: () => { shut(); go(c[0]); } })));
-const { tableSize, tableBox, emojiBox, linkBox } = sheets({ h, box, menu, shut, toast, sure }), locks = lockBoxes({ h, svg, keep: { known: m => store.known(m), trust: (who, m) => store.trust(who, m), save: m => store.saveMaster(m) } }), todo = todoScreen({ h, ib, svg, box, menu, shut, toast, work: (...a) => work(...a), pictures: e => pictures(e) }, () => tasks), share = sharing({ h, sure, toast, work: (...a) => work(...a), blobOf: p => store.blobOf(p) });
+const { tableSize, tableBox, emojiBox, linkBox } = sheets({ h, box, menu, shut, toast, sure }), locks = lockBoxes({ h, svg, keep: { known: m => store.known(m), trust: (who, m) => store.trust(who, m), save: m => store.saveMaster(m) } }), formBox = formBoxes({ h, box }), todo = todoScreen({ h, ib, svg, box, menu, shut, toast, work: (...a) => work(...a), pictures: e => pictures(e) }, () => tasks), share = sharing({ h, sure, toast, work: (...a) => work(...a), blobOf: p => store.blobOf(p) });
+const backup = backups({ h, box, sure, toast, work, flush: () => flush(), store: () => store });
 
 // 구글과 주고받는 일을 감싼다: 로그인이 풀리면 위쪽에 "다시 연결"이 나온다
 async function work(job, say) {
@@ -102,7 +103,7 @@ function hello(err) {
     err ? h('div', { className: 'err', role: 'alert' }, err) : null,
     CONFIG.clientId ? h('button', { className: 'btn main1', onclick: signIn }, '구글 아이디로 로그인') : h('div', { className: 'err' }, '구글 로그인은 준비하는 중이에요.'),
     h('button', { className: 'btn', onclick: startDemo }, '연습용 메모로 둘러보기'),
-    h('small', {}, '처음이어도 바로 쓸 수 있어요. PC용 싱크메모를 쓰고 있다면 같은 구글 아이디로 로그인하세요. 메모는 내 구글드라이브에만 저장되고, 싱크메모가 만든 파일만 볼 수 있어요. ', h('a', { href: 'https://memo.officeapplab.com/privacy.html', target: '_blank', rel: 'noopener' }, '개인정보처리방침')), maker('-yellow'))));
+    h('small', {}, '처음이어도 바로 쓸 수 있어요. PC용 싱크메모를 쓰고 있다면 같은 구글 아이디로 로그인하세요. 메모는 내 구글드라이브에만 저장되고, 싱크메모가 만든 파일만 볼 수 있어요. ', h('a', { href: 'https://memo.officeapplab.com/privacy.html', target: '_blank', rel: 'noopener' }, '개인정보처리방침'), CONFIG.mail ? [' · ', h('button', { className: 'tellus', type: 'button', onclick: feedback }, '의견 보내기')] : null), maker('-yellow'))));
 }
 // 만든 곳의 로고. on: 바탕에 맞춘 것 ('' 밝은 바탕, '-dark' 어두운 바탕, '-yellow' 노란 바탕)
 const maker = on => h('div', { className: 'maker' }, h('img', { src: `icons/office${on}.png`, alt: 'Office App Lab' }));
@@ -192,7 +193,7 @@ function shell() {
   const root = h('div', { className: 'shell' + (set.fold ? ' fold' : '') + (set.side ? '' : ' noside') },
     h('nav', { className: 'rail', ariaLabel: '메뉴' },
       ib('PersonOn', demo ? '연습용' : set.email, e => menu(e, demo ? [['연습 끝내기', () => hello()]] : [h('div', { style: 'padding:8px 12px;font-size:13.5px' }, set.email), ['로그아웃', signOut]])),
-      ib('AddBold', '새 문서', fresh, 'new'), ib('Link', '스크랩', () => scrapBox({ clip: true })), CONFIG.app && window.voiceMemo ? ib('Mic', '음성 메모', () => window.voiceMemo()) : null, 
+      ib('AddBold', '새 문서', fresh, 'new'), ib('Form', '양식으로 새 문서', formNew), ib('Link', '스크랩', () => scrapBox({ clip: true })), CONFIG.app && window.voiceMemo ? ib('Mic', '음성 메모', () => window.voiceMemo()) : null, 
       ib('Bell', '알람', () => pick('?alarm'), 'wide'), ib('Import', '문서 불러오기 (싱크메모로 받은 파일이나 md, txt 파일. 이 창에 끌어다 놓아도 돼요)', importPick, 'wide'), ib('Trash', '휴지통', () => pick('?trash'), 'wide bin1'), h('div', { className: 'gap' }),
       ib(set.dark ? 'MoonOn' : 'SunOn', '블랙모드', dark, 'wide sun'), ib('Sync', '지금 바로 동기화', () => sync(true), 'wide'), ib('Gear', '옵션', options)),
     h('aside', { className: 'side', ariaLabel: '카테고리' }), h('main', { className: 'main' }), h('section', { className: 'pane empty', ariaLabel: '문서' }), gripOf());
@@ -545,6 +546,7 @@ const shareItems = n => {
 // 받은 파일(싱크메모에서 보낸 파일, md, txt)로 새 메모를 만든다. 원래 있던 메모는 건드리지 않는다
 function importPick() { h('input', { type: 'file', multiple: true, accept: '.zip,.md,.txt,.markdown', onchange: e => importFiles([...e.target.files]) }).click(); }
 async function importFiles(list) {
+  for (const f of list) if (await Backup.is(f)) return backup.open(f);   // 전체 백업 파일이면 되살리기로
   const made = [], bad = []; let lost = 0;
   await work(async () => {
     for (const f of list.slice(0, 50)) try {
@@ -562,7 +564,7 @@ function noteMenu(e, n, head) {   // head: 연 문서의 윗줄에서
   // 점 세 개를 눌렀을 때는 바로 옆에 단추로 보이는 것(별, 종, 자물쇠, 휴지통)을 메뉴에 또 넣지 않는다. 오른쪽 클릭과 길게 누르기에는 다 넣는다
   const own = n.own && n.own !== 'cat', seen = e.type === 'click' ? [...e.currentTarget.parentNode.querySelectorAll('button')].filter(b => b.offsetWidth).map(b => b.title) : [], fresh = i => !Array.isArray(i) || !seen.some(t => t === i[0] || t.startsWith(i[0] + ' ('));
   // 할일 문서에는 PC용처럼 공유, 글 복사하기, 카테고리 옮기기가 없다
-  menu(e, [!head && !CONFIG.app && [chosen ? '이 문서도 고르기' : '여러 개 고르기', () => choose(n)], !n.todo && ['카테고리 옮기기', () => moveBox(n)], [n.star ? '고정 풀기' : '맨 위에 고정하기', () => starred(n)], (!n.todo || n.alarm) && [n.alarm ? '알람 바꾸기' : '알람 맞추기', () => alarmBox(n)], n.id && (!n.locked || n.key) && ['수정기록', () => past(n)], ...lockItems(n), !n.todo && (!n.locked || n.key) && ['글 복사하기', () => navigator.clipboard.writeText(bodyOf(n)).then(() => toast('마크다운 글을 복사했어요.'), () => toast('복사하지 못했어요.'))],
+  menu(e, [!head && !CONFIG.app && [chosen ? '이 문서도 고르기' : '여러 개 고르기', () => choose(n)], !n.todo && ['카테고리 옮기기', () => moveBox(n)], [n.star ? '고정 풀기' : '맨 위에 고정하기', () => starred(n)], (!n.todo || n.alarm) && [n.alarm ? '알람 바꾸기' : '알람 맞추기', () => alarmBox(n)], n.id && (!n.locked || n.key) && ['수정기록', () => past(n)], ...lockItems(n), !n.todo && !n.locked && catOf(placeOf(n)) !== FormCat && ['양식으로 저장하기', () => formSave(n)], !n.todo && (!n.locked || n.key) && ['글 복사하기', () => navigator.clipboard.writeText(bodyOf(n)).then(() => toast('마크다운 글을 복사했어요.'), () => toast('복사하지 못했어요.'))],
     n.todo && tasks?.link(n)?.email && ['할일 목록 바꾸기', () => todo.change(n)], n.todo && tasks?.link(n)?.email && ['Google Tasks와 연결 끊기', () => unlink(n)], ['휴지통으로 보내기', () => toss(n)], '-',
     [(own ? '' : '✓ ') + (catOf(n.name) ? '카테고리 색 따르기' : '기본(현재 카테고리 없음)'), () => work(async () => { await store.color(n, 'cat'); paint(); })], palette(own ? n.own : null, c => work(async () => { await store.color(n, c); paint(); }))].filter(fresh));
 }
@@ -727,6 +729,22 @@ function withUrl(n, url) {
   };
   return { at: 4, go };
 }
+// ---- 양식 (forms.js) ----
+async function formNew() {
+  const mine = store.notes.filter(n => catOf(placeOf(n)) === FormCat && !n.locked && !n.todo && n.text.trim()).sort((a, b) => Names1.compare(leafOf(a.name), leafOf(b.name)));
+  const r = await formBox.pick(mine); if (!r) return; if (r.edit) return store.notes.includes(r.edit) ? show(r.edit) : undefined;
+  if (sel === VoiceCat || sel === FormCat) { sel = ''; picks = []; }   // 양식 칸에 만들면 새 문서가 또 양식이 된다
+  const cat = sel === '*' || sel[0] === '?' ? '' : sel, f = Forms.fill(r.name, r.text, cat), tags = [...sel.startsWith(TagKey) ? [sel.slice(2)] : [], ...picks];
+  if (sel[0] === '?' && !sel.startsWith(TagKey)) sel = '*'; const n = store.create(cat, f.text.replace(/\n+$/, '\n') + (tags.length ? '\n#' + tags.join(' #') : ''), f.title);
+  day = null; query = ''; const q = document.querySelector('.find input'); if (q) q.value = ''; show(n); work(() => store.save(n));
+}
+async function formSave(n) {
+  if (!bodyOf(n).trim()) return toast('빈 문서예요. 내용을 적은 뒤 양식으로 저장해 주세요.');
+  const was = leafOf(n.name), name = await box('양식으로 저장하기', h('div', {}, h('p', {}, '이 문서를 본떠 양식을 하나 만들어요. 이 문서는 그대로 있어요. 채워 둔 이름이나 연락처는 저장한 뒤 양식에서 지워 두세요.'), h('input', { value: nameless(n) ? '' : Forms.bare(was), maxLength: 28, ariaLabel: '양식 이름', placeholder: '양식 이름', autocomplete: 'off' })), [['그만두기', null], ['저장', b => Md.sanitize(b.querySelector('input').value) || undefined, 1]]); if (!name) return;
+  const text = Forms.save(was, name, bodyOf(n));
+  const f = await work(async () => { if (!store.cats.includes(FormCat)) await store.addCat(FormCat); const f = store.create(FormCat, text, name); await store.save(f); return f; }); draw();
+  if (f) toast('양식으로 저장했어요.', '양식 열기', () => store.notes.includes(f) && show(f));
+}
 async function newTodo() { const n = await todo.make(); if (n) { day = null; query = ''; show(n); } }
 function close(redraw = true) {
   if (editor?.telling) editor.tell(); todoView?.leave(); todoView = null; tasks?.look(null); const n = open; open = null; editor = null; clearTimeout(saveTimer); if (!n) return;
@@ -793,20 +811,36 @@ function pane() {
   else {
     editor = new Editor(doc, { change: t => { edited(n, t); }, attach, open: tap }); editor.draw = pictures; editor.toobig = () => sure('표가 너무 커요', '칸이 너무 많아 표로 넣으면 메모가 느려져요. 필요한 부분만 복사하거나, 클립 단추로 엑셀 파일을 붙여 주세요.', '확인'); doc.setAttribute('aria-label', '글'); doc.setAttribute('role', 'textbox'); doc.setAttribute('aria-multiline', 'true'); editor.onfold = k => folded(n, k); editor.set(bodyOf(n), foldsOf(n)); unfold(); body.append(doc); pictures(doc); const ed = editor; tagHelp({ h }, ed.asTags, usedTags); const askDoc = docHelp(ed.asTags, n);
     const t = (icon, tip, go, cls = '', k) => { const b = ib(icon, tip, go, cls); b.onpointerdown = e => e.preventDefault(); if (k) b.style.setProperty('--k', k); return b; }, need = r => { if (r === false) toast('먼저 꾸밀 글자를 골라 주세요.'); };
-    // 색을 고르는 단추: 누르면 색과 지우기가 나온다. 고른 글자가 풀리지 않게 초점은 글에 둔다.
-    const pens = (icon, tip, key, k, list) => t(icon, tip, e => {
-      const s = ed.sel(); if (!s || s.one) return need(false);
-      menu(e, list.map(([name, v = null, c]) => { const b = h('button', { role: 'menuitem', onclick: () => { shut(); ed.style(key, v); } }, h('i', { className: 'dot1' + (c ? '' : ' none1'), style: c ? 'background:' + c : '' }), name); b.onpointerdown = e => e.preventDefault(); return b; }), 1);
-    }, 'hl', k);
     const pick = accept => h('input', { type: 'file', multiple: true, accept, hidden: true, onchange: e => { ed.files([...e.target.files]); e.target.value = ''; } }), file = pick(''), pic = pick('image/*');
     const sheet = async (old, t) => { const md = await tableBox(t, old == null); if (md && open === n) editor?.putTable(old, md); };
     const link = ed.onlink = async () => { const k = ed.linkNow(), r = await linkBox(k.name, k.url); if (r && editor === ed) ed.putLink(k, r.name, r.url); };
     doc.addEventListener('dblclick', e => { const x = e.target.closest('.atom.table')?.dataset.x; if (x) sheet(x, Md.grid(x)); });
     doc.addEventListener('click', e => { const l = e.target.closest('.atom.table') && e.target.closest('.l'); if (l) ed.put([[...doc.children].indexOf(l), 1]); });
-    // 단추의 종류와 차례는 PC용과 같다
-    body.before(h('div', { className: 'tools', role: 'toolbar', ariaLabel: '서식' }, t('Heading', '제목 (누를 때마다 크기가 바뀌어요)', () => ed.heading()), t('Bold', '굵게 (Ctrl+B)', () => need(ed.style('b'))), t('Strike', '취소선', () => need(ed.style('s'))), pens('Marker', '형광펜', 'm', '#FFE033', [['노랑 형광펜', 'yellow', '#FFE033'], ['분홍 형광펜', 'pink', '#FF96C2'], ['형광펜 지우기']]), pens('Ink', '글씨 색', 'c', '#D32F2F', [['빨강 글씨', 'red', '#D32F2F'], ['파랑 글씨', 'blue', '#1565C0'], ['글씨 색 지우기']]),
-      t('Task', '할일 (체크박스)', () => ed.kind('task', '- [ ] ')), t('Bullets', '목록', () => ed.kind('bullet', '- ')), t('Indent', '들여쓰기 (Tab)', () => ed.indent(false, true)), t('Outdent', '내어쓰기 (Shift+Tab)', () => ed.indent(true, true)), t('Table', '표 (표를 누르고 이 단추를 누르면 그 표를 고쳐요)', e => { const x = ed.tableNow(); if (x) sheet(x, Md.grid(x)); else tableSize(e, (r, c) => sheet(null, { rows: Array.from({ length: r }, () => Array(c).fill('')), align: Array(c).fill('') })); }),
-      t('Smile', '이모티콘', () => emojiBox('이모티콘 넣기', f => ed.insert(f.text))), t('Link', '링크 (Ctrl+K)', link), t('DocLink', '문서 연결 ([[를 쳐도 돼요)', () => { const s = ed.sel(), u = s && !s.one && s.a[0] === s.b[0] ? ed.cut(ed.all()[s.a[0]].segs, s.a[1], s.b[1]) : []; if (s && !s.one && !u.length) ed.put(s.b); ed.insert('[[' + (u.every(g => g.x == null) ? u.map(g => g.t).join('').replace(/[[\]]/g, '').trim().slice(0, 60) : '')); askDoc(); }), t('Picture', '이미지 넣기', () => pic.click()), t('Clip', '파일 붙이기', () => file.click()), pic, file));
+    // 서식 단추 여덟 개. 종류와 차례, 묶은 것은 PC용(NoteWindow.cs의 Tools)과 같다.
+    // 묶은 단추를 누르면 마지막에 쓴 것이 바로 되고, 옆의 화살표를 누르면 고른다. 칸이 좁으면 style.css가 단추를 감추고, 감춘 것은 더보기에 나온다.
+    // 항목: [이름표, 그림, 이름, 할 일, 색]. 이름표가 없으면 마지막에 쓴 것으로 기억하지 않는다
+    const head = n => () => ed.heading(ed.shape === 'h' + n ? 0 : n), pen = (key, v) => () => need(ed.style(key, v));
+    const table = e => { const x = ed.tableNow(); if (x) sheet(x, Md.grid(x)); else tableSize(e, (r, c) => sheet(null, { rows: Array.from({ length: r }, () => Array(c).fill('')), align: Array(c).fill('') })); };
+    const addDoc = () => { const s = ed.sel(), u = s && !s.one && s.a[0] === s.b[0] ? ed.cut(ed.all()[s.a[0]].segs, s.a[1], s.b[1]) : []; if (s && !s.one && !u.length) ed.put(s.b); ed.insert('[[' + (u.every(g => g.x == null) ? u.map(g => g.t).join('').replace(/[[\]]/g, '').trim().slice(0, 60) : '')); askDoc(); };
+    const groups = {
+      head: ['제목 고르기', [['h1', 'Heading', '큰 제목', head(1)], ['h2', 'Heading2', '중간 제목', head(2)], ['h3', 'Heading3', '작은 제목', head(3)], ['', '', '보통 글', () => ed.heading(0)]]],
+      mark: ['형광펜 고르기', [['yellow', 'Marker', '노랑 형광펜', pen('m', 'yellow'), '#FFE033'], ['pink', 'Marker', '분홍 형광펜', pen('m', 'pink'), '#FF96C2'], ['', '', '형광펜 지우기', pen('m', null)]]],
+      ink: ['글씨 색 고르기', [['red', 'Ink', '빨강 글씨', pen('c', 'red'), '#D32F2F'], ['blue', 'Ink', '파랑 글씨', pen('c', 'blue'), '#1565C0'], ['', '', '글씨 색 지우기', pen('c', null)]]],
+      list: ['목록 고르기', [['bullet', 'Bullets', '점 목록', () => ed.kind('bullet', '- ')], ['num', 'Numbers', '번호 목록', () => ed.kind('num', '1. ')], ['in', 'Indent', '들여쓰기', () => ed.indent(false, true), , 'Tab'], ['out', 'Outdent', '내어쓰기', () => ed.indent(true, true), , 'Shift+Tab']]],
+      put: ['다른 것 넣기', [['pic', 'Picture', '이미지 넣기', () => pic.click()], ['table', 'Table', '표 넣기', table], ['file', 'Clip', '파일 붙이기', () => file.click()], ['face', 'Smile', '이모티콘 넣기', () => emojiBox('이모티콘 넣기', f => ed.insert(f.text))], ['line', 'Divider', '구분선 넣기', () => ed.divider()], ['quote', 'Quote', '인용 상자', () => ed.kind('quote', '> ')]]],
+    }, last = set.last ||= {}, bars = {}, at = el => ({ currentTarget: el, preventDefault() { }, stopPropagation() { } });
+    const row = (g, i, by) => { const now = ed.shape === i[0], b = h('button', { role: 'menuitem', className: 'pen1', onclick: () => { shut(); if (g && i[0]) { last[g] = i[0]; hold(); bars[g].show(); } i[3](at(by)); } }, h('span', { className: 'ico1', html: i[1] ? svg(i[1]) : '', style: i[4] ? 'color:' + (i[1] === 'Ink' ? i[4] : '') + ';--k:' + i[4] : '' }), h('span', { className: /^h\d$/.test(i[0]) ? 'big' + i[0][1] : '' }, i[2]), i[5] && !matchMedia('(pointer:coarse)').matches ? h('i', { className: 'key1' }, i[5]) : null, now ? h('i', { className: 'key1' }, '✓') : null); b.onpointerdown = e => e.preventDefault(); return b; };
+    const group = g => {
+      const [tip, list] = groups[g], now = () => list.find(i => i[0] && i[0] === last[g]) || list[0], main = t('More', '', () => now()[3](at(main))), arrow = t('Down', tip, () => menu(at(main), list.map(i => row(g, i, main)), 1), 'arr1');
+      if (g === 'put') { arrow.innerHTML = svg('AddBold', 11); arrow.classList.add('plus1'); } else arrow.innerHTML = svg('Down', 11);
+      main.oncontextmenu = e => { e.preventDefault(); menu(at(main), list.map(i => row(g, i, main)), 1); };   // 길게 누르거나 오른쪽을 눌러도 고른다
+      const el = h('span', { className: 'g1 g-' + g }, main, arrow); el.show = () => { const i = now(); main.innerHTML = svg(i[1]); main.title = i[2] + (i[5] ? ` (${i[5]})` : ''); main.setAttribute('aria-label', main.title); main.classList.toggle('hl', !!i[4]); if (i[4]) main.style.setProperty('--k', i[4]); }; el.show(); return bars[g] = el;
+    };
+    const bold = t('Bold', '굵게 (Ctrl+B)', () => need(ed.style('b'))), more = t('More', '더보기: 취소선, 링크, 문서 연결', () => {
+      const hid = Object.keys(groups).filter(g => !bars[g].offsetWidth), base = [['', 'Strike', '취소선', () => need(ed.style('s'))], ['', 'Link', '링크', link, , 'Ctrl+K'], ['', 'DocLink', '문서 연결', addDoc, , '[[']];
+      menu(at(more), [...base.map(i => row('', i, more)), ...hid.flatMap(g => ['-', ...groups[g][1].map(i => row(g, i, more))])], 1);
+    });
+    body.before(h('div', { className: 'tools', role: 'toolbar', ariaLabel: '서식' }, group('head'), bold, group('mark'), group('ink'), t('Task', '할일 (체크박스)', () => ed.kind('task', '- [ ] ')), group('list'), group('put'), more, pic, file));
   }
   paint(); backs();
 }
@@ -815,8 +849,13 @@ function usedTags(typed) {
   const r = new Map(), key = new Map(); for (const n of store.notes) for (const t of Md.tags(n.key ? n.plain : seen(n))) { const k = key.get(low(t)) ?? t; key.set(low(t), k); r.set(k, (r.get(k) || 0) + 1); }
   const k = key.get(low(typed)); if (k != null) { if (r.get(k) > 1) r.set(k, r.get(k) - 1); else r.delete(k); } return r;
 }
+// 고치는 문서의 그림 오른쪽 위에 놓는 "크기" 단추. 글자는 style.css가 그려서 찾기에 걸리지 않는다
+function sizer(pic) {
+  const b = h('button', { className: 'size1', type: 'button', title: '그림 크기 바꾸기', ariaLabel: '그림 크기 바꾸기', tabIndex: -1, onclick: e => { const now = Md.sizeOf(/^!\[([^\]]*)/.exec(pic.dataset.x)[1]), ed = editor; menu(e, [['작게 (4분의 1)', 25], ['중간 (절반)', 50], ['크게 (4분의 3)', 75], ['원래 크기', 0]].map(([t, n]) => [(n === now ? '✓ ' : '') + t, () => { if (editor === ed) ed.resize(pic, n); }]), 1); } });
+  b.onpointerdown = b.onmousedown = e => e.preventDefault(); return b;
+}
 async function pictures(el) {
-  for (const s of el.querySelectorAll('[data-pic]')) { if (s.firstChild?.nodeName === 'IMG' || s.dataset.busy) continue; s.dataset.busy = 1; store.pic(s.dataset.pic).then(u => { if (u) s.replaceChildren(h('img', { src: u, alt: '' })); else s.textContent = '그림을 찾지 못했어요'; }, () => { s.textContent = '그림을 불러오지 못했어요'; }).finally(() => delete s.dataset.busy); }
+  for (const s of el.querySelectorAll('[data-pic]')) { if (s.firstChild?.nodeName === 'IMG' || s.dataset.busy) continue; s.dataset.busy = 1; store.pic(s.dataset.pic).then(u => { if (u) { s.replaceChildren(h('img', { src: u, alt: '' })); if (editor?.root.contains(s) && !s.closest('.table')) s.append(sizer(s)); } else s.textContent = '그림을 찾지 못했어요'; }, () => { s.textContent = '그림을 불러오지 못했어요'; }).finally(() => delete s.dataset.busy); }
 }
 async function getFile(at) { const b = await work(() => store.blobOf(at), '받는 중'); if (!b) return toast('파일을 찾지 못했어요.'); const u = URL.createObjectURL(new Blob([b])); h('a', { href: u, download: leafOf(at) }).click(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
 // 소리 파일은 내려받지 않고 그 자리에서 듣는다. 창을 닫으면 멈춘다
@@ -1010,12 +1049,31 @@ function others() {
       : one('모바일 앱 (안드로이드)', '밖에서도 PC의 메모를 그대로 보고 고쳐요. 인터넷이나 유튜브를 보다가 "공유"만 누르면 스크랩하고, 본문과 그림까지 통째로 아카이브할 수도 있어요. 앱을 닫아 두어도 알람이 울려요.', h('p', {}, B('음성 메모'), '도 돼요. 말하면 글로 적어 주고 녹음도 함께 남아서, 나중에 PC와 웹에서도 읽고 들을 수 있어요.'), getBtn(Get.phone, '모바일 앱 받기', '플레이스토어에 올릴 준비를 하고 있어요.'))), [['닫기', null, 1]]);
 }
 
+// ---- 의견 보내기 ----
+// 쓰는 사람의 메일을 열어 줄 뿐, 스스로 보내는 것은 없다. 저절로 적는 것은 창에 그대로 보여 주는 한 줄뿐이다(메모, 아이디는 넣지 않는다). PC용의 같은 창은 src/Feedback.cs
+// 받을 주소는 config.js의 mail. 비어 있으면 단추가 보이지 않는다
+function aboutMe(u = navigator.userAgent) {
+  const pick = l => { for (const [t, r] of l) { const m = u.match(r); if (m) return t + (m[1] ? ' ' + m[1] : ''); } return ''; };
+  const os = pick([['안드로이드', /Android (\d+)/], ['안드로이드', /Android/], ['아이폰', /iPhone/], ['아이패드', /iPad/], ['윈도우', /Windows/], ['크롬북', /CrOS/], ['맥', /Mac OS X/], ['리눅스', /Linux/]]);
+  if (CONFIG.app) return `싱크메모 ${CONFIG.app} (안드로이드 앱), ${os}`;
+  return ['싱크메모 웹', pick([['웨일', /Whale\/(\d+)/], ['엣지', /Edg\w*\/(\d+)/], ['삼성 인터넷', /SamsungBrowser\/(\d+)/], ['파이어폭스', /(?:Firefox|FxiOS)\/(\d+)/], ['크롬', /(?:Chrome|CriOS)\/(\d+)/], ['사파리', /Version\/(\d+).*Safari/]]), os].filter(Boolean).join(', ');
+}
+function feedback() {
+  const me = aboutMe(), q = encodeURIComponent, su = q('[싱크메모] 의견 보내기'), body = q('불편한 점이나 바라는 점을 여기에 적어 주세요.\r\n\r\n\r\n\r\n--\r\n' + me), hand = CONFIG.app || matchMedia('(hover:none)').matches;
+  const to = (t, url, cls) => h('a', { className: 'btn' + cls, href: url, ...(url.startsWith('http') ? { target: '_blank', rel: 'noopener' } : {}) }, t), mail = `mailto:${CONFIG.mail}?subject=${su}&body=${body}`;
+  box('의견 보내기', h('div', { className: 'how' }, h('p', {}, '오류나 불편한 점, 있으면 좋겠다 싶은 기능을 알려 주세요. 단추를 누르면 메일 쓰는 화면이 열려요.'),
+    h('p', {}, '받는 곳: ', h('b', { className: 'addr' }, CONFIG.mail), h('br'), '함께 적히는 것: ', B(me)),
+    h('p', { className: 'tip' }, '메모 내용은 들어가지 않아요. 화면 사진을 붙일 때는 이름이나 전화번호 같은 개인정보를 가려 주세요. 메일이라서 보내는 분의 메일 주소는 받는 사람에게 보여요.'),
+    h('div', { className: 'chips' }, hand ? to('메일로 보내기', mail, ' get') : [to('지메일로 보내기', `https://mail.google.com/mail/?view=cm&fs=1&to=${CONFIG.mail}&su=${su}&body=${body}`, ' get'), to('다른 메일 프로그램', mail, '')],
+      h('button', { className: 'btn', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(CONFIG.mail); toast('메일 주소를 복사했어요.'); } catch { getSelection().selectAllChildren(document.querySelector('.addr')); toast('복사하지 못했어요. 위의 메일 주소를 길게 눌러 복사해 주세요.'); } } }, '주소 복사'))), [['닫기', null, 1]]);
+}
+
 // ---- 옵션 ----
 function options() {
   // not: 저장하는 값과 문구의 뜻이 반대인 것(quiet, noPreview). PC용의 문구와 같다
   const c = (k, t, go, not) => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: set[k] !== !!not, onchange: e => { set[k] = e.target.checked !== !!not; keep(); go(); } }), t);
   box('옵션', h('div', {}, c('dark', '블랙모드', () => { theme(); document.querySelector('.sun').innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); document.querySelector('.maker').replaceWith(maker(set.dark ? '-dark' : '')); }), c('raw', '마크다운 문법으로 편집하기 (저장은 항상 .md로 됩니다.)', () => { if (open) pane(); }), c('quiet', '알람이 울릴 때 소리 내기', () => { if (set.quiet) hush(); }, true), c('noPreview', '링크를 붙이면 미리보기 카드로 보이기', () => { draw(); if (open) pane(); }, true), c('noDup', '이미 저장한 링크면 스크랩할 때 알려 주기', () => { }, true), h('p', { style: 'font-size:15px;margin:6px 0 0' }, '설정은 구글드라이브에 저장돼서 다른 기기에서도 같아요.'),
-    h('div', { className: 'chips', style: 'margin-top:10px' }, getBtn(Get.guide, '사용 설명서'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); howTo(); } }, '스크랩하는 방법'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); others(); } }, Others), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); importPick(); } }, '문서 불러오기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); masterBox(); } }, '마스터 비밀번호'), CONFIG.app && window.voiceKeys ? h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); window.voiceKeys(); } }, '음성 메모 바로가기') : null), CONFIG.app ? h('p', { style: 'font-size:13.5px;margin:16px 0 0' }, '안드로이드 시험판 ' + CONFIG.app) : null, h('button', { className: 'lawful', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); notices(); } }, '오픈소스 저작권 안내'), maker(set.dark ? '-dark' : '')), [['닫기', null, 1]]);
+    h('div', { className: 'chips', style: 'margin-top:10px' }, getBtn(Get.guide, '사용 설명서'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); howTo(); } }, '스크랩하는 방법'), CONFIG.mail ? h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); feedback(); } }, '의견 보내기') : null, h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); others(); } }, Others), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); importPick(); } }, '문서 불러오기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); backup.save(); } }, '백업 파일 만들기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); backup.pick(); } }, '백업에서 되살리기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); masterBox(); } }, '마스터 비밀번호'), CONFIG.app && window.voiceKeys ? h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); window.voiceKeys(); } }, '음성 메모 바로가기') : null), CONFIG.app ? h('p', { style: 'font-size:13.5px;margin:16px 0 0' }, '안드로이드 시험판 ' + CONFIG.app) : null, h('button', { className: 'lawful', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); notices(); } }, '오픈소스 저작권 안내'), maker(set.dark ? '-dark' : '')), [['닫기', null, 1]]);
 }
 // 함께 쓰는 글꼴, 그림, 프로그램의 저작권 안내(notices.txt). 넣는 것이 사용 조건이니 빼지 않는다. 새것을 담으면 notices.txt에도 적는다
 async function notices() {

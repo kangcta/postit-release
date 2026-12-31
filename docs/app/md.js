@@ -246,9 +246,12 @@ const Md = (() => {
     const pic = /^[A-Za-z0-9+/=]+$/.test(i.Image || '') ? `<img src="data:image/jpeg;base64,${i.Image}" alt="">` : '';
     return `<a class="atom link1" contenteditable="false" data-x="${esc(x)}" href="${esc(k.url)}" target="_blank" rel="noopener noreferrer">${pic}<span><b>${esc(k.label && !/^\s*https?:/i.test(k.label) ? k.label : i.Title)}</b>${i.Text ? `<small>${esc(i.Text)}</small>` : ''}<small>${esc(host)}</small></span></a>`;
   }
+  // 그림의 크기: 대괄호 안의 끝에 "=50%"처럼 적는다(docs-format.md "그림의 크기"). 줄의 너비에 견준 것이고, 없으면 원래 크기
+  const SizeRe = /\s*=(\d{1,3})%$/, sizeOf = alt => { const m = SizeRe.exec(alt), n = m ? +m[1] : 0; return n >= 5 && n < 100 ? n : 0; };
+  const resize = (x, n) => x.replace(/^!\[([^\]]*)\]/, (_, alt) => { const t = alt.replace(SizeRe, ''); return `![${t}${n ? (t ? ' ' : '') + '=' + n + '%' : ''}]`; });
   function atom(x) {
     let m;
-    if (m = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(x)) { const f = fileOf(m[2]); return `<span class="atom pic" contenteditable="false" data-x="${esc(x)}"${f ? ` data-pic="${esc(f)}"` : ''}>${f ? '그림을 불러오는 중' : '[이미지] ' + esc(m[1] || m[2])}</span>`; }
+    if (m = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(x)) { const f = fileOf(m[2]), n = f && sizeOf(m[1]); return `<span class="atom pic" contenteditable="false" data-x="${esc(x)}"${f ? ` data-pic="${esc(f)}"` : ''}${n ? ` style="max-width:${n}%"` : ''}>${f ? '그림을 불러오는 중' : '[이미지] ' + esc(m[1].replace(SizeRe, '') || m[2])}</span>`; }
     if ((m = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(x)) && docOf(m[2])) { const t = look.docOf(docOf(m[2]), m[1]); return `<span class="atom doc1${t == null ? ' lost' : ''}" contenteditable="false" data-x="${esc(x)}" data-doc="${esc(m[2])}">${esc(t ?? m[1])}</span>`; }
     if (m) return `<span class="atom file" contenteditable="false" data-x="${esc(x)}" data-file="${esc(fileOf(m[2]) || '')}">${esc(m[1].replace(/^📎\s*/u, ''))}</span>`;
     if (Rule.test(x)) return `<span class="atom rule" contenteditable="false" data-x="${esc(x)}"></span>`;
@@ -278,13 +281,13 @@ const Md = (() => {
   }
   const render = (text, most = 1e9, cardOf) => { const was = look.cardOf; if (cardOf) look.cardOf = cardOf; try { return read(text).slice(0, most).map(row).join(''); } finally { look.cardOf = was; } };
 
-  // ---- 목록의 단계: 하위 항목, 들여쓰기와 내어쓰기, 접기. PC용 Outline.cs와 같은 규칙 ----
+  // ---- 목록의 단계: 하위 항목, 들여쓰기와 내어쓰기, 접기. 제목도 그 아래 글을 접는다. PC용 Outline.cs와 같은 규칙 ----
   const outline = (() => {
     const deepOf = l => { let n = 0; for (const c of /^\s*/.exec(l)[0]) n += c === '\t' ? 4 : 1; return n; };
     // deep: 앞 빈칸 수(탭은 4), wide: 기호의 너비(하위 항목은 이만큼 들어간다), inner: 코드 상자 안의 줄, pic: 그림이 든 줄은 접지 않는다
     function of(line) {
       const r = { deep: deepOf(line), num: -1 }, l = line.trimEnd(); let m; if (!l) { r.blank = true; return r; }
-      if (Rule.test(l) || Head.test(line)) return r;
+      if (Rule.test(l)) return r; if (m = Head.exec(line)) { r.head = m[2].length; r.body = m[3].trim(); r.pic = Img.test(r.body); return r; }   // head: 제목의 크기 1~6
       if (m = Task.exec(l)) r.body = m[5] || ''; else if (m = Bullet.exec(line)) r.body = m[2]; else if (m = Num.exec(line)) r.body = m[3]; else return r;
       r.list = true; r.body = r.body.trim(); r.pic = Img.test(r.body); m = /^\s*(?:[-*+]|(\d+)[.)])/.exec(line); r.wide = m[1] ? m[1].length + 2 : 2; if (m[1] && +m[1] < 2 ** 31) r.num = +m[1]; return r;
     }
@@ -295,12 +298,15 @@ const Md = (() => {
       return lines.map(l => {
         const edge = l.trimStart().startsWith('```'); let r;
         if (fence >= 0) { r = { deep: fence, num: -1, inner: !edge }; if (edge) fence = -1; } else { r = of(l); if (edge) fence = r.deep; }
-        if (r.list) { const k = hash(r.body), n = (seen.get(k) || 0) + 1; seen.set(k, n); r.key = n === 1 ? k : k + '.' + n; } return r;
+        if (r.list || r.head) { const k = (r.head ? 'h' : '') + hash(r.body), n = (seen.get(k) || 0) + 1; seen.set(k, n); r.key = n === 1 ? k : k + '.' + n; } return r;
       });
     }
     // i번째 줄에 딸린 마지막 줄. 딸린 것이 없으면 i
-    function end(r, i) { let last = i; if (!r[i].list) return i; for (let k = i + 1; k < r.length; k++) { if (r[k].blank) continue; if (r[k].deep <= r[i].deep) break; last = k; } return last; }
-    const can = (r, i) => !!r[i].list && !r[i].pic && end(r, i) > i;
+    // 제목은 크기가 같거나 더 큰 제목이 나올 때까지. 목록은 제목을 넘지 않는다
+    function end(r, i) { let last = i; const h = r[i].head; if (!r[i].list && !h) return i; for (let k = i + 1; k < r.length; k++) { if (r[k].blank) continue; if (h ? r[k].head && r[k].head <= h : r[k].head || r[k].deep <= r[i].deep) break; last = k; } return last; }
+    // 맨 첫 줄의 제목이 문서 끝까지 거느리면 문서의 제목이므로 접지 않는다
+    const whole1 = (r, i, e) => { for (let k = 0; k < i; k++) if (!r[k].blank) return false; for (let k = e + 1; k < r.length; k++) if (!r[k].blank) return false; return true; };
+    const can = (r, i) => { if (!r[i].list && !r[i].head || r[i].pic) return false; const e = end(r, i); return e > i && !(r[i].head && whole1(r, i, e)); };
     function hidden(r, keys) { const o = new Set(); r.forEach((x, i) => { if (x.key && keys.includes(x.key) && can(r, i)) for (let k = i + 1, e = end(r, i); k <= e; k++) o.add(k); }); return o; }
     // 줄마다 바로 위 형제의 자리. 없으면 -1
     function before(r) {
@@ -330,7 +336,7 @@ const Md = (() => {
       return o;
     }
     // 화면의 문단들로 만든 줄 정보. 글로 적지 않고 바로 만들어 빠르다
-    const ofUnits = us => us.map(u => { const t = u.kind === 'code' ? u.box.open : u.pre + (u.segs[0]?.x ?? u.segs[0]?.t ?? ''), list = /^(bullet|num|task)$/.test(u.kind); return { deep: deepOf(t), list, blank: u.kind !== 'code' && !list && !t.trim() && u.segs.length < 2, pic: list && u.segs.some(g => g.x != null && g.x[0] === '!') }; });
+    const ofUnits = us => us.map(u => { const t = u.kind === 'code' ? u.box.open : u.pre + (u.segs[0]?.x ?? u.segs[0]?.t ?? ''), list = /^(bullet|num|task)$/.test(u.kind), head = u.kind === 'head' ? u.pre.split('#').length - 1 : 0; return { deep: deepOf(t), list, head, blank: u.kind !== 'code' && !list && !t.trim() && u.segs.length < 2, pic: (list || !!head) && u.segs.some(g => g.x != null && g.x[0] === '!') }; });
     return { rows, end, can, hidden, move, ofUnits };
   })();
 
@@ -382,6 +388,6 @@ const Md = (() => {
   const escFile = f => f.replace(/[%\s()#[\]]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
   const sameText = (a, b) => fixLinks(a, '') === fixLinks(b, '');
   const locked = t => /^```thync-lock$/m.test(t);
-  return { outline, onlyTags, read, write, one, inline, html, render, row, cls, esc, norm, title, isTitle, sanitize, tags, brief, fixLinks, sameText, locked, table, escFile, style, add, safe, deep, urls, lone, fileOf, grid, toTable, tabs, spotAt, meets, inside, look, docOf, docLink, docs, undoc };
+  return { outline, onlyTags, read, write, one, inline, html, render, row, cls, esc, norm, title, isTitle, sanitize, tags, brief, fixLinks, sameText, locked, table, escFile, style, add, safe, deep, urls, lone, fileOf, grid, toTable, tabs, spotAt, meets, inside, look, docOf, docLink, docs, undoc, sizeOf, resize };
 })();
 if (typeof module !== 'undefined') module.exports = Md;

@@ -5,14 +5,14 @@ class Bad extends Error { }   // 사용자에게 그대로 보여 줄 말
 
 const Zip = (() => {
   const Table = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ n >>> 1 : n >>> 1; return n >>> 0; });
-  const crc = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = Table[(c ^ b[i]) & 255] ^ c >>> 8; return (c ^ 0xFFFFFFFF) >>> 0; };
+  const crc = (b, before = 0) => { let c = ~before; for (let i = 0; i < b.length; i++) c = Table[(c ^ b[i]) & 255] ^ c >>> 8; return (c ^ 0xFFFFFFFF) >>> 0; };
   const Broken = '파일이 깨졌거나 덜 받아졌어요. 다시 받아서 해 주세요.', TooBig = '파일이 너무 커서 불러올 수 없어요. 300MB까지 받을 수 있어요.';
-  // 파일들을 압축하지 않고 하나로 묶는다. list: [이름, Uint8Array]. 그림과 첨부파일은 대개 이미 압축된 것이다
+  // 파일들을 압축하지 않고 하나로 묶는다. list: [이름, Uint8Array나 Blob, 미리 셈한 crc]. 그림과 첨부파일은 대개 이미 압축된 것이다
   function pack(list) {
     const out = [], toc = [], d = new Date(), time = d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1, date = d.getFullYear() - 1980 << 9 | d.getMonth() + 1 << 5 | d.getDate(); let at = 0, size = 0;
-    for (const [name, b] of list) {
-      const n = new TextEncoder().encode(name), sum = crc(b), make = (len, sign, more) => { const v = new DataView(new ArrayBuffer(len)); v.setUint32(0, sign, true); let p = 4; if (more) { v.setUint16(p, 20, true); p += 2; } for (const x of [20, 0x800, 0, time, date]) { v.setUint16(p, x, true); p += 2; } for (const x of [sum, b.length, b.length]) { v.setUint32(p, x, true); p += 4; } v.setUint16(p, n.length, true); if (more) v.setUint32(42, at, true); return v; };
-      toc.push(make(46, 0x02014B50, true), n); size += 46 + n.length; out.push(make(30, 0x04034B50), n, b); at += 30 + n.length + b.length;
+    for (const [name, b, sum = crc(b)] of list) {
+      const n = new TextEncoder().encode(name), big = b.size ?? b.length, make = (len, sign, more) => { const v = new DataView(new ArrayBuffer(len)); v.setUint32(0, sign, true); let p = 4; if (more) { v.setUint16(p, 20, true); p += 2; } for (const x of [20, 0x800, 0, time, date]) { v.setUint16(p, x, true); p += 2; } for (const x of [sum, big, big]) { v.setUint32(p, x, true); p += 4; } v.setUint16(p, n.length, true); if (more) v.setUint32(42, at, true); return v; };
+      toc.push(make(46, 0x02014B50, true), n); size += 46 + n.length; out.push(make(30, 0x04034B50), n, b); at += 30 + n.length + big;
     }
     const e = new DataView(new ArrayBuffer(22)); e.setUint32(0, 0x06054B50, true); e.setUint16(8, list.length, true); e.setUint16(10, list.length, true); e.setUint32(12, size, true); e.setUint32(16, at, true);
     return new Blob([...out, ...toc, e], { type: 'application/zip' });
@@ -37,7 +37,7 @@ const Zip = (() => {
     } catch (x) { if (x instanceof RangeError) bad(); throw x; }
     return all;
   }
-  return { pack, open };
+  return { pack, open, crc };
 })();
 
 const Send = (() => {
@@ -73,7 +73,7 @@ const Send = (() => {
     text = text.replace(new RegExp('(!?\\[)([^\\]\\n]*)' + Link.source, 'g'), (_, a, t, d, n) => { const p = to.get(low(d + '/' + real(n))); return p ? `${a}${t}](${p})` : `(빠진 파일: ${t.replace('📎', '').trim()})`; });
     return { title: typeof info?.Title === 'string' && info.Title.trim() || file.name.replace(/(\.싱크메모)?( \(\d+\))?\.zip$/i, ''), text, missing, color: COLORS.some(c => c[0] === info?.Color) ? info.Color : null };
   }
-  return { Ext, write, read, mime };
+  return { Ext, write, read, mime, safe, decode };
 })();
 
 function sharing({ h, sure, toast, work, blobOf }) {
@@ -82,9 +82,9 @@ function sharing({ h, sure, toast, work, blobOf }) {
 .paper1 .l{position:relative;margin-top:.35em;min-height:1.5em}.paper1 .text:has(>br:only-child){min-height:0;line-height:1;margin-top:.1em}.paper1 .block{min-height:0}.paper1 .head{font-weight:700;line-height:1.35;break-after:avoid}.paper1 .h1{font-size:1.4em}.paper1 .h2{font-size:1.25em}.paper1 .h3{font-size:1.12em}
 .paper1 .bullet,.paper1 .num,.paper1 .task{padding-left:1.75em}.paper1 .bullet::before{content:"•";position:absolute;left:.4em}.paper1 .num::before{content:attr(data-n);position:absolute;left:.1em}
 .paper1 .task::before{content:"";position:absolute;left:.1em;top:.27em;width:1.05em;height:1.05em;box-sizing:border-box;border:1.5px solid #666;border-radius:4px;background:#fff;color:#fff;font-size:1em;line-height:1;text-align:center;font-weight:700}.paper1 .done{color:#777;text-decoration:line-through}.paper1 .done::before{content:"✓";background:#3B6FB5;border-color:#3B6FB5;font-size:1em;text-decoration:none;display:inline-block}
-.paper1 .quote{border-left:3px solid #aaa;padding-left:.7em;color:#555}.paper1 .quote+.quote{margin-top:0;padding-top:.3em}.paper1 .code{font-family:Consolas,"Malgun Gothic",monospace;font-size:.93em;background:#f0f0f0;margin:0;padding:0 .6em;white-space:pre-wrap}.paper1 code{background:#eee;padding:0 .25em;border-radius:3px}
+.paper1 .quote{border-left:4px solid #aaa;padding:.2em .7em;color:#444;background:#f4f4f4}.paper1 .quote+.quote{margin-top:0}.paper1 .code{font-family:Consolas,"Malgun Gothic",monospace;font-size:.93em;background:#f0f0f0;margin:0;padding:0 .6em;white-space:pre-wrap}.paper1 code{background:#eee;padding:0 .25em;border-radius:3px}
 .paper1 mark{background:#ffe033;color:inherit}.paper1 mark.pink{background:#FF96C2}.paper1 a{color:#145AAA}.paper1 .tag{color:#2E68B0}.paper1 .file::before{content:"📎 "}.paper1 .rule{display:block;height:1px;background:#bbb;margin:.7em 0}
-.paper1 .pic img{display:block;max-width:100%;height:auto;margin:.4em 0;break-inside:avoid}.paper1 .table{display:block;overflow-x:auto}.paper1 td.n,.paper1 th.n{white-space:nowrap}.paper1 .w{min-width:4.5em}.paper1 table{border-collapse:collapse;font-size:.94em;margin:.3em 0}.paper1 th,.paper1 td{white-space:normal;border:1px solid #999;padding:.3em .6em;vertical-align:top;min-width:3em}.paper1 th{background:#eee}.paper1 tr{break-inside:avoid}
+.paper1 .pic{display:inline-block;vertical-align:top}.paper1 .pic img{display:block;max-width:100%;height:auto;margin:.4em 0;break-inside:avoid}.paper1 .table{display:block;overflow-x:auto}.paper1 td.n,.paper1 th.n{white-space:nowrap}.paper1 .w{min-width:4.5em}.paper1 table{border-collapse:collapse;font-size:.94em;margin:.3em 0}.paper1 th,.paper1 td{white-space:normal;border:1px solid #999;padding:.3em .6em;vertical-align:top;min-width:3em}.paper1 th{background:#eee}.paper1 tr{break-inside:avoid}
 .paper1 a.link1{display:flex;max-width:32em;border:1px solid #ddd;border-radius:8px;overflow:hidden;color:inherit;text-decoration:none;margin:.4em 0;line-height:1.4;break-inside:avoid}.paper1 .link1 img{width:7em;min-height:5em;object-fit:cover;flex:none}.paper1 .link1>span{padding:.5em .7em;display:grid;align-content:center;flex:1;min-width:0}.paper1 .link1 b,.paper1 .link1 small{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}.paper1 .link1 small{font-size:.8em;color:#777}`;
   const dataUrl = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); });
   // 글을 종이로 그린다. 그림은 안에 담고, 첨부파일은 이름만 남긴다

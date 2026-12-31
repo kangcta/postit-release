@@ -33,10 +33,10 @@ class Editor {
   // 접힌 줄에 딸린 것을 숨기고 화살표를 단다. 보이던 줄이 접힌 줄의 하위로 들어왔으면 그 줄을 펴서, 글이 갑자기 사라지지 않게 한다
   settle(fresh, us = this.all()) {
     const els = [...this.root.children], own = els.map(el => this.units.get(el)), r = Md.outline.ofUnits(us), gone = new Set(), can = new Set(); this.folds = [];
-    const some = r.some((x, i) => x.list && r[i + 1] && (r[i + 1].blank || r[i + 1].deep > x.deep)) || own.some(u => u.hid || u.shut) || this.marked;
+    const some = r.some((x, i) => x.head || x.list && r[i + 1] && (r[i + 1].blank || r[i + 1].deep > x.deep)) || own.some(u => u.hid || u.shut) || this.marked;
     if (!some) return; this.marked = false;
     r.forEach((x, i) => {
-      if (!x.list || !Md.outline.can(r, i)) { own[i].shut = own[i].peek = false; return; } can.add(i); this.marked = true; if (own[i].peek && !own[i].shut) this.folds.push(i); if (!own[i].shut) return; const e = Md.outline.end(r, i);
+      if (!Md.outline.can(r, i)) { own[i].shut = own[i].peek = false; return; } can.add(i); this.marked = true; if (own[i].peek && !own[i].shut) this.folds.push(i); if (!own[i].shut) return; const e = Md.outline.end(r, i);
       if (!fresh && !gone.has(i)) for (let k = i + 1; k <= e; k++) if (!own[k].hid) { own[i].shut = false; return; }
       for (let k = i + 1; k <= e; k++) gone.add(k); this.folds.push(i);
     });
@@ -155,7 +155,9 @@ class Editor {
   }
 
   // ---- 바뀐 것 알리기와 되돌리기 ----
-  touched() {
+  // apart: 서식 단추로 바꾼 것은 바로 앞에 적은 글과 따로 되돌린다
+  touched(apart) {
+    if (apart) this.when = 0;
     this.born = null; const f = this.folds, us = this.all(), t = Md.write(us); this.settle(false, us); if (t === this.last) return;
     const s = this.sel(), now = Date.now(); if (this.told || this.folds.length) { clearTimeout(this.telling); this.telling = setTimeout(() => this.tell(), 1000); }
     if (now - this.when > 700 || !this.past.length) this.past.push({ t: this.last, at: this.at, f }); if (this.past.length > 200) this.past.shift();
@@ -180,6 +182,8 @@ class Editor {
   enter() {
     const at = this.drop(); if (!at) return; const us = this.all(), [i, x] = at, u = us[i];
     if (u.kind === 'block') { const after = x > 0; this.replace(i, 1, after ? [u, { kind: 'text', pre: '', segs: [] }] : [{ kind: 'text', pre: '', segs: [] }, u]); return this.put(after ? [i + 1, 0] : [i, 0]); }
+    if (u.kind === 'text' && x === 3 && this.len(u.segs) === 3 && u.segs.map(g => g.t).join('') === '---') { this.replace(i, 1, [{ kind: 'text', pre: '', segs: [] }]); this.put([i, 0]); return this.divider(); }   // ---를 치고 엔터를 누르면 구분선
+    if (u.kind === 'head' && x) u.shut = u.peek = false;   // 접힌 제목에서는 펴고 바로 아래에 적는다
     const l = this.cut(u.segs, 0, x), r = this.cut(u.segs, x), list = /bullet|num|task|quote/.test(u.kind);
     if (u.kind === 'code' && !u.segs.length && us[i + 1]?.box !== u.box && us[i - 1]?.box === u.box || list && !u.segs.length) { if (this.out(i, u)) return this.put([i, 0]); this.replace(i, 1, [{ kind: 'text', pre: '', segs: [] }]); return this.put([i, 0]); }
     const n = { ...u, raw: null, seen: null, segs: r };
@@ -258,17 +262,32 @@ class Editor {
       for (const g of [...this.cut(us[i].segs, 0, x), ...mid, ...this.cut(us[i].segs, y)]) Md.add(segs, g);
       this.replace(i, 1, [{ ...us[i], segs }]);
     }
-    this.put(s.a, s.b); this.touched(); return true;
+    this.put(s.a, s.b); this.touched(true); return true;
   }
   kind(kind, pre) {
     const s = this.sel() || { a: [this.root.children.length - 1, 0], b: [this.root.children.length - 1, 0] }, us = this.all(), list = us.slice(s.a[0], s.b[0] + 1).filter(u => !u.hid && !/block|code/.test(u.kind)), on = list.length && list.every(u => u.kind === kind && (kind !== 'head' || u.pre.trim() === pre.trim())); let n = 0;
     for (let i = s.a[0]; i <= s.b[0]; i++) { const u = us[i]; if (u.hid || /block|code/.test(u.kind)) continue; const lead = /bullet|num|task/.test(u.kind) && /bullet|num|task/.test(kind) ? /^\s*/.exec(u.pre)[0] : ''; this.replace(i, 1, [on ? { kind: 'text', pre: '', segs: u.segs } : { kind, pre: lead + (kind === 'num' ? ++n + '. ' : pre), segs: u.segs, shut: u.shut, peek: u.peek }]); }
-    this.put(s.a, s.b); this.touched();
+    this.put(s.a, s.b); this.touched(true);
   }
-  heading() {   // 누를 때마다 크게, 중간, 작게, 보통
-    const s = this.sel() || { a: [this.root.children.length - 1, 0], b: [this.root.children.length - 1, 0] }, us = this.all(), ok = i => !us[i].hid && !/block|code/.test(us[i].kind); let n = 0;
+  // level: 1 큰 제목, 2 중간, 3 작은 제목, 0 보통 글. 없으면 누를 때마다 크게, 중간, 작게, 보통
+  heading(level) {
+    const s = this.sel() || { a: [this.root.children.length - 1, 0], b: [this.root.children.length - 1, 0] }, us = this.all(), ok = i => !us[i].hid && !/block|code/.test(us[i].kind); let n = level === 0 ? 9 : level || 0;
     for (let i = s.a[0]; i <= s.b[0]; i++) { if (!ok(i)) continue; n ||= us[i].kind === 'head' ? /#+/.exec(us[i].pre)[0].length + 1 : 1; this.replace(i, 1, [n > 3 ? { kind: 'text', pre: '', segs: us[i].segs } : { kind: 'head', pre: '#'.repeat(n) + ' ', segs: us[i].segs }]); }
-    this.put(s.a, s.b); this.touched();
+    this.put(s.a, s.b); this.touched(true);
+  }
+  // 커서가 있는 줄 다음에 구분선을 긋고, 그 아래에서 이어 적는다. 빈 줄이면 그 자리에
+  divider() {
+    const us = this.all(), at = this.sel()?.b[0] ?? us.length - 1, i = this.last1(us, at), line = { kind: 'block', pre: '', segs: [{ x: '---' }] }, gap = () => ({ kind: 'text', pre: '', segs: [] });
+    const bare = us[i].kind === 'text' && !us[i].segs.length, prev = bare ? us[i - 1] : us[i], next = us[i + 1];   // 글 바로 밑에 ---를 적으면 다른 프로그램에서 윗줄이 제목이 되므로 한 줄 띄운다
+    const fresh = [...bare ? [] : [us[i]], ...prev?.kind === 'text' && prev.segs.length ? [gap()] : [], line, ...!next || next.kind === 'block' ? [gap()] : []];
+    this.replace(i, 1, fresh); this.settle(false); const to = i + fresh.indexOf(line) + 1; if (this.own(to)?.hid) this.reveal(to); this.put([to, 0]); this.touched(true);
+  }
+  // 지금 줄의 모양: h1 h2 h3 quote text ..
+  get shape() { const s = this.sel(), u = this.all()[s ? s.a[0] : this.root.children.length - 1]; return !u ? '' : u.kind === 'head' ? 'h' + (u.pre.split('#').length - 1) : u.kind; }
+  // 그림의 크기를 바꾼다. n: 줄 너비의 몇 퍼센트. 0이면 원래 크기
+  resize(el, n) {
+    const l = el.closest('.l'), i = [...this.root.children].indexOf(l); if (i < 0) return; const s = this.sel(); el.dataset.x = Md.resize(el.dataset.x, n);
+    const u = this.all()[i]; this.replace(i, 1, [u]); if (s && document.activeElement === this.root) this.put(s.a, s.b); this.touched(true);
   }
   // 커서가 있는 표의 글. 없으면 null
   tableNow() { const s = this.sel(), u = s && this.all()[s.a[0]], x = u?.kind === 'block' && u.segs[0]?.x; return x && x.includes('\n') && Md.grid(x) ? x : null; }

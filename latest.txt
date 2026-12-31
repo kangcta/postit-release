@@ -1,3 +1,3 @@
-4.3
-ThyncMemo-4.3.exe
-e372104b8a4fc8d77a7dd1ab8832e04e2e2bbb854cb64f8f90ea5e0a8ff4a161
+4.4
+ThyncMemo-4.4.exe
+97c13ad5e5bcd773d39e12e01cd7e3a98c37f05e0a125fbaffb0276ff1c1450b

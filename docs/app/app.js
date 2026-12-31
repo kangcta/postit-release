@@ -201,7 +201,7 @@ function shell() {
   root.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files') && !e.defaultPrevented) { e.preventDefault(); if (e.target.closest('.pane') && !editor) e.dataTransfer.dropEffect = 'none'; } });
   // 글 바깥(윗줄, 서식 줄)에 놓아도 브라우저가 그 파일을 열어 화면을 떠나지 않게 한다
   root.addEventListener('drop', e => { const l = [...e.dataTransfer.files]; if (!l.length || e.defaultPrevented) return; e.preventDefault(); if (!e.target.closest('.pane')) importFiles(l); else editor?.files(l); });
-  $.replaceChildren(root); wideTo(set.wide); pane();
+  $.replaceChildren(root); glowWatch(); wideTo(set.wide); pane();
 }
 // 오른쪽 문서 칸의 왼쪽 가장자리를 끌어 너비 바꾸기. 화면 크기가 기기마다 달라 이 브라우저에만 남긴다(PC용도 그 PC에만). 너무 좁거나 넓지 않게 막는 것은 style.css의 --pw가 한다
 const wideTo = w => { const s = document.querySelector('.shell'); if (w > 0) s?.style.setProperty('--pw', w + 'px'); else s?.style.removeProperty('--pw'); };
@@ -234,7 +234,7 @@ const by = () => [(a, b) => a.edited < b.edited ? 1 : -1, (a, b) => a.born < b.b
 // 문서의 글에 없는 말을 붙인 그림과 PDF의 글자에서 찾는다. 모두 있으면 처음 찾은 자리를 돌려준다
 let reader = null, hits = new Map();
 function inPics(n, words) { if (!reader) return null; const all = reader.all(n), z = words.map(Letters.flat); if (!all || !z.every(w => all.includes(w))) return null; const t = reader.parts(n).find(t => reader.flat(t.at).includes(z[0])); return t && { ...t, n, say: Letters.near(reader.text(t.at), words[0]) }; }
-const hitLine = n => { const t = hits.get(n); return t ? h('button', { className: 'hit', type: 'button', title: '이 글자가 있는 자리로 가기', onclick: e => { e.stopPropagation(); if (picked(e, n)) return; if (chosen) return choose(n); goTo(t); } }, h('b', {}, Letters.kind(t.at) === 'pdf' ? 'PDF 속 글자' : '그림 속 글자'), ' ' + t.say) : ''; };
+const hitLine = n => { const t = hits.get(n); return t ? h('button', { className: 'hit', type: 'button', title: '이 글자가 있는 자리로 가기', onclick: e => { e.stopPropagation(); if (picked(e, n)) return; if (chosen) return choose(n); goTo(t); } }, h('b', {}, Letters.kind(t.at) === 'pdf' ? 'PDF 속 글자' : '그림 속 글자'), ' ', h('span', { className: 'say' }, t.say)) : ''; };
 function shown() {
   let l = store.notes.filter(inCat); const q = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const has = t => q.every(w => t.toLowerCase().includes(w));
@@ -245,6 +245,32 @@ function shown() {
   if (day) l = l.filter(n => dayKey(n.born) === day);
   return l.sort((a, b) => (a.star || 1e9) - (b.star || 1e9) || by()(a, b));
 }
+// ---- 찾은 글자에 색 입히기(found.js). 화면이 바뀌면 다음 그림 전에 바뀐 쪽만 다시 칠한다 ----
+const GlowAt = { found: ['.list', '.t>b,.row .t,.v,.br,.cn,.say,.looks .w>b,.looks .w>small,.pic1>b,.pic1>small'], foundin: ['.pane', '.head>b,.doc,.tt,.nt,.backs button>b'] }; let glowOld = '';
+function glow(name) {
+  const words = Glow.wordsOf(query), [at, what] = GlowAt[name], root = document.querySelector(at), l = Glow.paint(name, root && words.length ? [...root.querySelectorAll(what)].filter(e => !e.parentElement.closest('.doc,.v')) : [], words); if (name === 'found' && root) aimCards(root, l, words.join(' ')); return l;
+}
+// 긴 줄의 뒤쪽에 있어 카드 밖으로 밀린 말은 보이는 데까지 내린다. 사용자가 내려 보던 카드는 건드리지 않는다
+function aimCards(root, l, q) {
+  const back = q !== glowOld ? [...root.querySelectorAll('.v')].filter(v => v.aim != null) : []; glowOld = q; for (const v of back) { v.aim = null; v.scrollTop = 0; }
+  aims = new Map(); for (const r of l) { const v = r.startContainer.parentElement.closest('.v'); if (v && !aims.has(v)) aims.set(v, r); } aimNear();
+}
+// 자리를 재는 일은 느려서 화면 가까이 있는 카드만 하고, 나머지는 목록을 내릴 때 한다
+let aims = new Map(), aimSoon = 0;
+function aimNear() {
+  aimSoon = 0; const list = document.querySelector('.list')?.getBoundingClientRect(), to = []; if (!list) return;
+  const near = [...aims].filter(([v]) => { const b = v.closest('.card')?.getBoundingClientRect(); return b && v.isConnected && b.bottom > list.top - 300 && b.top < list.bottom + 600; }).map(([v, r]) => [v, r, v.getBoundingClientRect()]);   // 카드 속(content-visibility)을 재면 그 카드를 그리게 되므로 카드의 자리부터 본다
+  for (const [v, r, b] of near) { aims.delete(v); if (v.scrollTop) continue; const a = r.getBoundingClientRect(); if (a.height && a.bottom > b.bottom - 4) to.push([v, a.top - b.top - b.height / 3]); }
+  for (const [v, y] of to) { v.scrollTop = y; v.aim = v.scrollTop; }
+}
+// 찾아서 연 문서는 찾은 글자가 보이는 자리부터
+function goGlow() {
+  const body = document.querySelector('.pane .body'), r = body && glow('foundin').find(r => body.contains(r.startContainer) && r.getClientRects().length); if (!r) return;
+  const a = r.getBoundingClientRect(), b = body.getBoundingClientRect(); if (a.bottom > b.bottom - 8 || a.top < b.top) body.scrollTop += a.top - b.top - b.height / 3;
+}
+const glowSoon = new Set(), glowEye = Glow.can && new MutationObserver(l => { for (const m of l) glowSoonAt(m.target.parentElement?.closest('.pane') || m.target.closest?.('.pane') ? 'foundin' : 'found'); });
+function glowSoonAt(name) { if (!glowSoon.size) requestAnimationFrame(() => { const l = [...glowSoon]; glowSoon.clear(); for (const n of l) glow(n); }); glowSoon.add(name); }
+function glowWatch() { if (!Glow.can) return; document.querySelector('.main').addEventListener('scroll', () => { if (aims.size && !aimSoon) aimSoon = requestAnimationFrame(aimNear); }, true); glowEye.disconnect(); for (const s of ['.main', '.pane']) { const e = document.querySelector(s); if (e) glowEye.observe(e, { childList: true, subtree: true, characterData: true }); } }
 function draw() { if (!store || !document.querySelector('.shell')) return; side(); main(); head(); }
 
 // 태그마다 문서 수, 가나다순 (왼쪽 메뉴)
@@ -364,10 +390,10 @@ function main() {
     [...tags.values()].filter(t => !sel.startsWith(TagKey) || low(t[0]) !== low(sel.slice(2))).sort((a, b) => b[1] - a[1] || Names1.compare(a[0], b[0])).map(([t, n]) => { const on = picks.some(p => low(p) === low(t)); return h('button', { className: 'pill' + (on ? ' on' : ''), ariaPressed: String(on), 'data-tag': t, onclick: () => { picks = on ? picks.filter(p => low(p) !== low(t)) : [...picks, t]; main(); } }, '#' + t + ' ', h('b', { className: 'num' }, n)); }));
   const bar = h('div', { className: 'bar' }, pills.children.length ? [tagFind, h('button', { type: 'button', className: 'moreTags', onclick: () => setWide(!tagWide) }), pills] : null);
   // 검색 칸은 늘 보인다(사용자 결정). 다시 그려도 치던 칸을 그대로 쓴다
-  const word = input || h('input', { type: 'search', ariaLabel: '검색', value: query, enterKeyHint: 'search', oninput: e => { query = e.target.value; list(); }, onkeydown: e => { if (e.key === 'Enter' && !e.isComposing) e.target.blur(); } });
+  const word = input || h('input', { type: 'search', ariaLabel: '검색', value: query, enterKeyHint: 'search', oninput: e => { query = e.target.value; list(); if (Glow.can) glowSoonAt('foundin'); }, onkeydown: e => { if (e.key === 'Enter' && !e.isComposing) e.target.blur(); } });
   if (word.value !== query) word.value = query;
   word.placeholder = (sel === '?look' ? '이름, 링크, 그림, PDF' : '제목, 내용, 태그, 그림, PDF') + (innerWidth < 480 ? ' 찾기' : ' 속 글자 찾기');
-  const find = h('div', { className: 'find', html: svg('Search', 18) }); find.append(word, h('button', { type: 'button', className: 'wipe', title: '지우기', ariaLabel: '지우기', onclick: () => { word.value = query = ''; list(); } }, '×'));
+  const find = h('div', { className: 'find', html: svg('Search', 18) }); find.append(word, h('button', { type: 'button', className: 'wipe', title: '지우기', ariaLabel: '지우기', onclick: () => { word.value = query = ''; list(); if (Glow.can) glowSoonAt('foundin'); } }, '×'));
   const box1 = h('div', { className: 'list' });
   el.replaceChildren(h('div', { className: 'again', hidden: state !== 'login' }, h('span', {}, '구글 연결 시간이 끝났어요.'), h('button', { onclick: reconnect }, '다시 연결')), top, find, bar, box1); sided(); list(); box1.scrollTop = was; if (focus) input.focus(); tagSize.disconnect(); if (pills.isConnected) { [pills.scrollTop, pills.scrollLeft] = pillsAt; fitTags(); [pills.scrollTop, pills.scrollLeft] = pillsAt; tagSize.observe(bar); if (tagIn && bar.classList.contains('wide')) tagWord.focus(); }
 }
@@ -385,7 +411,7 @@ function list() {
 let held = new Map(), fresh1 = new Map();
 const urls1 = new WeakMap(), urlsOf = n => { let k = urls1.get(n); if (k?.text !== n.text) urls1.set(n, k = { text: n.text, l: n.locked ? [] : [...Md.urls(n.text)] }); return k.l; };
 function tile(n) {
-  const at = placeOf(n), cat = catOf(at), hit = hits.get(n), a = n.alarm, look = [set.rows, sel === '?alarm', set.sort === 1 || !!day, set.noPreview, new Date().toDateString(), chosen ? chosen.has(n) : null, open === n, n.name, at, store.colorOf(at, n.own), cat && store.icon(cat), n.text, n.star, a && Alarm.put(Alarm.at(a)) + JSON.stringify(a), n.todo, n.locked, n.edited, n.born, hit?.at, hit?.say, ...docsOf(n).map(d => Md.look.docOf(d, d.label)), ...urlsOf(n).map(u => store.cards.get(u))];
+  const at = placeOf(n), cat = catOf(at), hit = hits.get(n), a = n.alarm, look = [set.rows, sel === '?alarm', set.sort === 1 || !!day, set.noPreview, n.locked ? 0 : set.rows ? lineOf(n.text, n.name) : nearText(n).length, new Date().toDateString(), chosen ? chosen.has(n) : null, open === n, n.name, at, store.colorOf(at, n.own), cat && store.icon(cat), n.text, n.star, a && Alarm.put(Alarm.at(a)) + JSON.stringify(a), n.todo, n.locked, n.edited, n.born, hit?.at, hit?.say, ...docsOf(n).map(d => Md.look.docOf(d, d.label)), ...urlsOf(n).map(u => store.cards.get(u))];
   let k = held.get(n); if (!k || k.look.length !== look.length || k.look.some((x, i) => x !== look[i])) k = { look, el: (set.rows ? row : card)(n) }; fresh1.set(n, k); return k.el;
 }
 // ---- 빠른보기: 문서에 든 이미지, 링크, 첨부파일을 모아 본다. 누르면 그것이 든 문서가 그 자리에서 열린다. 잠긴 문서는 열어 둔 동안에도 뺀다 ----
@@ -486,24 +512,26 @@ const act = n => ({ tabIndex: 0, role: 'button', ariaLabel: leafOf(n.name), aria
 const dateText = n => sel === '?alarm' ? '알람 ' + Alarm.short(n.alarm) : set.sort === 1 || day ? '작성 ' + when(n.born) : '수정 ' + when(n.edited);
 // 카드 안의 글. 마우스로는 카드 안에서 휠로 내려 본다(PC용의 Paper처럼 긴 글은 처음 24줄만 그리고, 마우스를 올려 두거나 굴리면 500줄까지). 손가락으로는 카드가 아니라 목록이 넘어간다(style.css의 .v)
 let rolled = null;   // 내려 보던 카드. 그 사이 목록을 새로 그려도 자리를 지킨다
+const lineOf = (text, name) => Glow.brief(text, Glow.wordsOf(query), s => Md.brief(s, leafOf(name)));   // 제목으로 보기의 본문 한 줄
+const nearText = n => Glow.near(n.text, Glow.wordsOf(query));
 function peek(n) {
-  let more = n.text.split('\n').length > 24, timer = 0; const v = h('div', { className: 'v', tabIndex: -1, html: Md.render(n.text, 24) });
-  v.whole = () => { clearTimeout(timer); if (!more) return; more = false; const top = v.scrollTop; v.innerHTML = Md.render(n.text, 500); v.scrollTop = top; pictures(v); };
+  const text = nearText(n); let more = text.split('\n').length > 24, timer = 0; const v = h('div', { className: 'v', tabIndex: -1, html: Md.render(text, 24) });
+  v.whole = () => { clearTimeout(timer); if (!more) return; more = false; const top = v.scrollTop; v.innerHTML = Md.render(text, 500); v.scrollTop = top; pictures(v); };
   v.addEventListener('mouseenter', () => { if (more) timer = setTimeout(v.whole, 150); }); v.addEventListener('mouseleave', () => clearTimeout(timer)); v.addEventListener('wheel', () => v.whole(), { passive: true });
-  v.addEventListener('scroll', () => { if (v.isConnected) rolled = v.scrollTop ? { n, top: v.scrollTop, at: Date.now() } : null; }); v.note = n; return v;
+  v.addEventListener('scroll', () => { if (v.isConnected && Math.abs(v.scrollTop - (v.aim ?? -9)) > 1) rolled = v.scrollTop ? { n, top: v.scrollTop, at: Date.now() } : null; }); v.note = n; return v;
 }
 function unroll(el) { if (!rolled || Date.now() - rolled.at > 60e3) return; const r = rolled, v = [...el.querySelectorAll('.card .v')].find(x => x.note === r.n); if (v) { v.whole(); v.scrollTop = r.top; } }
 const catName = n => { const c = catOf(placeOf(n)); return n.todo ? 'Tasks' : c === VoiceCat ? '음성' : c; };   // 카드와 줄에 언제나 보이는 카테고리 이름(PC의 CatName)
 function card(n) {
   const c = colorOf(store.colorOf(placeOf(n), n.own)), cat = catName(n);
   return movable(h('article', { ...act(n), className: 'card' + (chosen ? chosen.has(n) ? ' on' : '' : open === n ? ' on' : ''), style: `background:${c[2]}` }, h('div', { className: 't', style: `background:${c[3]}` }, h('b', {}, leafOf(n.name)), marks(n)),
-    n.locked ? h('div', { className: 'big', html: svg('LockClosed', 46) }) : peek(n), hitLine(n), h('div', { className: 'f' }, dateText(n) + (cat ? ' · ' + shortOf(cat) : ''))), { note: n });
+    n.locked ? h('div', { className: 'big', html: svg('LockClosed', 46) }) : peek(n), hitLine(n), h('div', { className: 'f' }, h('span', {}, dateText(n), cat ? [' · ', h('span', { className: 'cn' }, shortOf(cat))] : null))), { note: n });
 }
 function row(n) {
   const c = colorOf(store.colorOf(placeOf(n), n.own)), cat = catName(n);
-  return movable(h('article', { ...act(n), className: 'row' + (chosen ? chosen.has(n) ? ' on' : '' : open === n ? ' on' : ''), style: `border-left-color:${c[4]}` }, h('div', { className: 'w' }, h('span', { className: 't' }, leafOf(n.name)), h('small', {}, n.locked ? '잠긴 문서' : Md.brief(n.text, leafOf(n.name))), hitLine(n), cat ? h('small', {}, (!n.todo && store.icon(cat) || '') + ' ' + cat) : null), marks(n), h('small', { className: 'when' }, dateText(n))), { note: n });
+  return movable(h('article', { ...act(n), className: 'row' + (chosen ? chosen.has(n) ? ' on' : '' : open === n ? ' on' : ''), style: `border-left-color:${c[4]}` }, h('div', { className: 'w' }, h('span', { className: 't' }, leafOf(n.name)), h('small', { className: n.locked ? '' : 'br' }, n.locked ? '잠긴 문서' : lineOf(n.text, n.name)), hitLine(n), cat ? h('small', { className: 'cn' }, (!n.todo && store.icon(cat) || '') + ' ' + cat) : null), marks(n), h('small', { className: 'when' }, dateText(n))), { note: n });
 }
-const binRow = t => movable(h('article', { className: 'row', style: `border-left-color:${colorOf(store.colorOf(t.from, t.color))[4]};cursor:default` }, h('div', { className: 'w' }, h('span', { className: 't' }, leafOf(t.from)), h('small', {}, Md.locked(t.text) ? '잠긴 문서' : Md.brief(t.text, leafOf(t.from))), h('small', {}, catOf(t.from) || '미분류')),
+const binRow = t => movable(h('article', { className: 'row', style: `border-left-color:${colorOf(store.colorOf(t.from, t.color))[4]};cursor:default` }, h('div', { className: 'w' }, h('span', { className: 't' }, leafOf(t.from)), h('small', { className: Md.locked(t.text) ? '' : 'br' }, Md.locked(t.text) ? '잠긴 문서' : lineOf(t.text, t.from)), h('small', { className: 'cn' }, catOf(t.from) || '미분류')),
   h('button', { className: 'pill', onclick: () => work(() => store.restore(t)) }, '되살리기'), h('button', { className: 'pill', onclick: async () => { if (await sure('완전히 지울까요?', '구글드라이브의 휴지통에는 30일 동안 남아 있어요.', '지우기')) work(() => store.purge([t])); } }, '지우기')), { bin: t });
 function toss(some) {   // 문서 하나나 여럿
   const l = [].concat(some); if (l.includes(open)) close(); work(() => store.throw(l)); const ts = store.bin.filter(b => l.includes(b.old)); if (ts.length) toast(l.length > 1 ? `${l.length}개를 휴지통으로 보냈어요.` : '휴지통으로 보냈어요.', '되돌리기', () => work(() => Promise.all(ts.map(t => store.restore(t)))));
@@ -703,7 +731,7 @@ function close(redraw = true) {
   if (store.blank(n)) { n.dead = true; store.notes = store.notes.filter(x => x !== n); } else if (!n.dead && !store.readOnly(n)) work(() => store.finish(n)).then(() => { if (open !== n && !n.fresh) store.forget(n); });
   if (redraw) { pane(); draw(); }
 }
-function show(n, again) { if (chosen) { chosen = null; main(); } if (open === n && !again) return; if (open && open !== n) close(false); open = n; pane(); draw(); }
+function show(n, again) { if (chosen) { chosen = null; main(); } if (open === n && !again) return; if (open && open !== n) close(false); open = n; pane(); draw(); if (query.trim()) goGlow(); }
 function paint() { const p = document.querySelector('.pane'); if (!open || !p) return; const c = colorOf(store.colorOf(open.name, open.own)); p.style.background = c[2]; p.querySelector(':scope>.head').style.background = c[3]; }
 function head() {   // 뒤에서 바뀐 것을 문서 칸에 맞춘다
   if (!open) return; if (!store.notes.includes(open)) { open = null; editor = null; pane(); return; }

@@ -2,11 +2,11 @@
 
 > 생각(Think)을 어디서나 싱크(Sync)하다, 싱크메모
 
-윈도우 바탕화면에 붙는 메모 프로그램입니다. 예전 이름은 "바탕화면 포스트잇"입니다. 메모는 마크다운(.md) 문서로 저장됩니다.
+윈도우 바탕화면에 붙는 메모 프로그램입니다. 메모는 마크다운(.md) 문서로 저장됩니다.
 
 ## 내려받기
 
-**[싱크메모 4.2 내려받기](https://github.com/kangcta/postit-release/raw/main/ThyncMemo-4.2.exe)**
+**[싱크메모 4.3 내려받기](https://github.com/kangcta/postit-release/raw/main/ThyncMemo-4.3.exe)**
 
 1. 내려받은 파일을 두 번 누르세요. 파란 "PC 보호" 창이 뜨면 **추가 정보 → 실행**을 누르세요.
 2. 저장할 폴더를 확인하고 **시작하기**를 누르세요.

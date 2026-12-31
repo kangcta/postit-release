@@ -4,7 +4,7 @@ const Alarm = {
   put: d => d ? `${d.getFullYear()}-${Alarm.two(d.getMonth() + 1)}-${Alarm.two(d.getDate())} ${Alarm.two(d.getHours())}:${Alarm.two(d.getMinutes())}` : '',
   get(s) { const m = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)$/.exec(s || ''); return m ? new Date(m[1], m[2] - 1, m[3], m[4], m[5]) : null; },
   read(id, v) {
-    let p = String(v ?? '').split('\n'), todo = null, title = null; if (p[0] === 'todo') { [, todo, title] = p; p = p.slice(3); }
+    let p = String(v ?? '').split('\n'), todo = null, title = null; if (p[0] === 'todo' && p.length > 8) { [, todo, title] = p; p = p.slice(3); }
     const due = p.length > 5 && Alarm.get(p[2]); if (!due) return null;
     return { id, name: p[0], born: p[1], due, snooze: Alarm.get(p[3]), repeat: p[4], day: parseInt(p[5]) || due.getDate(), todo, title, raw: v };
   },

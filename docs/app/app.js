@@ -683,6 +683,7 @@ async function notify(a, n) {
   try { const r = await navigator.serviceWorker?.getRegistration(); if (r) await r.showNotification('싱크메모 알람', o); else new Notification('싱크메모 알람', o).onclick = () => focus(); } catch { }
 }
 function ring() {
+  if (CONFIG.app && document.visibilityState === 'hidden') return hush();   // 폰 앱이 뒤에 있으면 폰의 알림이 대신 울린다
   const now = new Date(), due = store ? store.notes.filter(n => n.alarm && Alarm.at(n.alarm) <= now) : [], key = a => a.id + Alarm.put(Alarm.at(a));
   for (const [k, e] of pops) if (!due.some(n => key(n.alarm) === k)) { e.remove(); pops.delete(k); }   // 다른 기기에서 확인했으면 여기서도 닫힌다
   for (const n of due) {
@@ -696,7 +697,7 @@ function ring() {
   }
   if (!pops.size) { hush(); document.querySelector('.alarms')?.remove(); }
 }
-setInterval(ring, 3000);
+setInterval(ring, 3000); if (CONFIG.app) document.addEventListener('visibilitychange', ring);
 
 // ---- 문서 칸 ----
 // 태그를 고른 채 만들면 그 태그를 붙이고, 날짜와 검색은 푼다. 그래야 새 문서가 목록에 보인다
@@ -886,12 +887,23 @@ async function scrapBox(x) {
   let info = null, infoUrl = ''; const look = h('div', { className: 'v', style: 'pointer-events:none' }), hint = h('p', { className: 'tip' });
   const card = (i, u) => { info = i; infoUrl = u; look.innerHTML = Md.render(Store.link(i.Title, u), 1, k => k === Store.link('x', u).slice(4, -1) ? i : null); look.hidden = false; };
   look.hidden = true; if (x.card && title) card({ Title: title, Text: whole(x.card.text || ''), Image: x.card.pic }, url);
-  const tell = () => { hint.hidden = !!f.title.value.trim() || !f.url.value.trim() && pics.length > 0; }; hint.append('주소만 넣으면 우선 사이트 이름으로 저장되고, 켜져 있는 PC용 싱크메모가 제목을 찾으면 바뀌어요. ' + (CONFIG.app ? '다른 앱에서 "공유"로 보내면 제목과 그림이 바로 들어와요. ' : '크롬 확장앱을 쓰면 제목과 그림이 바로 들어와요. '), h('button', { type: 'button', onclick: howTo }, '스크랩하는 방법')); f.url.addEventListener('input', () => { tell(); dup.look(); }); f.title.addEventListener('input', tell); tell();
-  // 폰 앱은 주소만 있어도 제목과 그림을 바로 찾는다
-  const find = async () => {
-    const u = f.url.value.trim(); if (!window.lookUp || set.noPreview || f.title.value.trim() || !/^https?:\/\/\S+$/i.test(u)) return;
-    const i = await window.lookUp(u); if (!i?.Title || !f.url.isConnected || f.url.value.trim() !== u || f.title.value.trim()) return; card({ Title: i.Title, Text: i.Text, Image: i.Image }, u); f.title.value = i.Title; tell();
+  // 폰 앱은 주소만 있어도 제목과 그림을 바로 찾는다. 웹은 다른 사이트를 읽을 수 없어 PC용이나 확장앱이 찾는다
+  const seeks = !!window.lookUp && !set.noPreview, good = u => /^https?:\/\/\S+$/i.test(u) && URL.canParse(u), hunts = new Map(), said = h('span', { role: 'status' }); let auto = '', later = 0;
+  const hunt = u => { if (!hunts.has(u)) { const k = { p: null, end: false }; k.p = window.lookUp(u).then(i => { k.end = true; if (!i?.Title) { hunts.delete(u); return null; } return { Title: i.Title, Text: i.Text, Image: i.Image }; }); hunts.set(u, k); } return hunts.get(u).p; };
+  const tell = missed => {
+    const u = f.url.value.trim(), k = hunts.get(u); hint.hidden = !!f.title.value.trim() || !u && pics.length > 0;
+    said.textContent = !seeks ? (CONFIG.app ? '옵션에서 링크 미리보기를 꺼 두어서 제목을 찾지 않아요. 비워 두면 사이트 이름으로 저장돼요. ' : '주소만 넣으면 우선 사이트 이름으로 저장되고, 켜져 있는 PC용 싱크메모가 제목을 찾으면 바뀌어요. 크롬 확장앱을 쓰면 제목과 그림이 바로 들어와요. ')
+      : missed ? '제목을 찾지 못했어요. 직접 적어 주세요. 비워 두면 사이트 이름으로 저장돼요. ' : k && !k.end ? '제목을 찾는 중이에요… 기다리지 않고 저장해도 찾으면 넣어 드려요. ' : '주소만 넣으면 제목과 그림을 바로 찾아 넣어요. ';
   };
+  const find = async () => {
+    clearTimeout(later); const u = f.url.value.trim(); if (!seeks || f.title.value.trim() || !good(u)) return;
+    const p = hunt(u); tell(); const i = await p; if (!f.url.isConnected || f.url.value.trim() !== u) return; if (!i || f.title.value.trim()) return tell(!i); card(i, u); f.title.value = auto = i.Title; tell();
+  };
+  hint.append(said, h('button', { type: 'button', onclick: howTo }, '스크랩하는 방법')); f.title.addEventListener('input', () => tell()); tell();
+  f.url.addEventListener('input', () => {   // 주소를 바꾸면 앞 주소에서 찾은 제목과 카드는 지우고 다시 찾는다
+    if (auto && f.url.value.trim() !== infoUrl) { if (f.title.value === auto) f.title.value = ''; auto = ''; info = null; infoUrl = ''; look.hidden = true; }
+    tell(); dup.look(); clearTimeout(later); later = setTimeout(find, 600);
+  });
   f.url.addEventListener('change', find); if (x.clip && !url) clipUrl().then(u => { if (u && f.url.isConnected && !f.url.value.trim()) { f.url.value = u; tell(); dup.look(); find(); } });
   // 그림만 받았으면 주소 칸은 접어 두고 그림을 크게 보인다
   const where = lab('주소', f.url), more = h('button', { className: 'pill', type: 'button', onclick: () => { more.hidden = true; where.hidden = false; f.url.focus(); } }, '+ 주소 넣기'); where.hidden = pics.length > 0 && !url; more.hidden = !where.hidden; f.text.classList.toggle('low', pics.length > 0 && !text);
@@ -907,15 +919,17 @@ async function scrapBox(x) {
       const known = u && store.cards.get(Store.link('x', u).slice(4, -1)) || store.cards.get(u), T = t || (known && !/^https?:/i.test(known.Title) ? known.Title : ''), safeT = Md.write([{ kind: 'head', pre: '# ', segs: [{ t: T || (u ? new URL(u).hostname : b.split('\n')[0].slice(0, 40)) || '스크랩' }] }]);
       const tags = f.tags.value.split(/[\s,#]+/).map(k => k.replace(/[^\p{L}\p{M}\p{N}_/-]/gu, '')).filter(k => /\p{L}/u.test(k)).map(k => '#' + k).join(' ');
       const quote = b.split('\n').map(s => s.trim() ? Md.write([{ kind: 'quote', pre: '> ', segs: [{ t: s.trim() }] }]) : '>').join('\n');
-      return { head: safeT, quote: b ? quote : '', link: u ? Store.link(T, u) : '', url: u, tags, ...c };
+      return { head: safeT, quote: b ? quote : '', link: u ? Store.link(T, u) : '', url: u, bare: !T, tags, ...c };
     }, 1]]);
-  shows.end(); if (!md) return; if (md.whole) return archivePage(md.whole, { ...x, title: f.title.value, url: md.whole, text: f.text.value, tags: f.tags.value, clip: false, off, up });
+  clearTimeout(later); shows.end(); if (!md) return; if (md.whole) return archivePage(md.whole, { ...x, title: f.title.value, url: md.whole, text: f.text.value, tags: f.tags.value, clip: false, off, up });
   if (!await catMake(md.fresh)) return scrapBox({ ...x, title: f.title.value, url: f.url.value, text: f.text.value, tags: f.tags.value, newCat: md.fresh, clip: false, off, up });
   clipUsed = md.url; set.scrapCat = md.cat; keep(); let shots = [];
   if (pics.length) { shots = await work(async () => { const r = []; for (const [i, p] of pics.entries()) if (!off.has(i)) { if (!up.has(i)) { if (pics.length > 1) toast(`파일을 올리는 중이에요 (${i + 1}/${pics.length}). 창을 닫지 마세요.`); up.set(i, await store.attach(p)); } r.push(Md.fixLinks(up.get(i), md.cat)); } return r; }, '파일을 올리는 중'); if (!shots) return scrapBox({ ...x, title: f.title.value, url: f.url.value, text: f.text.value, tags: f.tags.value, clip: false, off, up }); }
   if (info && md.url === infoUrl) await work(() => store.saveCard(Store.link('x', infoUrl).slice(4, -1), info));
   const n = store.create(md.cat, [md.head, md.quote, ...shots, md.link, md.tags].filter(Boolean).join('\n\n')); sel = sel[0] === '?' ? '*' : sel; picks = []; query = ''; day = null;
-  const ok = await work(async () => { await store.save(n); return true; }, '저장하는 중'); draw(); if (ok) toast('스크랩을 저장했어요.', '열기', () => show(n));
+  const ok = await work(async () => { await store.save(n); return true; }, '저장하는 중'); draw(); if (!ok) return; toast('스크랩을 저장했어요.', '열기', () => show(n));
+  // 제목을 찾기 전에 저장했으면, 찾았을 때 사이트 이름 대신 넣는다
+  if (md.url && md.bare && seeks) { const mine = store, i = await hunt(md.url); if (!i || store !== mine || n.dead) return; await work(() => store.saveCard(Store.link('x', md.url).slice(4, -1), i)); store.nameScraps(); draw(); }
 }
 // 폰 앱: 주소의 페이지를 열어 본문과 그림을 담은 뒤 아카이브 창으로. 안 되거나 그만두면 쓰던 스크랩 창(x)으로 돌아간다
 async function archivePage(url, x) {
@@ -1001,7 +1015,12 @@ function options() {
   // not: 저장하는 값과 문구의 뜻이 반대인 것(quiet, noPreview). PC용의 문구와 같다
   const c = (k, t, go, not) => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: set[k] !== !!not, onchange: e => { set[k] = e.target.checked !== !!not; keep(); go(); } }), t);
   box('옵션', h('div', {}, c('dark', '블랙모드', () => { theme(); document.querySelector('.sun').innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); document.querySelector('.maker').replaceWith(maker(set.dark ? '-dark' : '')); }), c('raw', '마크다운 문법으로 편집하기 (저장은 항상 .md로 됩니다.)', () => { if (open) pane(); }), c('quiet', '알람이 울릴 때 소리 내기', () => { if (set.quiet) hush(); }, true), c('noPreview', '링크를 붙이면 미리보기 카드로 보이기', () => { draw(); if (open) pane(); }, true), c('noDup', '이미 저장한 링크면 스크랩할 때 알려 주기', () => { }, true), h('p', { style: 'font-size:15px;margin:6px 0 0' }, '설정은 구글드라이브에 저장돼서 다른 기기에서도 같아요.'),
-    h('div', { className: 'chips', style: 'margin-top:10px' }, getBtn(Get.guide, '사용 설명서'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); howTo(); } }, '스크랩하는 방법'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); others(); } }, Others), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); importPick(); } }, '문서 불러오기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); masterBox(); } }, '마스터 비밀번호'), CONFIG.app && window.voiceKeys ? h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); window.voiceKeys(); } }, '음성 메모 바로가기') : null), CONFIG.app ? h('p', { style: 'font-size:13.5px;margin:16px 0 0' }, '안드로이드 시험판 ' + CONFIG.app) : null, maker(set.dark ? '-dark' : '')), [['닫기', null, 1]]);
+    h('div', { className: 'chips', style: 'margin-top:10px' }, getBtn(Get.guide, '사용 설명서'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); howTo(); } }, '스크랩하는 방법'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); others(); } }, Others), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); importPick(); } }, '문서 불러오기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); masterBox(); } }, '마스터 비밀번호'), CONFIG.app && window.voiceKeys ? h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); window.voiceKeys(); } }, '음성 메모 바로가기') : null), CONFIG.app ? h('p', { style: 'font-size:13.5px;margin:16px 0 0' }, '안드로이드 시험판 ' + CONFIG.app) : null, h('button', { className: 'lawful', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); notices(); } }, '오픈소스 저작권 안내'), maker(set.dark ? '-dark' : '')), [['닫기', null, 1]]);
+}
+// 함께 쓰는 글꼴, 그림, 프로그램의 저작권 안내(notices.txt). 넣는 것이 사용 조건이니 빼지 않는다. 새것을 담으면 notices.txt에도 적는다
+async function notices() {
+  let t = '안내를 불러오지 못했어요. 인터넷을 확인하고 다시 열어 주세요.'; try { const r = await fetch('notices.txt'); if (r.ok) t = await r.text(); } catch { }
+  box('오픈소스 저작권 안내', h('pre', { className: 'legal', tabIndex: 0 }, t), [['닫기', null, 1]], true);
 }
 
 // ---- 시작 ----

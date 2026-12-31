@@ -282,3 +282,5 @@ body:has(.long1) .toast{bottom:auto;top:16px}body:has(.newer) .toast{bottom:92px
 @media(hover:none),(pointer:coarse){.card .t{gap:0}.card .mk.ring{width:22px}.card .mk.keep:not(.ring,.star1){display:none}}
 .ways{display:flex;gap:8px;margin-bottom:14px}.ways .pill{flex:1 1 auto;min-height:44px;padding:4px 8px;font-size:15px}
 .sound{display:block;width:100%;margin:6px 0}
+.lawful{display:block;margin:12px 0 0;padding:6px 0;border:0;background:none;color:inherit;opacity:.75;font-size:14px;text-decoration:underline;cursor:pointer}
+.legal{max-height:58vh;overflow:auto;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;font-size:14px;line-height:1.6}

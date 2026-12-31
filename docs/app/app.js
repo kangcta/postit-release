@@ -263,6 +263,7 @@ function aimNear() {
   for (const [v, r, b] of near) { aims.delete(v); if (v.scrollTop) continue; const a = r.getBoundingClientRect(); if (a.height && a.bottom > b.bottom - 4) to.push([v, a.top - b.top - b.height / 3]); }
   for (const [v, y] of to) { v.scrollTop = y; v.aim = v.scrollTop; }
 }
+function unfold() { const w = Glow.wordsOf(query); editor?.seek(w.length ? t => { t = t.toLowerCase(); return w.some(x => t.includes(x)); } : null); }   // 접어 둔 줄 안에서 찾았으면 찾는 동안만 펴 보인다
 // 찾아서 연 문서는 찾은 글자가 보이는 자리부터
 function goGlow() {
   const body = document.querySelector('.pane .body'), r = body && glow('foundin').find(r => body.contains(r.startContainer) && r.getClientRects().length); if (!r) return;
@@ -390,10 +391,10 @@ function main() {
     [...tags.values()].filter(t => !sel.startsWith(TagKey) || low(t[0]) !== low(sel.slice(2))).sort((a, b) => b[1] - a[1] || Names1.compare(a[0], b[0])).map(([t, n]) => { const on = picks.some(p => low(p) === low(t)); return h('button', { className: 'pill' + (on ? ' on' : ''), ariaPressed: String(on), 'data-tag': t, onclick: () => { picks = on ? picks.filter(p => low(p) !== low(t)) : [...picks, t]; main(); } }, '#' + t + ' ', h('b', { className: 'num' }, n)); }));
   const bar = h('div', { className: 'bar' }, pills.children.length ? [tagFind, h('button', { type: 'button', className: 'moreTags', onclick: () => setWide(!tagWide) }), pills] : null);
   // 검색 칸은 늘 보인다(사용자 결정). 다시 그려도 치던 칸을 그대로 쓴다
-  const word = input || h('input', { type: 'search', ariaLabel: '검색', value: query, enterKeyHint: 'search', oninput: e => { query = e.target.value; list(); if (Glow.can) glowSoonAt('foundin'); }, onkeydown: e => { if (e.key === 'Enter' && !e.isComposing) e.target.blur(); } });
+  const word = input || h('input', { type: 'search', ariaLabel: '검색', value: query, enterKeyHint: 'search', oninput: e => { query = e.target.value; list(); unfold(); if (Glow.can) glowSoonAt('foundin'); }, onkeydown: e => { if (e.key === 'Enter' && !e.isComposing) e.target.blur(); } });
   if (word.value !== query) word.value = query;
   word.placeholder = (sel === '?look' ? '이름, 링크, 그림, PDF' : '제목, 내용, 태그, 그림, PDF') + (innerWidth < 480 ? ' 찾기' : ' 속 글자 찾기');
-  const find = h('div', { className: 'find', html: svg('Search', 18) }); find.append(word, h('button', { type: 'button', className: 'wipe', title: '지우기', ariaLabel: '지우기', onclick: () => { word.value = query = ''; list(); if (Glow.can) glowSoonAt('foundin'); } }, '×'));
+  const find = h('div', { className: 'find', html: svg('Search', 18) }); find.append(word, h('button', { type: 'button', className: 'wipe', title: '지우기', ariaLabel: '지우기', onclick: () => { word.value = query = ''; list(); unfold(); if (Glow.can) glowSoonAt('foundin'); } }, '×'));
   const box1 = h('div', { className: 'list' });
   el.replaceChildren(h('div', { className: 'again', hidden: state !== 'login' }, h('span', {}, '구글 연결 시간이 끝났어요.'), h('button', { onclick: reconnect }, '다시 연결')), top, find, bar, box1); sided(); list(); box1.scrollTop = was; if (focus) input.focus(); tagSize.disconnect(); if (pills.isConnected) { [pills.scrollTop, pills.scrollLeft] = pillsAt; fitTags(); [pills.scrollTop, pills.scrollLeft] = pillsAt; tagSize.observe(bar); if (tagIn && bar.classList.contains('wide')) tagWord.focus(); }
 }
@@ -789,7 +790,7 @@ function pane() {
       rect: k => { const s = getComputedStyle(ta), b = ta.getBoundingClientRect(), m = h('div', { style: `position:fixed;visibility:hidden;white-space:pre-wrap;overflow-wrap:break-word;box-sizing:border-box;left:${b.left}px;top:${b.top - ta.scrollTop}px;width:${ta.clientWidth}px;font:${s.font};padding:${s.padding}` }, ta.value.slice(0, ta.selectionStart - k)), i = h('span', {}, '#'); m.append(i); document.body.append(m); const r = i.getBoundingClientRect(); m.remove(); return r; } }; tagHelp({ h }, where, usedTags); docHelp(where, n, true);
   }
   else {
-    editor = new Editor(doc, { change: t => { edited(n, t); }, attach, open: tap }); editor.draw = pictures; editor.toobig = () => sure('표가 너무 커요', '칸이 너무 많아 표로 넣으면 메모가 느려져요. 필요한 부분만 복사하거나, 클립 단추로 엑셀 파일을 붙여 주세요.', '확인'); doc.setAttribute('aria-label', '글'); doc.setAttribute('role', 'textbox'); doc.setAttribute('aria-multiline', 'true'); editor.onfold = k => folded(n, k); editor.set(bodyOf(n), foldsOf(n)); body.append(doc); pictures(doc); const ed = editor; tagHelp({ h }, ed.asTags, usedTags); const askDoc = docHelp(ed.asTags, n);
+    editor = new Editor(doc, { change: t => { edited(n, t); }, attach, open: tap }); editor.draw = pictures; editor.toobig = () => sure('표가 너무 커요', '칸이 너무 많아 표로 넣으면 메모가 느려져요. 필요한 부분만 복사하거나, 클립 단추로 엑셀 파일을 붙여 주세요.', '확인'); doc.setAttribute('aria-label', '글'); doc.setAttribute('role', 'textbox'); doc.setAttribute('aria-multiline', 'true'); editor.onfold = k => folded(n, k); editor.set(bodyOf(n), foldsOf(n)); unfold(); body.append(doc); pictures(doc); const ed = editor; tagHelp({ h }, ed.asTags, usedTags); const askDoc = docHelp(ed.asTags, n);
     const t = (icon, tip, go, cls = '', k) => { const b = ib(icon, tip, go, cls); b.onpointerdown = e => e.preventDefault(); if (k) b.style.setProperty('--k', k); return b; }, need = r => { if (r === false) toast('먼저 꾸밀 글자를 골라 주세요.'); };
     // 색을 고르는 단추: 누르면 색과 지우기가 나온다. 고른 글자가 풀리지 않게 초점은 글에 둔다.
     const pens = (icon, tip, key, k, list) => t(icon, tip, e => {

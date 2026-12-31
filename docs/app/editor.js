@@ -36,17 +36,25 @@ class Editor {
     const some = r.some((x, i) => x.list && r[i + 1] && (r[i + 1].blank || r[i + 1].deep > x.deep)) || own.some(u => u.hid || u.shut) || this.marked;
     if (!some) return; this.marked = false;
     r.forEach((x, i) => {
-      if (!x.list || !Md.outline.can(r, i)) { own[i].shut = false; return; } can.add(i); this.marked = true; if (!own[i].shut) return; const e = Md.outline.end(r, i);
+      if (!x.list || !Md.outline.can(r, i)) { own[i].shut = own[i].peek = false; return; } can.add(i); this.marked = true; if (own[i].peek && !own[i].shut) this.folds.push(i); if (!own[i].shut) return; const e = Md.outline.end(r, i);
       if (!fresh && !gone.has(i)) for (let k = i + 1; k <= e; k++) if (!own[k].hid) { own[i].shut = false; return; }
       for (let k = i + 1; k <= e; k++) gone.add(k); this.folds.push(i);
     });
     els.forEach((el, i) => { const c = el.classList; own[i].hid = gone.has(i); c.toggle('hid', gone.has(i)); c.toggle('kids', can.has(i)); c.toggle('shut', !!own[i].shut); });
   }
+  // 찾는 동안만: 찾은 글자가 든 접힌 줄을 펴 보이고(peek), 찾기가 끝나면 다시 접는다. 접은 것으로 기억하는 것(folds, keys)은 그대로다. has: 줄의 글을 받아 찾은 글자가 있는지, 없으면 null
+  seek(has) {
+    this.has = has; const us = this.all(), own = [...this.root.children].map(el => this.units.get(el)); if (!has && !own.some(u => u.peek) || !this.folds.length) return;
+    const s = this.sel(), on = document.activeElement === this.root; for (const u of own) if (u.peek) { u.peek = false; u.shut = true; } this.settle(true, us);
+    if (has) { const r = Md.outline.ofUnits(us), hit = [...this.root.children].map(el => has(el.textContent)); for (const k of this.folds) { const e = Md.outline.end(r, k); if (hit.some((x, i) => x && i > k && i <= e)) { own[k].shut = false; own[k].peek = true; } } this.settle(true, us); }
+    if (!s) return; const at = p => { let i = p[0]; if (!own[i]?.hid) return p; while (i > 0 && own[i].hid) i--; return [i, this.len(us[i].segs)]; }, a = at(s.a), b = at(s.b);   // 커서가 다시 접힌 줄에 있었으면 윗줄로
+    if (a !== s.a || b !== s.b) { if (on) this.put(a, b); else this.lastSel = { a, b, one: a[0] === b[0] && a[1] === b[1] }; }
+  }
   own(i) { return this.units.get(this.root.children[i]); }
   reveal(i) { const r = Md.outline.ofUnits(this.all()); for (const k of this.folds) if (k < i && Md.outline.end(r, k) >= i) this.own(k).shut = false; this.settle(true); }
   last1(us, i) { return us[i].shut ? Md.outline.end(Md.outline.ofUnits(us), i) : i; }   // 접힌 줄이면 거기 딸린 마지막 줄
   fold(l) {
-    const i = [...this.root.children].indexOf(l), us = this.all(), u = this.own(i), s = this.sel(), on = document.activeElement === this.root; u.shut = !u.shut; this.settle(true);
+    const i = [...this.root.children].indexOf(l), us = this.all(), u = this.own(i), s = this.sel(), on = document.activeElement === this.root; u.shut = !u.shut; u.peek = false; this.settle(true);
     if (s && u.shut) { const at = p => this.own(p[0])?.hid ? [i, this.len(us[i].segs)] : p, a = at(s.a), b = at(s.b); if (a !== s.a || b !== s.b) { if (on) this.put(a, b); else this.lastSel = { a, b, one: a[0] === b[0] && a[1] === b[1] }; } }
     this.tell();
   }
@@ -67,7 +75,7 @@ class Editor {
   move(a, b, less) {
     const us = this.all(), md = Md.write(us), was = Md.read(md); if (was.length !== us.length) return false;
     const l = Md.outline.move(md.split('\n'), was[a].at, was[b].at, less), now = l && Md.read(l.join('\n')); if (!l || now.length !== us.length) return false;
-    now.forEach((u, i) => { if (u.kind === 'code' ? u.box.open !== was[i].box?.open : u.raw !== was[i].raw) this.replace(i, 1, [{ ...u, shut: us[i].shut, hid: us[i].hid }]); }); return true;
+    now.forEach((u, i) => { if (u.kind === 'code' ? u.box.open !== was[i].box?.open : u.raw !== was[i].raw) this.replace(i, 1, [{ ...u, shut: us[i].shut, peek: us[i].peek, hid: us[i].hid }]); }); return true;
   }
   // 들어가 있는 목록 줄을 한 단계 뺀다. 맨 바깥이면 false
   out(i, u) { if (!/bullet|num|task/.test(u.kind) || !Md.deep(u)) return false; if (!this.move(i, i, true)) this.replace(i, 1, [{ ...u, raw: null, pre: u.pre.trimStart() }]); return true; }
@@ -158,7 +166,7 @@ class Editor {
     const us = Md.read(s.t); for (const i of s.f || []) if (us[i]) us[i].shut = true;
     const old = [...this.root.children], was = this.all().map(u => Md.write([u])), els = this.make(us), now = us.map(u => Md.write([u])), hold = (i, k) => { for (const c of ['slim', 'fresh']) els[k].classList.toggle(c, old[i].classList.contains(c)); return true; }, same = (i, k) => was[i] === now[k] && hold(i, k);   // 안 바뀐 줄은 자리를 그대로 둔다
     let a = 0, z = 0; while (a < was.length && a < now.length && same(a, a)) a++; while (z < was.length - a && z < now.length - a && same(was.length - 1 - z, now.length - 1 - z)) z++;
-    this.root.innerHTML = ''; this.root.append(...els); const even = was.length === now.length, born = even ? [] : els.slice(a, els.length - z); if (even) { for (let i = a; i < els.length - z; i++) if (us[i].kind === 'text' && old[i].classList.contains('text')) hold(i, i); } this.slim(born); this.born = new Set(born); this.settle(true); if (s.at && this.own(s.at[0])?.hid) this.reveal(s.at[0]); this.draw?.(this.root); this.last = s.t; this.at = s.at; this.when = 0; if (s.at) this.put(s.at); this.change(s.t);
+    this.root.innerHTML = ''; this.root.append(...els); const even = was.length === now.length, born = even ? [] : els.slice(a, els.length - z); if (even) { for (let i = a; i < els.length - z; i++) if (us[i].kind === 'text' && old[i].classList.contains('text')) hold(i, i); } this.slim(born); this.born = new Set(born); this.settle(true); if (this.has) this.seek(this.has); if (s.at && this.own(s.at[0])?.hid) this.reveal(s.at[0]); this.draw?.(this.root); this.last = s.t; this.at = s.at; this.when = 0; if (s.at) this.put(s.at); this.change(s.t);
   }
   undo() { this.step(this.past, this.next); } redo() { this.step(this.next, this.past); }
 
@@ -167,7 +175,7 @@ class Editor {
     const s = this.sel(); if (!s || s.one) return s?.a;
     const us = this.all(), [i, x] = s.a, [j, y] = s.b, head = us[i], e = i !== j && y && y >= this.len(us[j].segs) ? this.last1(us, j) : j;   // 접힌 줄을 통째로 골랐으면 안 보이는 줄까지 지운다
     const u = head.kind === 'block' ? { kind: 'text', pre: '' } : { ...head };
-    u.segs = [...head.kind === 'block' && !x ? [] : this.cut(head.segs, 0, x), ...this.cut(us[j].segs, y)]; if (i !== j) { u.shut = false; if (!x && !u.segs.length) { u.kind = 'text'; u.pre = ''; } } this.replace(i, e - i + 1, [u]); this.put([i, x]); return [i, x];
+    u.segs = [...head.kind === 'block' && !x ? [] : this.cut(head.segs, 0, x), ...this.cut(us[j].segs, y)]; if (i !== j) { u.shut = u.peek = false; if (!x && !u.segs.length) { u.kind = 'text'; u.pre = ''; } } this.replace(i, e - i + 1, [u]); this.put([i, x]); return [i, x];
   }
   enter() {
     const at = this.drop(); if (!at) return; const us = this.all(), [i, x] = at, u = us[i];
@@ -178,8 +186,8 @@ class Editor {
     if (u.kind === 'task') n.pre = u.pre.replace(/\[[xX]\]/, '[ ]'); if (u.kind === 'num') n.pre = u.pre.replace(/\d+/, d => +d + 1); if (u.kind === 'head') { if (x) { n.kind = 'text'; n.pre = ''; } }
     if (u.kind === 'code' && u.box.empty) u.box.empty = 0;
     let to = i + 1; const e = this.last1(us, i);
-    if (x || e === i) { n.shut = false; to = e + 1; if (e > i) { this.replace(i, 1, [{ ...u, segs: l }]); this.replace(e, 1, [us[e], n]); } else this.replace(i, 1, [{ ...u, segs: l }, n]); }   // 접힌 줄에서는 새 줄이 하위 줄들 뒤에 생긴다
-    else this.replace(i, 1, [{ ...u, segs: l, shut: false }, n]);
+    if (x || e === i) { n.shut = n.peek = false; to = e + 1; if (e > i) { this.replace(i, 1, [{ ...u, segs: l }]); this.replace(e, 1, [us[e], n]); } else this.replace(i, 1, [{ ...u, segs: l }, n]); }   // 접힌 줄에서는 새 줄이 하위 줄들 뒤에 생긴다
+    else this.replace(i, 1, [{ ...u, segs: l, shut: false, peek: false }, n]);
     if (u.kind === 'num') this.count(to + 1, +/\d+/.exec(n.pre)[0], Md.deep(u));
     this.put([to, 0]);
   }
@@ -200,7 +208,7 @@ class Editor {
     const s = this.sel(); if (!s) return; if (!s.one) { this.drop(); return true; }
     const [i, x] = s.a, us = this.all(); if (us[i].kind === 'block') return this.back(); if (x < this.len(us[i].segs)) return this.wipe(i, us[i], x); if (i + 1 >= us.length) return;
     if (us[i].shut) { this.own(i).shut = false; this.settle(true); if (us[i + 1].kind === 'block') return true; }
-    if (us[i + 1].kind === 'block') this.replace(i + 1, 1, []); else this.replace(i, 2, [{ ...us[i], shut: false, segs: [...us[i].segs, ...us[i + 1].segs] }]); this.put([i, x]); return true;
+    if (us[i + 1].kind === 'block') this.replace(i + 1, 1, []); else this.replace(i, 2, [{ ...us[i], shut: false, peek: false, segs: [...us[i].segs, ...us[i + 1].segs] }]); this.put([i, x]); return true;
   }
   before(e) {
     if (this.busy || e.isComposing) return; const t = e.inputType, did = f => { e.preventDefault(); f(); this.touched(); };
@@ -254,7 +262,7 @@ class Editor {
   }
   kind(kind, pre) {
     const s = this.sel() || { a: [this.root.children.length - 1, 0], b: [this.root.children.length - 1, 0] }, us = this.all(), list = us.slice(s.a[0], s.b[0] + 1).filter(u => !u.hid && !/block|code/.test(u.kind)), on = list.length && list.every(u => u.kind === kind && (kind !== 'head' || u.pre.trim() === pre.trim())); let n = 0;
-    for (let i = s.a[0]; i <= s.b[0]; i++) { const u = us[i]; if (u.hid || /block|code/.test(u.kind)) continue; const lead = /bullet|num|task/.test(u.kind) && /bullet|num|task/.test(kind) ? /^\s*/.exec(u.pre)[0] : ''; this.replace(i, 1, [on ? { kind: 'text', pre: '', segs: u.segs } : { kind, pre: lead + (kind === 'num' ? ++n + '. ' : pre), segs: u.segs, shut: u.shut }]); }
+    for (let i = s.a[0]; i <= s.b[0]; i++) { const u = us[i]; if (u.hid || /block|code/.test(u.kind)) continue; const lead = /bullet|num|task/.test(u.kind) && /bullet|num|task/.test(kind) ? /^\s*/.exec(u.pre)[0] : ''; this.replace(i, 1, [on ? { kind: 'text', pre: '', segs: u.segs } : { kind, pre: lead + (kind === 'num' ? ++n + '. ' : pre), segs: u.segs, shut: u.shut, peek: u.peek }]); }
     this.put(s.a, s.b); this.touched();
   }
   heading() {   // 누를 때마다 크게, 중간, 작게, 보통
@@ -287,7 +295,7 @@ class Editor {
     const at = this.drop() || [this.root.children.length - 1, 1e9], us = Md.read(md), all = this.all(), [i, x] = at, u = all[i];
     if (us.length === 1 && us[0].kind === 'text' && u.kind !== 'block') { const segs = []; for (const g of [...this.cut(u.segs, 0, x), ...u.kind === 'code' ? [{ t: md }] : us[0].segs, ...this.cut(u.segs, x)]) Md.add(segs, g); this.replace(i, 1, [{ ...u, segs }]); this.put([i, Math.min(x, this.len(u.segs)) + (u.kind === 'code' ? md.length : this.len(us[0].segs))]); }
     else {
-      const l = this.cut(u.segs, 0, x), r = this.cut(u.segs, x), fresh = [...l.length || u.kind === 'block' ? [{ ...u, segs: l, shut: false }] : [], ...us, ...r.length || us.at(-1).kind === 'block' ? [{ kind: 'text', pre: '', segs: r }] : []];
+      const l = this.cut(u.segs, 0, x), r = this.cut(u.segs, x), fresh = [...l.length || u.kind === 'block' ? [{ ...u, segs: l, shut: false, peek: false }] : [], ...us, ...r.length || us.at(-1).kind === 'block' ? [{ kind: 'text', pre: '', segs: r }] : []];
       if (us[0].kind === 'block' && /\n/.test(md) && l.length) fresh.splice(1, 0, { kind: 'text', pre: '', segs: [] });
       this.replace(i, 1, fresh); this.put([i + fresh.length - 1, r.length ? 0 : 1e9]);
     }

@@ -78,7 +78,7 @@ for (const t of ['mousedown', 'click', 'contextmenu']) addEventListener(t, e => 
 document.addEventListener('pointerdown', e => { if (menuEl && !menuEl.contains(e.target)) { shut(); if (e.pointerType === 'touch') spend(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
 const palette = (now, go) => h('div', { className: 'pals' }, COLORS.map(c => h('button', { title: c[1], ariaLabel: c[1], className: c[0] === now ? 'on' : '', style: `background:${c[3]}`, onclick: () => { shut(); go(c[0]); } })));
-const { tableSize, tableBox, emojiBox, linkBox } = sheets({ h, box, menu, shut, toast, sure }), locks = lockBoxes({ h, svg, keep: { known: m => store.known(m), trust: (who, m) => store.trust(who, m), save: m => store.saveMaster(m) } }), formBox = formBoxes({ h, box }), todo = todoScreen({ h, ib, svg, box, menu, shut, toast, work: (...a) => work(...a), pictures: e => pictures(e) }, () => tasks), share = sharing({ h, sure, toast, work: (...a) => work(...a), blobOf: p => store.blobOf(p) });
+const { tableSize, tableBox, emojiBox, linkBox } = sheets({ h, box, menu, shut, toast, sure }), locks = lockBoxes({ h, svg, keep: { known: m => store.known(m), trust: (who, m) => store.trust(who, m), save: m => store.saveMaster(m) } }), todo = todoScreen({ h, ib, svg, box, menu, shut, toast, work: (...a) => work(...a), pictures: e => pictures(e) }, () => tasks), share = sharing({ h, sure, toast, work: (...a) => work(...a), blobOf: p => store.blobOf(p) });
 const backup = backups({ h, box, sure, toast, work, flush: () => flush(), store: () => store });
 
 // 구글과 주고받는 일을 감싼다: 로그인이 풀리면 위쪽에 "다시 연결"이 나온다
@@ -159,7 +159,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 let leaving = false; addEventListener('beforeunload', e => { if (!demo && !leaving && dirty()) e.preventDefault(); });
 async function flush() { clearTimeout(saveTimer); for (const n of [...store.notes]) if ((n.fresh || n.text !== n.base) && !n.todo) await store.save(n); await store.saveAlarms(); }
 const bodyOf = n => n.key ? n.plain : n.text, kindOf = n => String([n.locked, !!n.key, n.todo]);   // 잠긴 문서를 열었으면 풀린 글
-function edited(n, t) { if (n.key) { n.plain = t; n.fresh = true; } else n.text = t; status(''); clearTimeout(saveTimer); saveTimer = setTimeout(() => work(() => store.save(n)), 1500); }
+function edited(n, t) { if (n.key) { n.plain = t; n.fresh = true; } else n.text = t; pullShow(n); status(''); clearTimeout(saveTimer); saveTimer = setTimeout(() => work(() => store.save(n)), 1500); }
 
 // ---- 새 버전 알리기 ----
 // 열어 둔 화면은 새로고침해야 새것이 된다. 우리 파일의 내용이 처음 연 때와 달라지면 아래쪽에 알리고, 적던 글을 저장한 뒤 새로고침한다
@@ -193,7 +193,7 @@ function shell() {
   const root = h('div', { className: 'shell' + (set.fold ? ' fold' : '') + (set.side ? '' : ' noside') },
     h('nav', { className: 'rail', ariaLabel: '메뉴' },
       ib('PersonOn', demo ? '연습용' : set.email, e => menu(e, demo ? [['연습 끝내기', () => hello()]] : [h('div', { style: 'padding:8px 12px;font-size:13.5px' }, set.email), ['로그아웃', signOut]])),
-      ib('AddBold', '새 문서', fresh, 'new'), ib('Form', '양식으로 새 문서', formNew), ib('Link', '스크랩', () => scrapBox({ clip: true })), CONFIG.app && window.voiceMemo ? ib('Mic', '음성 메모', () => window.voiceMemo()) : null, 
+      ib('AddBold', '새 문서', fresh, 'new'), ib('Link', '스크랩', () => scrapBox({ clip: true })), CONFIG.app && window.voiceMemo ? ib('Mic', '음성 메모', () => window.voiceMemo()) : null, 
       ib('Bell', '알람', () => pick('?alarm'), 'wide'), ib('Import', '문서 불러오기 (싱크메모로 받은 파일이나 md, txt 파일. 이 창에 끌어다 놓아도 돼요)', importPick, 'wide'), ib('Trash', '휴지통', () => pick('?trash'), 'wide bin1'), h('div', { className: 'gap' }),
       ib(set.dark ? 'MoonOn' : 'SunOn', '블랙모드', dark, 'wide sun'), ib('Sync', '지금 바로 동기화', () => sync(true), 'wide'), ib('Gear', '옵션', options)),
     h('aside', { className: 'side', ariaLabel: '카테고리' }), h('main', { className: 'main' }), h('section', { className: 'pane empty', ariaLabel: '문서' }), gripOf());
@@ -564,7 +564,7 @@ function noteMenu(e, n, head) {   // head: 연 문서의 윗줄에서
   // 점 세 개를 눌렀을 때는 바로 옆에 단추로 보이는 것(별, 종, 자물쇠, 휴지통)을 메뉴에 또 넣지 않는다. 오른쪽 클릭과 길게 누르기에는 다 넣는다
   const own = n.own && n.own !== 'cat', seen = e.type === 'click' ? [...e.currentTarget.parentNode.querySelectorAll('button')].filter(b => b.offsetWidth).map(b => b.title) : [], fresh = i => !Array.isArray(i) || !seen.some(t => t === i[0] || t.startsWith(i[0] + ' ('));
   // 할일 문서에는 PC용처럼 공유, 글 복사하기, 카테고리 옮기기가 없다
-  menu(e, [!head && !CONFIG.app && [chosen ? '이 문서도 고르기' : '여러 개 고르기', () => choose(n)], !n.todo && ['카테고리 옮기기', () => moveBox(n)], [n.star ? '고정 풀기' : '맨 위에 고정하기', () => starred(n)], (!n.todo || n.alarm) && [n.alarm ? '알람 바꾸기' : '알람 맞추기', () => alarmBox(n)], n.id && (!n.locked || n.key) && ['수정기록', () => past(n)], ...lockItems(n), !n.todo && !n.locked && catOf(placeOf(n)) !== FormCat && ['양식으로 저장하기', () => formSave(n)], !n.todo && (!n.locked || n.key) && ['글 복사하기', () => navigator.clipboard.writeText(bodyOf(n)).then(() => toast('마크다운 글을 복사했어요.'), () => toast('복사하지 못했어요.'))],
+  menu(e, [!head && !CONFIG.app && [chosen ? '이 문서도 고르기' : '여러 개 고르기', () => choose(n)], !n.todo && ['카테고리 옮기기', () => moveBox(n)], [n.star ? '고정 풀기' : '맨 위에 고정하기', () => starred(n)], (!n.todo || n.alarm) && [n.alarm ? '알람 바꾸기' : '알람 맞추기', () => alarmBox(n)], n.id && (!n.locked || n.key) && ['수정기록', () => past(n)], ...lockItems(n), !n.todo && !n.locked && catOf(placeOf(n)) !== TplCat && ['템플릿 등록', () => saveTpl(n)], !n.todo && (!n.locked || n.key) && ['글 복사하기', () => navigator.clipboard.writeText(bodyOf(n)).then(() => toast('마크다운 글을 복사했어요.'), () => toast('복사하지 못했어요.'))],
     n.todo && tasks?.link(n)?.email && ['할일 목록 바꾸기', () => todo.change(n)], n.todo && tasks?.link(n)?.email && ['Google Tasks와 연결 끊기', () => unlink(n)], ['휴지통으로 보내기', () => toss(n)], '-',
     [(own ? '' : '✓ ') + (catOf(n.name) ? '카테고리 색 따르기' : '기본(현재 카테고리 없음)'), () => work(async () => { await store.color(n, 'cat'); paint(); })], palette(own ? n.own : null, c => work(async () => { await store.color(n, c); paint(); }))].filter(fresh));
 }
@@ -729,21 +729,22 @@ function withUrl(n, url) {
   };
   return { at: 4, go };
 }
-// ---- 양식 (forms.js) ----
-async function formNew() {
-  const mine = store.notes.filter(n => catOf(placeOf(n)) === FormCat && !n.locked && !n.todo && n.text.trim()).sort((a, b) => Names1.compare(leafOf(a.name), leafOf(b.name)));
-  const r = await formBox.pick(mine); if (!r) return; if (r.edit) return store.notes.includes(r.edit) ? show(r.edit) : undefined;
-  if (sel === VoiceCat || sel === FormCat) { sel = ''; picks = []; }   // 양식 칸에 만들면 새 문서가 또 양식이 된다
-  const cat = sel === '*' || sel[0] === '?' ? '' : sel, f = Forms.fill(r.name, r.text, cat), tags = [...sel.startsWith(TagKey) ? [sel.slice(2)] : [], ...picks];
-  if (sel[0] === '?' && !sel.startsWith(TagKey)) sel = '*'; const n = store.create(cat, f.text.replace(/\n+$/, '\n') + (tags.length ? '\n#' + tags.join(' #') : ''), f.title);
-  day = null; query = ''; const q = document.querySelector('.find input'); if (q) q.value = ''; show(n); work(() => store.save(n));
+// ---- 템플릿 (templates.js) ----
+const tplNotes = () => store.notes.filter(n => catOf(placeOf(n)) === TplCat && !n.locked && !n.todo && !n.dead && n.text.trim()).sort((a, b) => Names1.compare(leafOf(a.name), leafOf(b.name)));
+// 빈 문서의 맨 아래에 나오는 "템플릿 불러오기". 등록한 것이 없으면 나오지 않는다
+const pullable = n => !n.locked && !n.todo && catOf(placeOf(n)) !== TplCat && Templates.empty(n.text) && tplNotes().length > 0;
+const pullBtn = n => h('button', { className: 'pull1', hidden: !pullable(n), title: '등록해 둔 템플릿을 골라 이 문서에 넣어요', onpointerdown: e => e.preventDefault(), onclick: e => menu(e, tplNotes().map(t => [leafOf(t.name), () => pull(n, t)])) }, h('span', { html: svg('Form', 18) }), '템플릿 불러오기');
+const pullShow = n => { const b = document.querySelector('.pull1'); if (b && open === n) b.hidden = !pullable(n); };
+function pull(n, t) {
+  if (open !== n || n.dead || t.dead || t.locked || !pullable(n)) return;   // 고르는 사이에 적은 글은 덮지 않는다
+  edited(n, Templates.fill(leafOf(t.name), t.text, catOf(n.name), new Date(), n.text)); n.given = null; clearTimeout(saveTimer); pane(); work(() => store.save(n)).then(() => { const b = document.querySelector('.pane .head b'); if (open === n && b) b.textContent = leafOf(n.name); draw(); });
 }
-async function formSave(n) {
-  if (!bodyOf(n).trim()) return toast('빈 문서예요. 내용을 적은 뒤 양식으로 저장해 주세요.');
-  const was = leafOf(n.name), name = await box('양식으로 저장하기', h('div', {}, h('p', {}, '이 문서를 본떠 양식을 하나 만들어요. 이 문서는 그대로 있어요. 채워 둔 이름이나 연락처는 저장한 뒤 양식에서 지워 두세요.'), h('input', { value: nameless(n) ? '' : Forms.bare(was), maxLength: 28, ariaLabel: '양식 이름', placeholder: '양식 이름', autocomplete: 'off' })), [['그만두기', null], ['저장', b => Md.sanitize(b.querySelector('input').value) || undefined, 1]]); if (!name) return;
-  const text = Forms.save(was, name, bodyOf(n));
-  const f = await work(async () => { if (!store.cats.includes(FormCat)) await store.addCat(FormCat); const f = store.create(FormCat, text, name); await store.save(f); return f; }); draw();
-  if (f) toast('양식으로 저장했어요.', '양식 열기', () => store.notes.includes(f) && show(f));
+async function saveTpl(n) {
+  if (!bodyOf(n).trim()) return toast('빈 문서예요. 내용을 적은 뒤 템플릿으로 등록해 주세요.');
+  const was = leafOf(n.name), name = await box('템플릿 등록', h('div', {}, h('p', {}, '이 문서를 본떠 템플릿을 만들어요. 이 문서는 그대로 있어요. 새 문서를 만들면 아래쪽에 "템플릿 불러오기"가 나와요.'), h('input', { value: nameless(n) ? '' : Templates.bare(was), maxLength: 40, ariaLabel: '템플릿 이름', placeholder: '템플릿 이름', autocomplete: 'off' })), [['그만두기', null], ['등록', b => Md.sanitize(b.querySelector('input').value) || undefined, 1]]); if (!name) return;
+  const text = Templates.save(was, name, bodyOf(n));
+  const t = await work(async () => { if (!store.cats.includes(TplCat)) await store.addCat(TplCat); const t = store.create(TplCat, text, name); await store.save(t); return t; }); draw();
+  if (t) toast('템플릿으로 등록했어요.', '열기', () => store.notes.includes(t) && show(t));
 }
 async function newTodo() { const n = await todo.make(); if (n) { day = null; query = ''; show(n); } }
 function close(redraw = true) {
@@ -797,7 +798,7 @@ function pane() {
   el.dataset.kind = kindOf(n); todoView?.leave(); todoView = null;
   const body = h('div', { className: 'body' }), ro = store.readOnly(n), attach = async f => { if (!await bigOk(f)) return; const md = await work(() => store.attach(f), '올리는 중'); return md && Md.fixLinks(md, catOf(n.name)); };
   el.replaceChildren(h('div', { className: 'head' }, ib('Close', '닫기', () => close(), 'backBtn'), h('b', {}, leafOf(n.name)), ib(n.star ? 'StarOn' : 'Star', starTip(n), () => starred(n), 'star2' + (n.star ? ' on2' : '')), n.todo && !n.alarm ? null : ib(n.alarm ? 'BellOn' : 'Bell', bellTip(n), () => alarmBox(n), 'bell' + (n.alarm ? ' on1' : '')), latch(n), ib('Trash', '휴지통으로 보내기', () => toss(n)), !n.todo && (!n.locked || n.key) ? ib('Share', '공유', e => menu(e, shareItems(n))) : null, ib('More', '메뉴', e => noteMenu(e, n, true))), body,
-    h('div', { className: 'foot' }, h('span', {}, '작성 ' + when(n.born)), h('span', {}, '수정 ' + when(n.edited))));
+    pullBtn(n), h('div', { className: 'foot' }, h('span', {}, '작성 ' + when(n.born)), h('span', {}, '수정 ' + when(n.edited))));
   const doc = h('div', { className: 'doc' });
   if (ro) {
     if (n.locked) body.append(h('button', { className: 'shut1', onclick: () => openLocked(n) }, h('span', { html: svg('LockClosed', 46) }), '눌러서 열기'));

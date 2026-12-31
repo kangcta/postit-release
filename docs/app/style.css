@@ -294,8 +294,5 @@ body:has(.long1) .toast{bottom:auto;top:16px}body:has(.newer) .toast{bottom:92px
 .legal{max-height:58vh;overflow:auto;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;font-size:14px;line-height:1.6}
 .hello .tellus{padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;cursor:pointer}.how .addr{user-select:text;overflow-wrap:anywhere}.how .chips .get{margin:0;color:#fff}
 
-/* 양식 고르는 창 */
-.forms1{max-height:min(62vh,560px);overflow-y:auto;margin:0 -6px;padding:0 6px}.forms1 h3{margin:14px 0 6px;font-size:14px;color:var(--dim);font-weight:400}.forms1 h3:first-child{margin-top:0}
-.forms2{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
-.form1{display:flex;align-items:stretch;background:var(--pill);border-radius:10px;overflow:hidden;min-width:0}.form1 button{min-height:52px;padding:9px 12px;text-align:left}.form1 button:hover{background:var(--pick)}.form1 button:focus-visible{outline-offset:-2px}
-.form1>button:first-child{flex:1;min-width:0;display:grid;align-content:center;gap:2px}.form1 b{font-size:16px;overflow-wrap:anywhere}.form1 small{font-size:13.5px;color:var(--dim)}.form1 .edit1{flex:none;font-size:14px;color:var(--blue)}
+/* 빈 문서의 "템플릿 불러오기" */
+.pull1{display:flex;align-items:center;justify-content:center;gap:7px;flex:none;margin:4px 14px 6px;min-height:44px;border-radius:10px;background:#ffffff8c;color:#2F5C99;font-weight:700;font-size:15px}.pull1:hover{background:#ffffffd0}.pull1[hidden]{display:none}.pull1 span{display:grid}

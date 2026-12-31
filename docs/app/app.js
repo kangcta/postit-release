@@ -529,12 +529,13 @@ async function importFiles(list) {
 }
 // 연 문서 윗줄의 자물쇠(PC용과 같다). 열린 자물쇠를 누르면 잠기고, 닫힌 자물쇠를 누르면 카드에서처럼 잠금을 없앤다. 폰 크기에서는 제목이 잘려서 보통 문서의 것은 점 세 개 메뉴에 둔다(style.css의 .latch)
 const latch = n => n.todo ? null : n.key ? ib('LockOpen', '지금 다시 잠그기', () => shutNow(n)) : n.locked ? ib('LockClosed', '잠금 없애기', () => unlockNote(n)) : ib('LockOpen', '문서 잠그기', () => lockNote(n), 'latch');
-function noteMenu(e, n, head) {   // head: 연 문서의 윗줄에서. 그 줄에 자물쇠 단추가 보이면 같은 말은 뺀다
-  const own = n.own && n.own !== 'cat', twice = head && (n.locked ? n.key ? '지금 다시 잠그기' : '잠금 없애기' : document.querySelector('.latch')?.offsetWidth && '문서 잠그기');
+function noteMenu(e, n, head) {   // head: 연 문서의 윗줄에서
+  // 점 세 개를 눌렀을 때는 바로 옆에 단추로 보이는 것(별, 종, 자물쇠, 휴지통)을 메뉴에 또 넣지 않는다. 오른쪽 클릭과 길게 누르기에는 다 넣는다
+  const own = n.own && n.own !== 'cat', seen = e.type === 'click' ? [...e.currentTarget.parentNode.querySelectorAll('button')].filter(b => b.offsetWidth).map(b => b.title) : [], fresh = i => !Array.isArray(i) || !seen.some(t => t === i[0] || t.startsWith(i[0] + ' ('));
   // 할일 문서에는 PC용처럼 공유, 글 복사하기, 카테고리 옮기기가 없다
-  menu(e, [!head && !CONFIG.app && [chosen ? '이 문서도 고르기' : '여러 개 고르기', () => choose(n)], !n.todo && ['카테고리 옮기기', () => moveBox(n)], [n.star ? '고정 풀기' : '맨 위에 고정하기', () => starred(n)], (!n.todo || n.alarm) && [n.alarm ? '알람 바꾸기' : '알람 맞추기', () => alarmBox(n)], n.id && (!n.locked || n.key) && ['수정기록', () => past(n)], ...lockItems(n).filter(i => !i || i[0] !== twice), !n.todo && (!n.locked || n.key) && ['글 복사하기', () => navigator.clipboard.writeText(bodyOf(n)).then(() => toast('마크다운 글을 복사했어요.'), () => toast('복사하지 못했어요.'))],
+  menu(e, [!head && !CONFIG.app && [chosen ? '이 문서도 고르기' : '여러 개 고르기', () => choose(n)], !n.todo && ['카테고리 옮기기', () => moveBox(n)], [n.star ? '고정 풀기' : '맨 위에 고정하기', () => starred(n)], (!n.todo || n.alarm) && [n.alarm ? '알람 바꾸기' : '알람 맞추기', () => alarmBox(n)], n.id && (!n.locked || n.key) && ['수정기록', () => past(n)], ...lockItems(n), !n.todo && (!n.locked || n.key) && ['글 복사하기', () => navigator.clipboard.writeText(bodyOf(n)).then(() => toast('마크다운 글을 복사했어요.'), () => toast('복사하지 못했어요.'))],
     n.todo && tasks?.link(n)?.email && ['할일 목록 바꾸기', () => todo.change(n)], n.todo && tasks?.link(n)?.email && ['Google Tasks와 연결 끊기', () => unlink(n)], ['휴지통으로 보내기', () => toss(n)], '-',
-    [(own ? '' : '✓ ') + (catOf(n.name) ? '카테고리 색 따르기' : '기본(현재 카테고리 없음)'), () => work(async () => { await store.color(n, 'cat'); paint(); })], palette(own ? n.own : null, c => work(async () => { await store.color(n, c); paint(); }))]);
+    [(own ? '' : '✓ ') + (catOf(n.name) ? '카테고리 색 따르기' : '기본(현재 카테고리 없음)'), () => work(async () => { await store.color(n, 'cat'); paint(); })], palette(own ? n.own : null, c => work(async () => { await store.color(n, c); paint(); }))].filter(fresh));
 }
 async function unlink(n) {
   if (!await sure('이 문서와 Google Tasks의 연결을 끊을까요?', '문서는 보통 메모로 남고, 구글의 할일도 그대로 있어요. 서로 더 맞추지만 않아요.', '연결 끊기')) return;

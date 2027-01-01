@@ -7,7 +7,7 @@ self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('notificationclick', e => { e.notification.close(); e.waitUntil((async () => { const l = await self.clients.matchAll({ type: 'window' }); return l.length ? l[0].focus() : self.clients.openWindow('./'); })()); });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url), here = new URL('./', self.registration.scope);
-  if (u.origin !== location.origin) return;
+  if (u.origin !== location.origin || u.pathname.startsWith('/spell/')) return;   // 맞춤법 자료는 커서 spell/worker.js가 따로 간직한다
   if (e.request.method === 'POST' && u.pathname === here.pathname + 'share') return e.respondWith((async () => {
     try {
       const f = await e.request.formData(), c = await caches.open(SHARE), pics = f.getAll('files').filter(x => x.size);

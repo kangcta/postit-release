@@ -83,6 +83,7 @@ class TasksApi {
 
 class TaskSync {
   boxes = new Map(); lists = {}; accounts = []; ops = []; docs = new Map(); parts = {}; wait = {}; asked = {}; alias = new Map(); busy = false; over = false;
+  rest = () => false;   // 옵션에서 꺼 두었는지. 고쳐 둔 것만 마저 보내고 구글에 더 묻지 않는다
   onchange = () => { }; onsay = () => { };
   // who: 메모를 두는 아이디. 다른 사람이 쓰던 것과 섞이지 않게 따로 간직한다
   constructor(store, who) {
@@ -137,6 +138,12 @@ class TaskSync {
   }
   touch(email, lists) { for (const k of lists) { const b = k && this.box(email, k); if (b) { b.rev++; b.ask = b.full = 0; b.hold = Date.now() + 2500; } } }   // 이어서 누르는 동안 문서를 매번 다시 적지 않는다
   find(email, id) { id = this.alias.get(id) || id; for (const [k, b] of this.boxes) if (k.startsWith(email + '\n')) { const t = b.todos?.find(t => t.id === id); if (t) return t; } return null; }
+  // 알람의 할일: { t, n }. 구글에서 받아 둔 것으로 알 수 없으면 undefined(그러면 문서의 글을 본다), 없어진 할일이면 null
+  todoIn(a, home) {
+    const id = this.alias.get(a.todo) || a.todo, fit = e => TaskLogin.has(e) || this.ops.some(o => o.email === e), all = [...this.boxes].filter(([k]) => fit(k.split('\n')[0])).flatMap(([k, b]) => (b.todos || []).map(t => [t, k])), hit = all.find(([t]) => t.id === id) || all.find(([t]) => t.title === a.title && !t.done);
+    if (hit) { const n = home || this.store.notes.find(n => { const l = n.todo && this.link(n); return l?.email && this.partsOf(l).some(s => l.email + '\n' + s.list === hit[1]); }); return n ? { t: hit[0], n } : null; }
+    const v = home && this.link(home) && this.view(home); return v?.todos && !v.out ? null : undefined;
+  }
   edit(email, id, set) {
     const t = this.find(email, id), f = {}; if (!t) return;
     if ('title' in set) { const v = TodoText.cleanTitle(set.title); if (v && v !== t.title) f.title = t.title = v; } if ('notes' in set) { const v = TodoText.cleanNotes(set.notes); if (v !== t.notes) f.notes = t.notes = v; }
@@ -175,7 +182,7 @@ class TaskSync {
     const docs = this.store.notes.filter(n => n.todo && n.id && !n.dead).map(n => [n, this.link(n)]).filter(d => d[1] && !d[1].order), emails = new Set([...docs.map(d => d[1].email), ...this.ops.map(o => o.email)]);
     for (const e of emails) {
       if (!this.accounts.includes(e) || !TaskLogin.has(e) || this.wait[e]?.until > Date.now()) continue; const was = !!this.wait[e];
-      try { await this.sendAll(e); await this.fetchAll(e, docs.filter(d => d[1].email === e)); delete this.wait[e]; if (was) this.onchange(); }
+      try { await this.sendAll(e); if (!this.rest()) await this.fetchAll(e, docs.filter(d => d[1].email === e)); delete this.wait[e]; if (was) this.onchange(); }
       catch (e2) {
         if (e2 instanceof NeedLogin) { this.onchange(); continue; } if (!(e2 instanceof DriveError)) throw e2;
         const bad = (this.wait[e]?.bad || 0) + 1; this.wait[e] = { bad, until: Date.now() + (e2.code === 403 ? 600 : [10, 30, 60, 300][Math.min(bad, 4) - 1]) * 1000 }; this.onchange();

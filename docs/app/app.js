@@ -15,8 +15,8 @@ const CardRow = 20, papers1 = new Map(), paperCss = (p, c, row) => { const k = p
 
 // 화면 설정(Prefs)은 저장 폴더의 "싱크메모 설정.json"에 PC용과 함께 두어 어느 기기에서나 같게 하고(docs-format.md), 이 브라우저에도 남겨 로그인하기 전부터 쓴다.
 // email, whose(누구의 설정인지), wait(드라이브에 아직 못 적은 것과 바꾼 시각)는 이 브라우저에만 둔다. 메모 내용은 남기지 않는다.
-const SKey = 'thync-view', Prefs = { dark: false, rows: false, sort: 0, raw: false, fold: false, side: true, days: true, quiet: false, noPreview: false, noDup: false, scrapCat: '', tagsShut: false, catsHid: false, catsShut: [], folds: [], spellSkip: [] }, set = { ...Prefs, email: '', whose: '', wait: {}, last: {}, spell: false, spellLive: false };   // spell, spellLive: 맞춤법 검사를 쓰는지. 자료를 받은 기기에서만 되므로 이 브라우저에만 둔다
-const PrefName = { dark: 'dark', rows: 'titles', sort: 'sort', raw: 'mdEdit', fold: 'menuShut', side: 'side', days: 'daysFold', quiet: 'alarmQuiet', noPreview: 'noPreview', noDup: 'noDupCheck', scrapCat: 'webScrapCat', tagsShut: 'tagsShut', catsHid: 'catListShut', catsShut: 'catsShut', folds: 'folds', spellSkip: 'spellSkip' }, turn = (k, v) => k === 'days' ? !v : v;   // 파일에는 PC용의 이름과 뜻으로 적는다
+const SKey = 'thync-view', Prefs = { dark: false, rows: false, sort: 0, raw: false, fold: false, side: true, days: true, quiet: false, noPreview: false, noDup: false, noTasks: false, noHabits: false, scrapCat: '', tagsShut: false, catsHid: false, catsShut: [], folds: [], spellSkip: [] }, set = { ...Prefs, email: '', whose: '', wait: {}, last: {}, spell: false, spellLive: false };   // spell, spellLive: 맞춤법 검사를 쓰는지. 자료를 받은 기기에서만 되므로 이 브라우저에만 둔다
+const PrefName = { dark: 'dark', rows: 'titles', sort: 'sort', raw: 'mdEdit', fold: 'menuShut', side: 'side', days: 'daysFold', quiet: 'alarmQuiet', noPreview: 'noPreview', noDup: 'noDupCheck', noTasks: 'noTasks', noHabits: 'noHabits', scrapCat: 'webScrapCat', tagsShut: 'tagsShut', catsHid: 'catListShut', catsShut: 'catsShut', folds: 'folds', spellSkip: 'spellSkip' }, turn = (k, v) => k === 'days' ? !v : v;   // 파일에는 PC용의 이름과 뜻으로 적는다
 try { Object.assign(set, JSON.parse(localStorage.getItem(SKey))); } catch { }
 const alike = (a, b) => JSON.stringify(a) === JSON.stringify(b);   // catsShut과 folds는 배열이라 늘 새로 만들어 바꾼다
 let last = { ...set }, prefTimer = 0;
@@ -29,7 +29,7 @@ const keep = () => {
 };
 async function pushPrefs() {
   clearTimeout(prefTimer); const w = { ...set.wait }, keys = Object.keys(w); if (!store || demo || !keys.length || state === 'login') return;
-  try { await store.savePrefs(Object.fromEntries(keys.map(k => [PrefName[k], { v: turn(k, set[k]), t: w[k] }]))); for (const k of keys) if (set.wait[k] === w[k]) delete set.wait[k]; hold(); if (store && takePrefs(store)) { wear(); draw(); } } catch { }   // 못 적은 것은 wait에 남아 다음에 다시 적는다
+  try { await store.savePrefs(Object.fromEntries(keys.map(k => [PrefName[k], { v: turn(k, set[k]), t: w[k] }]))); for (const k of keys) if (set.wait[k] === w[k]) delete set.wait[k]; hold(); if (store && takePrefs(store)) { wear(); draw(); } if (CONFIG.app) store?.rings(); } catch { }   // 못 적은 것은 wait에 남아 다음에 다시 적는다
 }
 // 드라이브의 설정을 이 화면에 맞춘다. 바뀐 것이 있으면 true
 function takePrefs(s) {
@@ -61,13 +61,13 @@ function box(title, body, acts, wide) {
   return new Promise(ok => {
     const was = document.activeElement, done = v => { veil.remove(); was?.focus?.(); ok(v); };
     const b = h('div', { className: 'box', role: 'dialog', ariaModal: 'true', ariaLabel: title }, h('h2', {}, title), body, h('div', { className: 'acts' }, acts.map(([t, v, main]) => h('button', { className: 'btn' + (main ? ' main1' : ''), type: 'button', onclick: async () => { const r = typeof v === 'function' ? await v(b) : v; if (r !== undefined) done(r); } }, t))));
-    b.done = done; if (wide) b.style.width = 'min(720px,100%)';
+    b.done = done; if (wide === 'opts') { b.classList.add('opts'); b.querySelector('h2').prepend(ib('Left', '뒤로', () => done(null), 'optBack')); } else if (wide) b.style.width = 'min(720px,100%)';
     const veil = h('div', { className: 'veil', onpointerdown: e => { if (e.target === veil && !b.querySelector('textarea')) { spend(); done(null); } }, onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) { e.preventDefault(); b.querySelector('.main1')?.click(); } } }, b);
     document.body.append(veil); (b.querySelector('[data-first]') || b.querySelector('input,textarea,select') || b.querySelector('.main1') || b.querySelector('button')).focus();
   });
 }
-const sure = (t, p, yes) => box(t, h('p', {}, p), [['그만두기', null], [yes, true, 1]]);
-const askText = (t, p, v = '', type = 'text') => box(t, h('div', {}, p ? h('p', {}, p) : null, h('input', { value: v, type, maxLength: 120, ariaLabel: t, autocomplete: 'off' })), [['그만두기', null], ['확인', b => b.querySelector('input').value.trim() || undefined, 1]]);
+const sure = (t, p, yes) => box(t, h('p', {}, p), [['취소', null], [yes, true, 1]]);
+const askText = (t, p, v = '', type = 'text') => box(t, h('div', {}, p ? h('p', {}, p) : null, h('input', { value: v, type, maxLength: 120, ariaLabel: t, autocomplete: 'off' })), [['취소', null], ['확인', b => b.querySelector('input').value.trim() || undefined, 1]]);
 let toastEl, toastT;
 function toast(text, act, go, act2, go2) { toastEl?.remove(); clearTimeout(toastT); toastEl = h('div', { className: 'toast', role: 'status' }, text, act ? h('button', { onclick: () => { toastEl.remove(); go(); } }, act) : null, act2 ? h('button', { onclick: () => { toastEl.remove(); go2(); } }, act2) : null); document.body.append(toastEl); toastT = setTimeout(() => toastEl.remove(), act2 ? 12000 : act ? 7000 : 4000); }
 let menuEl; const shut = () => { menuEl?.remove(); menuEl = null; };
@@ -147,13 +147,13 @@ async function startDemo() { demo = true; const s = new Store(new DemoDrive(demo
 function enter(s) {
   // 이 기기가 믿는 마스터(공개키와 항목의 사본). 비밀번호나 풀린 열쇠는 담지 않는다
   if (!demo) { const k = 'thync-master:' + set.email; s.vault = { get: () => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } }, set: v => localStorage.setItem(k, JSON.stringify(v)) }; }
-  store = s; synced = Date.now(); s.onchange = () => { synced = Date.now(); if (!demo && takePrefs(s)) wear(); draw(); ring(); }; if (!demo) { takePrefs(s); theme(); } s.onstate = t => toast(t); s.busy = n => n === open && !!(document.querySelector('.pane').contains(document.activeElement) || document.querySelector('.veil')); Md.look.cardOf = u => set.noPreview ? null : s.cards.get(u); Md.look.docOf = (d, t) => titleOf(s.docAt(d, t));
+  store = s; synced = Date.now(); s.onchange = () => { synced = Date.now(); if (!demo && takePrefs(s)) { wear(); if (CONFIG.app) s.rings(); } draw(); ring(); }; s.unused = n => !!n.todo && set.noTasks; if (!demo) { takePrefs(s); theme(); } s.onstate = t => toast(t); s.busy = n => n === open && !!(document.querySelector('.pane').contains(document.activeElement) || document.querySelector('.veil')); Md.look.cardOf = u => set.noPreview ? null : s.cards.get(u); Md.look.docOf = (d, t) => titleOf(s.docAt(d, t));
   s.onmoved = (old, now) => {   // 이름이 바뀐 카테고리를 보고 있었으면 따라간다. 접어 둔 것과 스크랩할 곳도
     if (store !== s) return; if (sel === old) sel = now; if (set.scrapCat !== old && !set.catsShut.includes(old)) return; if (set.scrapCat === old) set.scrapCat = now; if (set.catsShut.includes(old)) set.catsShut = set.catsShut.map(c => c === old ? now : c); keep();
   };
   if (!demo && s.moving) work(() => flush());   // 지난번에 못 마친 카테고리 이름 바꾸기
   s.oncards = () => { if (store !== s) return; draw(); again(); };
-  if (!demo && CONFIG.tasksId) { const t = tasks = new TaskSync(s, set.email); t.onsay = toast; t.onchange = () => { if (tasks !== t) return; todoView?.refresh(); if (sel === '?tasks') main(); status(state); }; }
+  if (!demo && CONFIG.tasksId) { const t = tasks = new TaskSync(s, set.email); t.rest = () => set.noTasks; t.onsay = toast; s.todoIn = (a, n) => t.todoIn(a, n); t.onchange = () => { if (tasks !== t) return; if (s.ringing?.some(a => a.todo != null)) { s.rings(); ring(); } todoView?.refresh(); if (sel === '?tasks') main(); status(state); }; }
   reader?.stop(); reader = null; if (!demo) { const r = reader = new Reader(s); let t = 0; r.idle = () => Date.now() - touchedAt > 3000; r.onread = () => { if (reader === r && query.trim() && !t) t = setTimeout(() => { t = 0; if (reader === r && sel !== '?trash') list(); }, 1500); }; setTimeout(() => r.tick(), 8000); }
   shell(); draw(); ring(); tasks?.tick(); setTimeout(starters, 3000);
   if (scrap) { const x = scrap; scrap = null; scrapBox(x); } else if (location.hash === '#new') { history.replaceState(null, '', location.pathname); fresh(); }
@@ -292,7 +292,7 @@ const boxColors = ['blue', 'green', 'pink', 'purple', 'orange', 'teal', 'red', '
 async function makeBox() {
   const first = !boxed(), a = h('input', { maxLength: 20, autocomplete: 'off', placeholder: '예: 업무', value: first && store.boxes[0]?.name !== '기본' && store.boxes[0]?.name || '' }), b = h('input', { maxLength: 20, autocomplete: 'off', placeholder: '예: 개인' });
   const r = await box('서랍 만들기', h('div', { className: 'form' }, h('p', {}, first ? '메모를 둘 이상의 서랍으로 나눠요. 고른 서랍의 카테고리와 메모만 보이고, 언제든 서로 옮길 수 있어요.' : '카테고리와 정렬을 따로 쓰는 새 서랍을 만들어요.'), first ? h('label', {}, '지금 있는 메모가 들어갈 서랍의 이름', a) : null, h('label', {}, '새로 만들 서랍의 이름', b), first ? h('p', { className: 'tip' }, '지금 메모는 그대로 있어요. 음성 메모, Google Tasks, 템플릿, 휴지통은 모든 서랍이 함께 써요.') : null),
-    [['그만두기', null], ['만들기', () => { const x = boxName(a.value), y = boxName(b.value); if (first && !x) { toast('지금 메모가 들어갈 서랍의 이름을 적어 주세요.'); a.focus(); return; } if (!y) { toast('새 서랍의 이름을 적어 주세요.'); b.focus(); return; } if ((first ? [x] : store.boxes.map(k => k.name)).some(k => low(k) === low(y))) { toast('같은 이름의 서랍이 있어요.'); b.focus(); return; } return { x, y }; }, 1]]);
+    [['취소', null], ['만들기', () => { const x = boxName(a.value), y = boxName(b.value); if (first && !x) { toast('지금 메모가 들어갈 서랍의 이름을 적어 주세요.'); a.focus(); return; } if (!y) { toast('새 서랍의 이름을 적어 주세요.'); b.focus(); return; } if ((first ? [x] : store.boxes.map(k => k.name)).some(k => low(k) === low(y))) { toast('같은 이름의 서랍이 있어요.'); b.focus(); return; } return { x, y }; }, 1]]);
   if (!r) return; const used = store.boxes.map(k => k.color), id = await work(async () => { if (first && store.boxes.length) await store.setBoxes([{ id: '', name: r.x }]); return store.addBox(r.y, boxColors.find(c => c !== 'blue' && !used.includes(c)) || 'gray', r.x); }, '서랍을 만드는 중');
   if (id) { toBox(id); toast(`'${r.y}' 서랍을 만들었어요. 카테고리나 문서의 점 세 개 메뉴로 옮겨 넣을 수 있어요.`); }
 }
@@ -300,13 +300,13 @@ async function editBoxes() {
   const l = store.boxes.map(b => ({ ...b })), el = h('div', { className: 'boxes1' }), swap = (i, d) => { [l[i], l[i + d]] = [l[i + d], l[i]]; draw1(); };
   const draw1 = () => el.replaceChildren(...l.map((b, i) => h('div', { className: 'boxRow' }, h('button', { type: 'button', className: 'ib', title: '색 바꾸기', ariaLabel: b.name + ' 색 바꾸기', html: cabinet(boxInk(b), 24), onclick: e => menu(e, [palette(b.color, c => { b.color = c; draw1(); })]) }), h('input', { value: b.name, maxLength: 20, ariaLabel: '서랍 이름', autocomplete: 'off', oninput: e => { b.name = e.target.value; } }),
     h('button', { type: 'button', className: 'ib', title: '위로', ariaLabel: b.name + ' 위로', disabled: !i, onclick: () => swap(i, -1) }, '↑'), h('button', { type: 'button', className: 'ib', title: '아래로', ariaLabel: b.name + ' 아래로', disabled: i === l.length - 1, onclick: () => swap(i, 1) }, '↓'), b.id ? h('button', { type: 'button', className: 'ib', title: '서랍 없애기', ariaLabel: b.name + ' 서랍 없애기', html: svg('Trash', 18), onclick: () => { el.gone = b.id; el.closest('.box').querySelector('.main1').click(); } }) : h('span', { className: 'ib' }))));
-  draw1(); const r = await box('서랍 이름, 색, 차례', el, [['그만두기', null], ['저장', () => { if (el.gone) return { gone: el.gone }; const names = l.map(b => boxName(b.name)); if (names.some(n => !n)) return void toast('서랍의 이름을 적어 주세요.'); if (new Set(names.map(low)).size < names.length) return void toast('같은 이름의 서랍이 있어요.'); return { list: l.map((b, at) => ({ id: b.id, name: boxName(b.name), color: b.color, at })) }; }, 1]]);
+  draw1(); const r = await box('서랍 이름, 색, 차례', el, [['취소', null], ['저장', () => { if (el.gone) return { gone: el.gone }; const names = l.map(b => boxName(b.name)); if (names.some(n => !n)) return void toast('서랍의 이름을 적어 주세요.'); if (new Set(names.map(low)).size < names.length) return void toast('같은 이름의 서랍이 있어요.'); return { list: l.map((b, at) => ({ id: b.id, name: boxName(b.name), color: b.color, at })) }; }, 1]]);
   if (!r) return; if (r.list) return work(() => store.setBoxes(r.list)); const b = boxAt(r.gone), home = boxAt('').name;
   if (!b || !await sure(`'${b.name}' 서랍을 없앨까요?`, `안에 있는 카테고리와 문서는 지워지지 않고 '${home}' 서랍으로 옮겨져요. 이름이 같은 카테고리는 하나로 합쳐져요.`, '없애기')) return;
   await work(() => store.dropBox(b.id), '옮기는 중'); if (set.box === b.id) set.box = ''; toBox(view());
 }
 async function catToBox(c) {
-  const s = h('select', { ariaLabel: '옮길 서랍' }, store.boxes.filter(b => b.id !== boxOf(c)).map(b => h('option', { value: b.id }, b.name))), to = await box(`'${shortOf(c)}' 카테고리 옮기기`, h('div', {}, h('p', {}, '어느 서랍으로 옮길까요? 안의 문서와 서브 카테고리도 함께 가요.'), s), [['그만두기', null], ['옮기기', () => ({ id: s.value }), 1]]); if (!to) return;
+  const s = h('select', { ariaLabel: '옮길 서랍' }, store.boxes.filter(b => b.id !== boxOf(c)).map(b => h('option', { value: b.id }, b.name))), to = await box(`'${shortOf(c)}' 카테고리 옮기기`, h('div', {}, h('p', {}, '어느 서랍으로 옮길까요? 안의 문서와 서브 카테고리도 함께 가요.'), s), [['취소', null], ['옮기기', () => ({ id: s.value }), 1]]); if (!to) return;
   let r = await work(() => store.sendCat(c, to.id), '옮기는 중'); if (r?.clash) { if (!await sure(`'${boxAt(to.id).name}' 서랍에 '${r.clash}' 카테고리가 이미 있어요`, '하나로 합칠까요? 문서는 모두 남아요. 이름이 같은 문서에는 번호를 붙여요.', '합치기')) return; r = await work(() => store.sendCat(c, to.id, true), '옮기는 중'); }
   if (!r) return; if (sel === c || topOf(sel) === c) sel = '*'; draw(); toast(`'${boxAt(to.id).name}' 서랍으로 옮겼어요.`, '서랍 열기', () => toBox(to.id));
 }
@@ -351,7 +351,7 @@ function goGlow() {
 const glowSoon = new Set(), glowEye = Glow.can && new MutationObserver(l => { for (const m of l) glowSoonAt(m.target.parentElement?.closest('.pane') || m.target.closest?.('.pane') ? 'foundin' : 'found'); });
 function glowSoonAt(name) { if (!glowSoon.size) requestAnimationFrame(() => { const l = [...glowSoon]; glowSoon.clear(); for (const n of l) glow(n); }); glowSoon.add(name); }
 function glowWatch() { if (!Glow.can) return; document.querySelector('.main').addEventListener('scroll', () => { if (aims.size && !aimSoon) aimSoon = requestAnimationFrame(aimNear); }, true); glowEye.disconnect(); for (const s of ['.main', '.pane']) { const e = document.querySelector(s); if (e) glowEye.observe(e, { childList: true, subtree: true, characterData: true }); } }
-function draw() { if (!store || !document.querySelector('.shell')) return; side(); main(); head(); }
+function draw() { if (!store || !document.querySelector('.shell')) return; if (set.noTasks && sel === '?tasks' || set.noHabits && sel === '?habit') { sel = '*'; habits.who = null; if (!open) pane(); } side(); main(); head(); }
 
 // 태그마다 문서 수, 가나다순 (왼쪽 메뉴)
 function allTags() { const m = new Map(); for (const n of store.notes) if (catOf(placeOf(n)) !== TplCat && store.inView(n, view())) for (const t of tagsOf(n)) { const k = low(t); m.has(k) ? m.get(k)[1]++ : m.set(k, [t, 1]); } return [...m.values()].sort((a, b) => Names1.compare(a[0], b[0])); }
@@ -370,7 +370,7 @@ function side() {
   const ic = (n, c) => h('span', { html: svg(n), style: c ? 'color:' + c : '' });
   const one = c => { const k = store.catColor(c), e = store.icon(c); return cat(c, e ? h('span', { className: 'e' }, e) : ic('FolderOn', colorOf(k || 'yellow')[4]), shortOf(c), count(c), colorOf(k || 'yellow')[4], topOf(c) ? 'sub' : ''); };
   const cats = h('div', { className: 'cats', role: 'group' }, boxed() ? h('button', { className: 'boxTop', type: 'button', ariaHasPopup: 'menu', title: '서랍 고르기', style: bx ? `color:${boxInk(bx)};background:${boxInk(bx)}22` : '', onclick: boxMenu }, h('span', { html: cabinet('') }), h('b', {}, bx ? bx.name : '모두 보기'), h('span', { html: svg('Down', 16) })) : null, cat('*', ic('Stack'), '전체', store.notes.filter(n => catOf(placeOf(n)) !== TplCat && here(n)).length), cat('', ic('Tray'), '미분류', store.notes.filter(n => isLoose(catOf(placeOf(n))) && !n.todo && (now === '*' || boxOf(catOf(placeOf(n))) === now)).length, colorOf('gray')[4]),
-    tasks ? cat('?tasks', ic('Task', 'var(--sat)'), 'Google Tasks', store.notes.filter(n => n.todo).length) : null, cat(VoiceCat, ic('Mic', '#D9534F'), VoiceCat, count(VoiceCat), store.catColor(VoiceCat) ? colorOf(store.catColor(VoiceCat))[4] : null), store.tree().filter(c => topOf(c) === VoiceCat).map(one), cat('?look', ic('Picture'), '빠른보기'), cat('?habit', ic('Habit', 'var(--teal)'), '루틴', habitCount()), cat('?alarm', ic('Bell'), '알람', store.notes.filter(n => n.alarm && here(n)).length), tpls ? cat(TplCat, ic('Form'), TplCat, count(TplCat)) : null, cat('?trash', ic('Trash'), '휴지통', store.bin.length),
+    (tasks || demo) && !set.noTasks ? cat('?tasks', ic('Task', 'var(--sat)'), 'Google Tasks', store.notes.filter(n => n.todo).length) : null, cat(VoiceCat, ic('Mic', '#D9534F'), VoiceCat, count(VoiceCat), store.catColor(VoiceCat) ? colorOf(store.catColor(VoiceCat))[4] : null), store.tree().filter(c => topOf(c) === VoiceCat).map(one), cat('?look', ic('Picture'), '빠른보기'), set.noHabits ? null : cat('?habit', ic('Habit', 'var(--teal)'), '루틴', habitCount()), cat('?alarm', ic('Bell'), '알람', store.notes.filter(n => n.alarm && here(n)).length), tpls ? cat(TplCat, ic('Form'), TplCat, count(TplCat)) : null, cat('?trash', ic('Trash'), '휴지통', store.bin.length),
     fold('카테고리', 'catsHid', ib('Add', '카테고리 만들기', () => newCat(''))),
     set.catsHid ? null : (now === '*' && boxed() ? store.boxes : [null]).flatMap(b => { const l = store.tree().filter(c => c !== VoiceCat && c !== TplCat && topOf(c) !== VoiceCat && !set.catsShut.includes(topOf(c)) && (b ? boxOf(c) === b.id : now === '*' || boxOf(c) === now)).map(one); return b && l.length ? [h('div', { className: 'boxLab', style: 'color:' + boxInk(b) }, b.name), ...l] : l; }),
     fold('태그', 'tagsShut'), set.tagsShut ? null : tags.length ? tags.map(([t, n]) => cat(TagKey + t, ic('TagOn', '#12AFC4'), t, n)) : h('p', { className: 'tip1' }, '본문에 #부가세 처럼 붙여 쓰면 여기에 모여요.'));
@@ -480,7 +480,7 @@ function main() {
     sideBtn);
   const tags = new Map(); if (!trash && sel !== '?alarm' && sel !== '?look') for (const n of store.notes.filter(inCat)) for (const t of tagsOf(n)) { const k = low(t); tags.has(k) ? tags.get(k)[1]++ : tags.set(k, [t, 1]); }
   const voices = sel === VoiceCat ? store.notes.filter(voiceLoose) : [];
-  const pills = h('div', { className: 'pills' }, sel === '?tasks' ? [h('button', { className: 'pill new2', onclick: newTodo }, '+ 할일 문서 만들기'), ...tasks.accounts.map(e => h('button', { className: 'pill', onclick: v => menu(v, [[TaskLogin.has(e) ? '다시 로그인' : '다시 연결', () => todo.signIn(e)], ['이 아이디 로그아웃', async () => { if (!tasks.ops.some(o => o.email === e) || await sure('아직 구글에 보내지 못한 할일이 있어요', '로그아웃하면 그 내용은 사라져요.', '그래도 로그아웃')) tasks?.signOut(e); }]]) }, e + (TaskLogin.has(e) ? '' : ' (연결 끊김)')))] : null, sel === VoiceCat && voices.length ? h('button', { className: 'pill new2', title: '미분류에 있는 음성 메모를 이 칸으로 옮겨요', onclick: () => sendMany(voices, VoiceCat) }, `미분류의 음성 메모 ${voices.length}개 가져오기`) : null, day ? h('button', { className: 'pill day', onclick: () => { day = null; draw(); } }, `${Math.floor(day / 100) % 100 + 1}월 ${day % 100}일 ×`) : null,
+  const pills = h('div', { className: 'pills' }, sel === '?tasks' && tasks ? [h('button', { className: 'pill new2', onclick: newTodo }, '+ 할일 문서 만들기'), ...tasks.accounts.map(e => h('button', { className: 'pill', onclick: v => menu(v, [[TaskLogin.has(e) ? '다시 로그인' : '다시 연결', () => todo.signIn(e)], ['이 아이디 로그아웃', async () => { if (!tasks.ops.some(o => o.email === e) || await sure('아직 구글에 보내지 못한 할일이 있어요', '로그아웃하면 그 내용은 사라져요.', '그래도 로그아웃')) tasks?.signOut(e); }]]) }, e + (TaskLogin.has(e) ? '' : ' (연결 끊김)')))] : null, sel === VoiceCat && voices.length ? h('button', { className: 'pill new2', title: '미분류에 있는 음성 메모를 이 칸으로 옮겨요', onclick: () => sendMany(voices, VoiceCat) }, `미분류의 음성 메모 ${voices.length}개 가져오기`) : null, day ? h('button', { className: 'pill day', onclick: () => { day = null; draw(); } }, `${Math.floor(day / 100) % 100 + 1}월 ${day % 100}일 ×`) : null,
     [...tags.values()].filter(t => !sel.startsWith(TagKey) || low(t[0]) !== low(sel.slice(2))).sort((a, b) => b[1] - a[1] || Names1.compare(a[0], b[0])).map(([t, n]) => { const on = picks.some(p => low(p) === low(t)); return h('button', { className: 'pill' + (on ? ' on' : ''), ariaPressed: String(on), 'data-tag': t, onclick: () => { picks = on ? picks.filter(p => low(p) !== low(t)) : [...picks, t]; main(); } }, '#' + t + ' ', h('b', { className: 'num' }, n)); }));
   const bar = h('div', { className: 'bar' }, pills.children.length ? [tagFind, h('button', { type: 'button', className: 'moreTags', onclick: () => setWide(!tagWide) }), pills] : null);
   // 검색 칸은 늘 보인다(사용자 결정). 다시 그려도 치던 칸을 그대로 쓴다
@@ -493,17 +493,17 @@ function main() {
 }
 // 찾는 말이 다른 서랍에도 있으면 알려 준다
 function elsewhere() {
-  const q = query.trim(); if (!q || view() === '*' || sel === '?alarm' || sel === '?look') return ''; const words = q.toLowerCase().split(/\s+/), k = store.notes.filter(n => !store.inView(n, view()) && catOf(placeOf(n)) !== TplCat && (t => words.every(w => t.includes(w)))((n.name + '\n' + seen(n)).toLowerCase())).length;
+  const q = query.trim(); if (!q || view() === '*' || sel === '?alarm' || sel === '?look') return ''; const words = q.toLowerCase().split(/\s+/), k = store.notes.filter(n => !store.inView(n, view()) && !store.unused(n) && catOf(placeOf(n)) !== TplCat && (t => words.every(w => t.includes(w)))((n.name + '\n' + seen(n)).toLowerCase())).length;
   return k ? h('button', { type: 'button', className: 'far1', onclick: () => { const q = query; toBox('*'); query = q; main(); } }, `다른 서랍에도 ${k}개 있어요. 모두 보기`) : '';
 }
 function list() {
   if (sel === '?habit') return; if (sel === '?look') return looks();
   const el = document.querySelector('.list'), trash = sel === '?trash', l = shown(), far = trash ? '' : elsewhere(); el.className = 'list' + (set.rows || trash ? '' : ' cards');
   const wait = !trash && query.trim() && reader?.left().length, more = wait ? h('p', { className: 'unread' }, `아직 글자를 읽지 않은 그림과 PDF가 ${wait}개 있어요. 싱크메모를 켜 두면 차례대로 읽어요.`) : '', tail = [far, more].filter(Boolean);
-  if (!l.length) return el.replaceChildren(h('div', { className: 'none' }, trash && !store.bin.length ? '휴지통이 비어 있어요.' : query.trim() || picks.length || day ? '찾는 문서가 없어요.' : sel === '?tasks' ? '아직 할일 문서가 없어요. 위의 단추를 누르면 구글 할일을 불러와요.' : sel === '?alarm' ? '알람을 맞춘 문서가 없어요. 문서를 열고 종을 눌러 맞춰 보세요.' : sel === VoiceCat ? '아직 음성 메모가 없어요. 폰 앱에서 녹음하면 여기에 모여요.' : sel === TplCat ? "아직 템플릿이 없어요. 자주 쓰는 문서의 점 세 개 메뉴에서 '템플릿 등록'을 누르면 여기에 모여요." : '아직 문서가 없어요. 노란 단추를 눌러 새 문서를 만들어 보세요.'), ...tail);
+  if (!l.length) return el.replaceChildren(h('div', { className: 'none' }, trash && !store.bin.length ? '휴지통이 비어 있어요.' : query.trim() || picks.length || day ? '찾는 문서가 없어요.' : sel === '?tasks' && !tasks ? '구글 할일(Google Tasks)을 불러와서 여기서도 보고 끝낼 수 있어요. 연습용에서는 연결할 수 없고, 구글 아이디로 로그인하면 쓸 수 있어요.' : sel === '?tasks' ? '아직 할일 문서가 없어요. 위의 단추를 누르면 구글 할일을 불러와요.' : sel === '?alarm' ? '알람을 맞춘 문서가 없어요. 문서를 열고 종을 눌러 맞춰 보세요.' : sel === VoiceCat ? '아직 음성 메모가 없어요. 폰 앱에서 녹음하면 여기에 모여요.' : sel === TplCat ? "아직 템플릿이 없어요. 자주 쓰는 문서의 점 세 개 메뉴에서 '템플릿 등록'을 누르면 여기에 모여요." : '아직 문서가 없어요. 노란 단추를 눌러 새 문서를 만들어 보세요.'), ...tail);
   if (sel === '?alarm') {
     let g = -1; const now = new Date();
-    el.replaceChildren(...l.flatMap(n => { const k = Alarm.group(n.alarm, now), one = tile(n); return k === g ? [one] : [h('h2', { className: 'grp' + (k ? '' : ' late') }, Alarm.groups[g = k]), one]; }), store.ringing.some(a => a.todo != null) ? h('p', { className: 'none', style: 'padding:24px 0' }, '할일마다 맞춘 알람은 PC용에서 볼 수 있어요.') : '');
+    el.replaceChildren(...l.flatMap(n => { const k = Alarm.group(n.alarm, now), one = tile(n); return k === g ? [one] : [h('h2', { className: 'grp' + (k ? '' : ' late') }, Alarm.groups[g = k]), one]; }), !set.noTasks && store.ringing.some(a => a.todo != null) ? h('p', { className: 'none', style: 'padding:24px 0' }, '할일마다 맞춘 알람도 시간이 되면 여기서 울려요. 맞추고 바꾸는 것은 PC용에서 할 수 있어요.') : '');
   } else el.replaceChildren(...l.map(trash ? binRow : tile), ...tail); held = fresh1; fresh1 = new Map(); pictures(el); unroll(el);
 }
 // 모습이 그대로인 카드는 다시 만들지 않는다. 저장할 때마다 수백 장을 새로 그리면 글을 치다가 멈칫한다. 카드에 새로 보이는 것이 생기면 여기에도 넣을 것
@@ -600,7 +600,7 @@ function pickBar() {
 function starMany(l) { const on = !l.every(n => n.star); chosen = null; work(() => store.star(l, on)); main(); starHead(); toast(on ? `${l.length}개에 별을 넣었어요. 맨 위에 모여요.` : `${l.length}개의 별을 뺐어요.`); }
 async function moveMany(l) {
   const go = l.filter(n => !n.todo), rest = l.length - go.length; if (!go.length) return toast('할일 문서는 카테고리를 옮길 수 없어요.');
-  const at = new Set(go.map(n => catOf(placeOf(n)))), s = catSelect(at.size === 1 ? [...at][0] : '', go.every(isVoice)), r = await box(`문서 ${go.length}개 옮기기`, h('div', {}, s, rest ? h('p', { className: 'tip' }, `할일 문서 ${rest}개는 옮기지 않고 그대로 둬요.`) : null), [['그만두기', null], ...boxed() ? [['복사하기', () => ({ copy: s.value })]] : [], ['옮기기', () => s.value || '\0', 1]]);
+  const at = new Set(go.map(n => catOf(placeOf(n)))), s = catSelect(at.size === 1 ? [...at][0] : '', go.every(isVoice)), r = await box(`문서 ${go.length}개 옮기기`, h('div', {}, s, rest ? h('p', { className: 'tip' }, `할일 문서 ${rest}개는 옮기지 않고 그대로 둬요.`) : null), [['취소', null], ...boxed() ? [['복사하기', () => ({ copy: s.value })]] : [], ['옮기기', () => s.value || '\0', 1]]);
   if (!r) return; if (r.copy != null) { chosen = null; main(); return copyBox(go, r.copy); } sendMany(go, r === '\0' ? '' : r);
 }
 async function sendMany(go, to) {
@@ -751,7 +751,7 @@ async function masterBox() {
 async function copyBox(l, to) { const made = await work(() => store.copyTo(l, to), '복사하는 중'); draw(); if (made?.length) toast(`${made.length > 1 ? made.length + '개를 ' : ''}${whereOf(to)}에 복사했어요.`, '열기', () => store.notes.includes(made[0]) && show(made[0])); }
 const leave = l => { if (open && l.includes(open) && !store.inView(open, view())) close(); };   // 다른 서랍으로 보낸 문서를 열어 두었으면 닫는다
 async function moveBox(n) {
-  const s = catSelect(catOf(placeOf(n)), isVoice(n)), r = await box(boxed() ? '옮기거나 복사하기' : '카테고리 옮기기', boxed() ? h('div', {}, s, h('p', { className: 'tip' }, '복사하면 두 장이 되어 따로 고쳐져요. 알람은 복사하지 않아요.')) : s, [['그만두기', null], ...boxed() ? [['복사하기', () => ({ copy: s.value })]] : [], ['옮기기', () => s.value || '\0', 1]]);
+  const s = catSelect(catOf(placeOf(n)), isVoice(n)), r = await box(boxed() ? '옮기거나 복사하기' : '카테고리 옮기기', boxed() ? h('div', {}, s, h('p', { className: 'tip' }, '복사하면 두 장이 되어 따로 고쳐져요. 알람은 복사하지 않아요.')) : s, [['취소', null], ...boxed() ? [['복사하기', () => ({ copy: s.value })]] : [], ['옮기기', () => s.value || '\0', 1]]);
   if (r?.copy != null) return copyBox([n], r.copy); if (r) { await work(() => store.move(n, r === '\0' ? '' : r)); leave([n]); if (open === n) pane(); }
 }
 const catSelect = (now, voice) => {
@@ -828,28 +828,29 @@ async function tellOut(title, body, tag) {
 function ring() {
   if (CONFIG.app && document.visibilityState === 'hidden') return hush();   // 폰 앱이 뒤에 있으면 폰의 알림이 대신 울린다
   if (store && today1 !== Habit.day()) { if (today1) draw(); today1 = Habit.day(); }   // 밤 12시가 지나면 루틴의 오늘이 바뀐다
-  const mine = store ? store.habits.map(x => ({ x, at: Habit.rings(x) })).filter(k => k.at && k.at <= new Date()) : [], hkey = k => 'habit ' + k.x.id + Alarm.put(k.at);
-  ringNotes(store ? store.notes.filter(n => n.alarm && Alarm.at(n.alarm) <= new Date()) : []);
+  const mine = store && !set.noHabits ? store.habits.map(x => ({ x, at: Habit.rings(x) })).filter(k => k.at && k.at <= new Date()) : [], hkey = k => 'habit ' + k.x.id + Alarm.put(k.at);
+  ringNotes(store ? [...store.notes.filter(n => n.alarm && !store.unused(n) && Alarm.at(n.alarm) <= new Date()).map(n => ({ a: n.alarm, n })), ...(set.noTasks ? [] : store.ringing || []).filter(a => a.todo != null && Alarm.at(a) <= new Date()).map(a => store.todoOf(a)).filter(Boolean)] : []);
   ringHabits(mine, hkey);
   if (!pops.size) { hush(); document.querySelector('.alarms')?.remove(); }
 }
-// 메모의 알람: 루틴과 같은 모양이고, 함께 울리면 창 하나에 모은다(사용자 결정). 다른 기기에서 확인한 것은 여기서도 빠진다
+// 메모와 할일의 알람: 루틴과 같은 모양이고, 함께 울리면 창 하나에 모은다(사용자 결정). 다른 기기에서 확인한 것은 여기서도 빠진다
 const faceOf = n => { const c = catOf(placeOf(n)); return c && (store.icon(c) || topOf(c) && store.icon(topOf(c))) || '📝'; };
-let notesRang = new Map(), notesWas = '', notesMany = false;   // 이 창에 나온 메모들: 알람 ID → 울린 시각. 여럿이던 창은 하나가 남아도 목록 그대로 둔다
-function ringNotes(due) {
-  const had = pops.get('note'), at = n => Alarm.put(Alarm.at(n.alarm)); if (!due.length) { had?.remove(); pops.delete('note'); notesRang.clear(); notesWas = ''; notesMany = false; return; }
-  due.sort((a, b) => Alarm.at(a.alarm) - Alarm.at(b.alarm)); const came = due.filter(n => notesRang.get(n.alarm.id) !== at(n)), now = new Date(), late = due.some(n => now - Alarm.at(n.alarm) >= 3e5); notesRang = new Map(due.map(n => [n.alarm.id, at(n)])); notesMany ||= due.length > 1;
-  const sig = JSON.stringify([late, notesMany, due.map(n => [n.alarm.raw, placeOf(n), n.text, !!n.locked, faceOf(n), store.colorOf(n.name, n.own)])]); if (sig === notesWas && !came.length) return; notesWas = sig;
-  const end = (l, later) => { const a = l.map(n => store.notes.includes(n) && n.alarm).filter(Boolean); if (a.length) work(() => store.answer(a, later)); }, go = n => { end([n]); show(n); }, n = due[0], c = notesMany ? COLORS[0] : colorOf(store.colorOf(n.name, n.own)), times = new Set(due.map(n => Alarm.clock(n.alarm.due)));
-  const btn = (t, f, cls = '') => h('button', { type: 'button', className: 'btn ' + cls, onclick: f }, t), row = n => h('div', {}, h('span', { className: 'hFace' }, faceOf(n)), h('b', {}, leafOf(placeOf(n))), btn('열기', () => go(n)), btn('확인', () => end([n])));
-  const whole = () => { const l = n.text.replace(/^\s*\n/, '').split('\n'), t = Md.isTitle(leafOf(n.name), Md.title(l[0])) ? l.slice(1).join('\n').replace(/^(\s*\n)+/, '') : n.text; return t.trim() && h('div', { className: 'v', onclick: tap, html: Md.render(t, 8) }); };   // 제목은 위에 크게 있어 첫 줄이 같으면 뺀다
-  const e = h('section', { className: 'alarm', role: 'alertdialog', ariaLabel: '메모 알람 ' + due.map(n => leafOf(placeOf(n))).join(', '), style: `background:${c[2]};--c:${notesMany ? '#1F7F77' : c[4]}` },
-    h('header', { style: 'background:' + c[3] }, h('span', { html: svg('BellOn', 30) }), h('div', {}, h('b', {}, late ? '놓친 알람이 있어요' : '메모 알람이에요'), h('small', {}, notesMany ? (times.size === 1 ? [...times][0] + ', ' : '') + `${due.length}개 남았어요` : Alarm.when(n.alarm, late)))),
-    notesMany ? [h('p', { className: 'hCheer' }, '확인할 메모예요'), h('div', { className: 'hRung' }, due.map(row))]
-      : [h('div', { className: 'hAsk' }, h('span', { className: 'hFace' }, faceOf(n)), h('div', {}, h('b', {}, leafOf(placeOf(n))), h('small', {}, catOf(placeOf(n)) || '미분류'))), n.locked ? h('div', { className: 'v' }, '🔒 잠긴 문서예요') : whole()],
-    h('div', { className: 'acts' }, btn(notesMany ? '모두 확인' : '확인', () => end(due), 'main1'), btn('10분 뒤 다시', () => end(due, true)), notesMany ? null : btn('메모 열기', () => go(n))));
+let notesRang = new Map(), notesWas = '', notesMany = false;   // 이 창에 나온 것들: 알람 ID → 울린 시각. 여럿이던 창은 하나가 남아도 목록 그대로 둔다
+function ringNotes(due) {   // due: { a: 알람, n: 문서, t: 할일에 맞춘 것이면 그 할일 }
+  const had = pops.get('note'), at = x => Alarm.put(Alarm.at(x.a)); if (!due.length) { had?.remove(); pops.delete('note'); notesRang.clear(); notesWas = ''; notesMany = false; return; }
+  due.sort((x, y) => Alarm.at(x.a) - Alarm.at(y.a)); const came = due.filter(x => notesRang.get(x.a.id) !== at(x)), now = new Date(), late = due.some(x => now - Alarm.at(x.a) >= 3e5); notesRang = new Map(due.map(x => [x.a.id, at(x)])); notesMany ||= due.length > 1;
+  const sig = JSON.stringify([late, notesMany, due.map(({ a, n, t }) => [a.raw, placeOf(n), t ? [t.title, t.notes, t.due, t.dead] : n.text, !!n.locked, faceOf(n), store.colorOf(n.name, n.own)])]); if (sig === notesWas && !came.length) return; notesWas = sig;
+  const nameOf = x => x.t ? x.t.title : leafOf(placeOf(x.n)), face = (x, s) => x.t ? h('span', { className: 'hFace', style: 'color:#3B6FB5', html: svg('Task', s) }) : h('span', { className: 'hFace' }, faceOf(x.n));   // 할일은 왼쪽 메뉴의 Google Tasks와 같은 그림(사용자 결정)
+  const end = (l, later) => { const a = l.map(x => store.notes.includes(x.n) && store.ringing.find(y => y.id === x.a.id)).filter(Boolean); if (a.length) work(() => store.answer(a, later)); }, go = x => { end([x]); show(x.n); }, x = due[0], { a, n, t } = x, c = notesMany ? COLORS[0] : colorOf(store.colorOf(n.name, n.own)), times = new Set(due.map(x => Alarm.clock(x.a.due)));
+  const btn = (t, f, cls = '') => h('button', { type: 'button', className: 'btn ' + cls, onclick: f }, t), row = x => h('div', {}, face(x, 20), h('b', {}, nameOf(x)), btn('열기', () => go(x)), btn('확인', () => end([x]))), tasksOnly = due.every(x => x.t);
+  const whole = () => { const l = n.text.replace(/^\s*\n/, '').split('\n'), s = t ? t.notes || '' : Md.isTitle(leafOf(n.name), Md.title(l[0])) ? l.slice(1).join('\n').replace(/^(\s*\n)+/, '') : n.text; return s.trim() && h('div', { className: 'v', onclick: tap, html: Md.render(s, 8) }); };   // 제목은 위에 크게 있어 첫 줄이 같으면 뺀다
+  const e = h('section', { className: 'alarm', role: 'alertdialog', ariaLabel: (tasksOnly ? '할일 알람 ' : '메모 알람 ') + due.map(nameOf).join(', '), style: `background:${c[2]};--c:${notesMany ? '#1F7F77' : c[4]}` },
+    h('header', { style: 'background:' + c[3] }, h('span', { html: svg('BellOn', 30) }), h('div', {}, h('b', {}, late ? '놓친 알람이 있어요' : tasksOnly ? '할일 알람이에요' : '메모 알람이에요'), h('small', {}, notesMany ? (times.size === 1 ? [...times][0] + ', ' : '') + `${due.length}개 남았어요` : Alarm.when(a, late)))),
+    notesMany ? [h('p', { className: 'hCheer' }, tasksOnly ? '확인할 할일이에요' : due.some(x => x.t) ? '확인할 메모와 할일이에요' : '확인할 메모예요'), h('div', { className: 'hRung' }, due.map(row))]
+      : [h('div', { className: 'hAsk' }, face(x, 40), h('div', {}, h('b', {}, nameOf(x)), h('small', {}, t ? leafOf(placeOf(n)) + TodoText.dueText(t.due) + TodoText.deadText(t.dead) : catOf(placeOf(n)) || '미분류'))), !t && n.locked ? h('div', { className: 'v' }, '🔒 잠긴 문서예요') : whole()],
+    h('div', { className: 'acts' }, btn(notesMany ? '모두 확인' : '확인', () => end(due), 'main1'), btn('10분 뒤 다시', () => end(due, true)), notesMany ? null : btn(t ? '할일 열기' : '메모 열기', () => go(x))));
   if (had) { had.replaceWith(e); pops.set('note', e); if (came.length) beep(); } else pop('note', e);
-  if (!notesMany) pictures(e); if (came.length) tellOut('싱크메모 알람', due.map(n => `${leafOf(placeOf(n))}${notesMany ? '' : '\n' + Alarm.when(n.alarm, late)}`).join('\n'), 'note');
+  if (!notesMany) pictures(e); if (came.length) tellOut('싱크메모 알람', due.map(x => `${nameOf(x)}${notesMany ? '' : '\n' + Alarm.when(x.a, late)}`).join('\n'), 'note');
 }
 // 루틴의 알람: 시간이 된 것을 창 하나에 모은다(사용자가 물어 정함). 그 안에서 하나씩 체크하고, 창은 남은 것이 없으면 닫힌다
 let rang = new Map(), rangWas = '';   // 이 창에 나온 루틴들: ID → 울린 시각
@@ -872,7 +873,7 @@ setInterval(ring, 3000); if (CONFIG.app) document.addEventListener('visibilitych
 // ---- 문서 칸 ----
 // 태그를 고른 채 만들면 그 태그를 붙이고, 날짜와 검색은 푼다. 그래야 새 문서가 목록에 보인다
 if (CONFIG.app) window.appOpen = id => { const n = id && store?.notes.find(x => x.id === id); if (n) show(n); else if (!id && store) fresh(); else toast('메모를 찾지 못했어요. 지워졌을 수 있어요.'); };   // 폰의 위젯에서
-if (CONFIG.app) window.appHabit = () => { uncover(); if (open) close(false); pick('?habit'); pane(); };   // 폰의 루틴 위젯과 알림에서
+if (CONFIG.app) window.appHabit = () => { if (set.noHabits) return toast("루틴을 '사용 안 함'으로 해 두었어요.", '옵션 열기', options); uncover(); if (open) close(false); pick('?habit'); pane(); };   // 폰의 루틴 위젯과 알림에서
 if (CONFIG.app) window.appParts = { h, box, sure, toast, two, work: (...a) => work(...a), show: n => show(n), close: () => close(), draw: () => draw(), store: () => store, open: () => open, face: n => faceOf(n), cat: () => sel === '' || sel === '*' || sel[0] === '?' ? looseHere() : sel, view: () => view() };   // voice.js(음성 메모)가 쓴다
 function fresh() { if (sel === VoiceCat) { sel = ''; picks = []; }   // 음성 메모 칸에는 녹음한 메모만 둔다
   const c = sel === '' || sel === '*' || sel[0] === '?' ? looseHere() : sel, n = store.create(c); const with1 = [...sel.startsWith(TagKey) ? [sel.slice(2)] : [], ...picks]; if (with1.length) n.text = n.given = '\n\n#' + with1.join(' #'); const url = window.copied?.() || '', add = url && withUrl(n, url); day = null; query = ''; const q = document.querySelector('.find input'); if (q) q.value = ''; show(n); editor?.put([add ? add.at : 0, 0]); document.querySelector('textarea.raw')?.focus(); if (add) add.go(); }
@@ -917,7 +918,7 @@ function pull(n, t) {
 }
 async function saveTpl(n) {
   if (!bodyOf(n).trim()) return toast('빈 문서예요. 내용을 적은 뒤 템플릿으로 등록해 주세요.');
-  const was = leafOf(n.name), name = await box('템플릿 등록', h('div', {}, h('p', {}, '이 문서를 본떠 템플릿을 만들어요. 이 문서는 그대로 있어요. 새 문서를 만들면 아래쪽에 "템플릿 불러오기"가 나와요.'), h('input', { value: nameless(n) ? '' : Templates.bare(was), maxLength: 40, ariaLabel: '템플릿 이름', placeholder: '템플릿 이름', autocomplete: 'off' })), [['그만두기', null], ['등록', b => Md.sanitize(b.querySelector('input').value) || undefined, 1]]); if (!name) return;
+  const was = leafOf(n.name), name = await box('템플릿 등록', h('div', {}, h('p', {}, '이 문서를 본떠 템플릿을 만들어요. 이 문서는 그대로 있어요. 새 문서를 만들면 아래쪽에 "템플릿 불러오기"가 나와요.'), h('input', { value: nameless(n) ? '' : Templates.bare(was), maxLength: 40, ariaLabel: '템플릿 이름', placeholder: '템플릿 이름', autocomplete: 'off' })), [['취소', null], ['등록', b => Md.sanitize(b.querySelector('input').value) || undefined, 1]]); if (!name) return;
   const text = Templates.save(was, name, bodyOf(n));
   const t = await work(async () => { if (!store.seen().includes(TplCat)) await store.addCat(TplCat); const t = store.create(TplCat, text, name); await store.save(t); return t; }); draw();
   if (t) toast('템플릿으로 등록했어요.', '열기', () => store.notes.includes(t) && show(t));
@@ -967,7 +968,7 @@ function goDoc(x) {   // x: 글에 적힌 링크
 // [[을 치거나 문서 연결 단추를 누르면 뜨는 목록
 function docHelp(where, n, raw) {
   let asked = false; const link = (to, len) => { where.put(len, Md.docLink(to.name, store.bornFor(to), catOf(n.name)), !raw); if (to.id) work(() => store.pin(to)); };
-  const all = () => store.notes.filter(x => x !== n && !x.dead && !nameless(x) && !store.blank(x)).sort((a, b) => a.edited < b.edited ? 1 : -1).map(x => ({ t: leafOf(placeOf(x)).normalize('NFC'), n: x }));
+  const all = () => store.notes.filter(x => x !== n && !x.dead && !store.unused(x) && !nameless(x) && !store.blank(x)).sort((a, b) => a.edited < b.edited ? 1 : -1).map(x => ({ t: leafOf(placeOf(x)).normalize('NFC'), n: x }));
   // 다 적고 ]]로 닫아도 이어진다
   where.el.addEventListener('input', () => { const m = /\[\[([^[\]]{1,60})\]\]$/.exec(where.line() ?? ''), s = m && all().filter(d => low(d.t) === low(m[1].trim())); if (s?.length) link(s[0].n, m[0].length); });
   const help = listHelp({ h }, where, { label: '연결할 문서', cls: 'docpop', at: DocFind.at, all, search: DocFind.search, key: d => d.make ? '+' + d.make : d.n.name,
@@ -1148,7 +1149,7 @@ async function scrapBox(x) {
     const u = f.url.value.trim(); if (!/^https?:\/\/\S+$/i.test(u) || !URL.canParse(u)) { toast('아카이브할 주소를 먼저 넣어 주세요.'); return f.url.focus(); } e.currentTarget.closest('.box').done({ whole: u });
   } }, '아카이브 (본문 통째로)')) : null;
   const md = await box('스크랩', h('div', { className: 'long1' }, ways, shows.el, look, where, more, dup.el, lab('제목', f.title), hint, lab('내용', f.text), f.cat.el, lab('태그', f.tags), chips),
-    [['그만두기', null], ['저장', async () => {
+    [['취소', null], ['저장', async () => {
       const u = f.url.value.trim(), t = f.title.value.trim().replace(/\s+/g, ' '), b = f.text.value.trim(); if (!u && !t && !b && off.size === pics.length) { toast('저장할 내용이 없어요.'); return; }
       if (u && !/^https?:\/\/\S+$/i.test(u)) { toast('주소는 https:// 로 시작해야 해요.'); return; } if (u && !URL.canParse(u)) { toast('주소가 잘못된 것 같아요. 다시 확인해 주세요.'); return; }
       const c = f.cat.get(); if (!c || !await allOk(pics, off)) return;
@@ -1169,7 +1170,7 @@ async function scrapBox(x) {
 }
 // 폰 앱: 주소의 페이지를 열어 본문과 그림을 담은 뒤 아카이브 창으로. 안 되거나 그만두면 쓰던 스크랩 창(x)으로 돌아간다
 async function archivePage(url, x) {
-  let stop = false; const say = h('p', { role: 'status' }, '페이지를 여는 중이에요…'), wait = box('아카이브', say, [['그만두기', null]]).then(() => { stop = true; return null; });
+  let stop = false; const say = h('p', { role: 'status' }, '페이지를 여는 중이에요…'), wait = box('아카이브', say, [['취소', null]]).then(() => { stop = true; return null; });
   const r = await Promise.race([window.readPage(url, t => { say.textContent = t; }, () => stop).catch(e => ({ bad: e.message })), wait]); if (!stop) say.closest('.box').done(null);
   if (!r || r.bad) { if (r) toast(r.bad); return scrapBox(x); } archiveBox({ url, title: r.title || x.title, tags: x.tags, pics: r.pics, archive: r.archive });
 }
@@ -1179,7 +1180,7 @@ async function archiveBox(x) {
   const f = { title: h('input', { value: x.title || '', maxLength: 200 }), cat: catPick(x.cat ?? scrapTo(), x.newCat), tags: h('input', { value: x.tags || '', placeholder: '띄어쓰기로 여러 개', autocapitalize: 'off' }) }, lab = (t, e) => h('label', {}, t, e), off = x.off || new Set(), shows = picsNote(pics, off), dup = dupNote(() => url);
   const size = parts.join('').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\s/g, '').length, miss = +a.missed || 0;
   const md = await box('아카이브', h('div', { className: 'long1' }, dup.el, h('p', {}, `본문 약 ${size.toLocaleString()}자, 그림 ${pics.length}장` + (miss ? ` (${miss}장은 못 가져옴)` : '') + (parts.length > 1 ? `. 글이 길어서 문서 ${parts.length}개로 나눠요.` : '')), shows.el, lab('제목', f.title), f.cat.el, lab('태그', f.tags)),
-    [['그만두기', null], ['저장', async () => { const c = f.cat.get(); return c && await allOk(pics, off) ? { title: f.title.value.trim().replace(/\s+/g, ' ') || (/^https?:/i.test(url) ? new URL(url).hostname : '아카이브'), ...c, tags: f.tags.value.split(/[\s,#]+/).map(k => k.replace(/[^\p{L}\p{M}\p{N}_/-]/gu, '')).filter(k => /\p{L}/u.test(k)).map(k => '#' + k).join(' ') } : undefined; }, 1]]);
+    [['취소', null], ['저장', async () => { const c = f.cat.get(); return c && await allOk(pics, off) ? { title: f.title.value.trim().replace(/\s+/g, ' ') || (/^https?:/i.test(url) ? new URL(url).hostname : '아카이브'), ...c, tags: f.tags.value.split(/[\s,#]+/).map(k => k.replace(/[^\p{L}\p{M}\p{N}_/-]/gu, '')).filter(k => /\p{L}/u.test(k)).map(k => '#' + k).join(' ') } : undefined; }, 1]]);
   shows.end(); if (!md) return; if (!await catMake(md.fresh)) return scrapBox({ ...x, title: md.title, tags: f.tags.value, newCat: md.fresh, off }); set.scrapCat = md.cat; keep();
   const again = { ...x, title: md.title, cat: md.cat, tags: f.tags.value, newCat: '', off, done: x.done || [] }, two = n => String(n).padStart(2, '0'), d = new Date(a.at), at = isNaN(d) ? new Date() : d;
   // 끊기면 이미 올린 그림은 두고 이어서 올린다
@@ -1273,10 +1274,19 @@ function options() {
     spells.replaceChildren(own('spell', '맞춤법 검사', async i => {
       if (!i.checked) { set.spell = set.spellLive = false; hold(); if (open) pane(); drawSpell(); if (await Spell.have() && await sure('내려받은 자료도 지울까요?', '지우면 저장 공간 약 100MB가 비어요. 다시 켤 때 또 내려받아야 해요.', '지우기')) await Spell.drop(); return; }
       if (await Spell.have()) { set.spell = true; hold(); if (open) pane(); return drawSpell(); } spellGet(spells, () => { if (open) pane(); drawSpell(); });
-    }), set.spell ? own('spellLive', '글을 쓰는 동안에도 검사하기', i => { set.spellLive = i.checked; hold(); if (open) pane(); }) : null, h('p', {}, set.spell ? '문서 오른쪽 아래의 단추를 누르면 고칠 곳을 보여 줘요. 글은 이 컴퓨터 안에서만 검사하고 밖으로 보내지 않아요. 이 설정은 이 PC에만 저장돼요.' : '맞춤법 검사 자료(약 100MB)를 이 PC에 내려받습니다. 글은 밖으로 보내지 않고 이 PC 안에서만 검사해요.')); }; drawSpell();
+    }), ...set.spell ? [own('spellLive', '글을 쓰는 동안에도 검사하기', i => { set.spellLive = i.checked; hold(); if (open) pane(); })] : [], h('p', {}, set.spell ? '문서 오른쪽 아래의 단추를 누르면 고칠 곳을 보여 줘요. 글은 이 컴퓨터 안에서만 검사하고 밖으로 보내지 않아요. 이 설정은 이 PC에만 저장돼요.' : '맞춤법 검사 자료(약 100MB)를 이 PC에 내려받습니다. 글은 밖으로 보내지 않고 이 PC 안에서만 검사해요.')); }; drawSpell();
   const who = h('div', { className: 'me1' }, h('span', { html: svg('PersonOn', 26) }), h('div', {}, h('b', {}, demo ? '연습용' : set.email), h('small', {}, line())), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); demo ? hello() : signOut(); } }, demo ? '연습 끝내기' : '로그아웃'));
-  box('옵션', h('div', {}, who, c('dark', '블랙모드', () => { theme(); document.querySelector('.sun').innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); document.querySelector('.maker').replaceWith(maker(set.dark ? '-dark' : '')); }), c('raw', '마크다운 문법으로 편집하기 (저장은 항상 .md로 됩니다.)', () => { if (open) pane(); }), c('quiet', '알람이 울릴 때 소리 내기', () => { if (set.quiet) hush(); }, true), c('noPreview', '링크를 붙이면 미리보기 카드로 보이기', () => { draw(); if (open) pane(); }, true), c('noDup', '이미 저장한 링크면 스크랩할 때 알려 주기', () => { }, true), spells, h('p', { style: 'font-size:15px;margin:6px 0 0' }, '설정은 구글드라이브에 저장돼서 다른 기기에서도 같아요.'),
-    h('div', { className: 'chips', style: 'margin-top:10px' }, getBtn(Get.guide, '사용 설명서'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); howTo(); } }, '스크랩하는 방법'), CONFIG.mail ? h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); feedback(); } }, '의견 보내기') : null, h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); others(); } }, Others), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); importPick(); } }, '문서 불러오기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); backup.save(); } }, '백업 파일 만들기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); backup.pick(); } }, '백업에서 되살리기'), h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); masterBox(); } }, '마스터 비밀번호'), CONFIG.app && window.voiceKeys ? h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); window.voiceKeys(); } }, '음성 메모 바로가기') : null), CONFIG.app ? h('p', { style: 'font-size:13.5px;margin:16px 0 0' }, '안드로이드 시험판 ' + CONFIG.app) : null, h('button', { className: 'lawful', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); notices(); } }, '오픈소스 저작권 안내'), maker(set.dark ? '-dark' : '')), [['닫기', null, 1]]);
+  // 끄면 메뉴, 목록, 위젯에서 빠지고 알람도 쉰다. 기록은 건드리지 않는다
+  const use = (k, t, icon, col) => h('div', { className: 'use1', role: 'radiogroup', ariaLabel: t }, h('b', {}, h('span', { html: svg(icon), style: 'color:' + col }), t), h('span', { className: 'pick2' }, [[false, '사용함'], [true, '사용 안 함']].map(([v, w]) => h('label', { className: 'check' }, h('input', { type: 'radio', name: k, checked: set[k] === v, onchange: () => {
+    set[k] = v; keep(); if (v && k === 'noTasks' && open && store.unused(open)) close(false); if (v && k === 'noHabits') habits.who = null; store.changed(); if (!v && k === 'noTasks') tasks?.tick(); } }), w))));
+  const go = (t, f) => h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); f(); } }, t), part = (t, ...l) => h('section', {}, h('h3', {}, t), l), rows = (...l) => h('div', { className: 'chips' }, l);
+  box('옵션', h('div', {}, who,
+    part('사용할 기능', use('noTasks', 'Google Tasks', 'Task', 'var(--sat)'), use('noHabits', '루틴', 'Habit', 'var(--teal)'), h('p', {}, "'사용 안 함'을 고르면 메뉴에서 안 보이고 알람도 쉬어요. 기록은 그대로 남아서, 다시 '사용함'으로 바꾸면 이어서 쓸 수 있어요.")),
+    part('화면과 편집', c('dark', '블랙모드', () => { theme(); document.querySelector('.sun').innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); document.querySelector('.maker').replaceWith(maker(set.dark ? '-dark' : '')); }), c('raw', '마크다운 문법으로 편집하기 (저장은 항상 .md로 됩니다.)', () => { if (open) pane(); }), spells),
+    part('알람과 링크', c('quiet', '알람이 울릴 때 소리 내기', () => { if (set.quiet) hush(); }, true), c('noPreview', '링크를 붙이면 미리보기 카드로 보이기', () => { draw(); if (open) pane(); }, true), c('noDup', '이미 저장한 링크면 스크랩할 때 알려 주기', () => { }, true), h('p', {}, '설정은 구글드라이브에 저장돼서 다른 기기에서도 같아요.')),
+    part('도움말', rows(getBtn(Get.guide, '사용 설명서'), go('스크랩하는 방법', howTo), go(Others, others), CONFIG.mail ? go('의견 보내기', feedback) : null)),
+    part('문서와 백업', rows(go('문서 불러오기', importPick), go('백업 파일 만들기', () => backup.save()), go('백업에서 되살리기', () => backup.pick()), go('마스터 비밀번호', masterBox), CONFIG.app && window.voiceKeys ? go('음성 메모 바로가기', () => window.voiceKeys()) : null)),
+    CONFIG.app ? h('p', { style: 'font-size:13.5px;margin:16px 0 0' }, '안드로이드 시험판 ' + CONFIG.app) : null, h('button', { className: 'lawful', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); notices(); } }, '오픈소스 저작권 안내'), maker(set.dark ? '-dark' : '')), [['닫기', null, 1]], 'opts');
 }
 // 맞춤법 자료를 내려받는다. 창을 닫아도 이어서 받고, 끝나면 알린다
 let spellBusy = false;

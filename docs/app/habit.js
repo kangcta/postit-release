@@ -153,7 +153,7 @@ function habitScreen({ h, svg, ib, box, sure, menu, palette, toast, emojiBox, wo
       dows.replaceChildren(chips(days, d => { days = d; draw(); }));
     }; draw();
     const r = await box(x ? '루틴 고치기' : '루틴 추가', h('div', { className: 'hForm' }, h('label', {}, '루틴 이름', name), h('label', {}, '이모티콘과 색'), look, h('label', {}, '하는 요일'), dows, h('label', { className: 'check' }, on, '알람 받기'), time, h('p', { className: 'tip' }, CONFIG.app ? '이미 체크한 날은 안 울려요. 앱을 닫아도 울려요.' : '이미 체크한 날은 안 울려요. 웹은 열려 있을 때만 울리고, PC용과 폰 앱은 닫아 두어도 울려요.')),
-      [['그만두기', null], [x ? '저장' : '추가', () => { const n = name.value.replace(/\s+/g, ' ').trim(); if (!n) { toast('루틴의 이름을 적어 주세요.'); name.focus(); return; } const a = on.checked ? time.value.slice(0, 5) : ''; if (on.checked && !Habit.time(a)) { toast('알람 시간을 골라 주세요.'); return; } return { name: n, icon, color, alarm: a, set: days }; }, 1]]); if (!r) return;
+      [['취소', null], [x ? '저장' : '추가', () => { const n = name.value.replace(/\s+/g, ' ').trim(); if (!n) { toast('루틴의 이름을 적어 주세요.'); name.focus(); return; } const a = on.checked ? time.value.slice(0, 5) : ''; if (on.checked && !Habit.time(a)) { toast('알람 시간을 골라 주세요.'); return; } return { name: n, icon, color, alarm: a, set: days }; }, 1]]); if (!r) return;
     if (x) { const y = get(x.id); if (y) save(y, r); return; }
     const id = Habit.id(), at = Math.max(0, ...list().map(y => y.at)) + 1; if (await save({ id, days: [[T(), r.set]], start: T(), alarm: '', at, done: new Set() }, r)) toast('루틴을 추가했어요.');
   }

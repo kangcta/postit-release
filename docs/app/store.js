@@ -68,6 +68,7 @@ class Store {
   prefs = {}; letters = {};   // letters: 그림과 PDF 속 글자(read.js)
   boxes = [];   // 서랍 { id, name, color, sort }, 보이는 차례대로. 둘보다 적으면 서랍을 안 쓰는 것이다
   waiting = new Map();   // 아직 저장 폴더에 못 적은 알람: ID → { was, now }
+  unused = () => false;   // 옵션에서 꺼 둔 기능의 문서인지(app.js). 목록에는 안 나오고 파일은 그대로다
   habits = []; habitMap = {}; habitWait = new Map();   // 루틴(habit.js), 드라이브에서 읽은 그대로, 아직 못 적은 것: 항목 → { now } (now가 null이면 지우기)
   onchange = () => { }; onstate = () => { }; token = null; ready = false;
   constructor(drive) { this.drive = drive; pend.length = 0; }
@@ -223,10 +224,14 @@ class Store {
     const all = { ...this.alarms }; for (const [id, w] of this.waiting) if (w.now) all[id] = w.now; else delete all[id];
     this.ringing = Object.entries(all).map(([id, v]) => Alarm.read(id, v)).filter(Boolean);
     for (const n of this.notes) n.alarm = null;
-    for (const a of this.ringing) if (a.todo == null) {   // 이름이 바뀐 문서도 찾을 수 있게 만든 시각을 먼저 본다
-      const same = a.born ? this.notes.filter(n => n.born === a.born) : [], n = same.length === 1 ? same[0] : (same.length ? same : this.notes).find(n => low(n.name) === low(a.name));
-      if (n && !n.alarm) n.alarm = a;
-    }
+    for (const a of this.ringing) if (a.todo == null) { const n = this.homeOf(a); if (n && !n.alarm) n.alarm = a; }
+  }
+  // 알람을 맞춘 문서. 이름이 바뀐 문서도 찾을 수 있게 만든 시각을 먼저 본다
+  homeOf(a) { const same = a.born ? this.notes.filter(n => n.born === a.born) : []; return same.length === 1 ? same[0] : (same.length ? same : this.notes).find(n => low(n.name) === low(a.name)); }
+  // 할일에 맞춘 알람의 할일과 문서(PC의 TodoOf). 구글에서 받은 것이 있으면 그것을, 없으면 문서의 글을 본다. 끝냈거나 없는 할일이면 null이고, 완료를 취소하면 다시 살아난다
+  todoOf(a) {
+    const home = this.homeOf(a), got = this.todoIn?.(a, home); if (got !== undefined) return got && !got.t.done ? { a, ...got } : null;
+    const t = home && !home.locked && TodoText.parse(home.text, []).todos.find(t => t.title === a.title); return t && !t.done ? { a, n: home, t } : null;
   }
   _put(id, now, force) { const w = this.waiting.get(id); this.waiting.set(id, { was: w ? w.was : this.alarms[id], now, force: force || w?.force }); }
   setAlarm(n, a) {   // a: { due, repeat, day }, 끄면 null
@@ -749,7 +754,7 @@ class Store {
   // 모든 서랍에서 보이기: 메모는 한 장이고, 어느 서랍을 보든 나온다
   every(n, on) { if (!n.id) return Promise.resolve(); const again = () => this.notes.forEach(x => this.dress(x)); return this.quick(() => { n.every = on; }, async () => { await this._color(n.name + '*every', on ? '1' : null); again(); }, again); }
   // 서랍 box를 볼 때 이 문서가 나오는지. '*'는 모두 보기. 할일, 음성 메모, 템플릿은 서랍이 함께 쓴다
-  inView(n, box) { const c = catOf(placeOf(n)); return box === '*' || n.every || n.todo || c === VoiceCat || topOf(c) === VoiceCat || c === TplCat || boxOf(c) === box; }
+  inView(n, box) { if (this.unused(n)) return false; const c = catOf(placeOf(n)); return box === '*' || n.every || n.todo || c === VoiceCat || topOf(c) === VoiceCat || c === TplCat || boxOf(c) === box; }
   catIcon(cat, name) { return this.run(async () => { await this._color(cat + '/*icon', name); this.changed(); }); }
   catColorSet(cat, c) { return this.run(async () => { await this._color(cat + '/', c); this.notes.forEach(x => this.dress(x)); this.changed(); }); }
 

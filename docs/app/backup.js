@@ -90,7 +90,7 @@ const Backup = (() => {
     return r;
   }
   // 루틴: 지금 없는 루틴과 체크만 더한다. 뺀 체크는 '0'으로 남아 있어 되살아나지 않는다
-  const lack = (s, pack) => Object.entries(pack.habits || {}).filter(([k, v]) => !(k in s.habitMap) && v.length < 2000 && (k.startsWith('h:') ? Habit.read(k.slice(2), v) : /^[\w-]+ \d{4}-\d\d-\d\d$/.test(k)) && !(k.startsWith('h:') && s.habitWait.has(k)));
+  const lack = (s, pack) => Object.entries(pack.habits || {}).filter(([k, v]) => !(k in s.habitMap) && v.length < 2000 && (k.startsWith('h:') ? Habit.read(k.slice(2), v) : /^[\w-]+ (\d{4}-\d\d-\d\d|u|v|n\d{4}-\d\d-\d\d \w+)$/.test(k)) && !(k.startsWith('h:') && s.habitWait.has(k)));
   const plan = (s, pack) => s.run(async () => { await s._scan(); return { ...compare(s, pack.items), habits: lack(s, pack).length }; });
 
   // ---- 되살리기 ---- o: { copies(바뀐 메모의 백업 내용도 넣기), say, stop }

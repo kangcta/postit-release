@@ -64,7 +64,8 @@ function habitScreen({ h, svg, ib, box, sure, menu, palette, toast, emojiBox, wo
   const plans = s => list().filter(x => Habit.plan(x, s)), left = () => { const l = plans(T()); return [l.filter(x => x.done.has(T())).length, l.length]; };
   const mText = m => `${m.slice(0, 4)}년 ${+m.slice(5)}월`, mAdd = (m, n) => { const d = new Date(Date.UTC(m.slice(0, 4), m.slice(5) - 1 + n, 1)); return d.toISOString().slice(0, 7); }, mLast = m => Habit.add(mAdd(m, 1) + '-01', -1), mNow = () => T().slice(0, 7);
   const first = () => list().reduce((a, x) => x.start < a ? x.start : a, T()).slice(0, 7), min = (a, b) => a < b ? a : b;
-  const nav = (m, go, low) => h('div', { className: 'hNav' }, ib('Left', '이전 달', () => go(mAdd(m, -1)), m <= low ? 'no' : ''), h('b', {}, mText(m)), ib('Right', '다음 달', () => go(mAdd(m, 1)), m >= mNow() ? 'no' : ''));
+  // 화살표는 늘 보인다. 시작하기 전 달과 앞으로 올 달도 넘겨 본다
+  const nav = (m, go) => h('div', { className: 'hNav' }, ib('Left', '이전 달', () => go(mAdd(m, -1))), h('b', {}, mText(m)), ib('Right', '다음 달', () => go(mAdd(m, 1))));
   // 달력의 칸. 왼쪽 메뉴의 달력처럼 일요일부터
   const cells = (m, one) => { const a = m + '-01', gap = Habit.dow(a) % 7, r = [...'일월화수목금토'].map((w, i) => h('small', { className: ['sun', , , , , , 'sat'][i] || '' }, w)); for (let i = 0; i < gap; i++) r.push(h('i', {})); for (let s = a; s <= mLast(m); s = Habit.add(s, 1)) r.push(one(s)); return r; };
   const dayCls = s => ({ 7: ' sun', 6: ' sat' })[Habit.dow(s)] || '';
@@ -92,8 +93,8 @@ function habitScreen({ h, svg, ib, box, sure, menu, palette, toast, emojiBox, wo
     };
     const p = day ? plans(day) : [], rest = day ? l.filter(x => day >= x.start && !p.includes(x)) : [];
     const line = x => { const k = x.done.has(day); return h('button', { type: 'button', style: tint(x), ariaPressed: String(k), onclick: () => check(x, day) }, h('i', { className: 'hTap' + (k ? ' yes' : '') }, k ? tick(15) : null), face(x), h('span', {}, x.name)); };
-    return [nav(m, v => { month = v; day = ''; redraw(); }, first()), h('div', { className: 'hCal' }, cells(m, one)),
-      day ? h('section', { className: 'hList' }, h('header', {}, h('b', {}, `${Habit.text(day, t)} ${dowName(day)}요일`), h('span', {}, p.length ? `${p.length}개 중 ${p.filter(x => x.done.has(day)).length}개` : '쉬는 날')), h('div', {}, p.map(line)), rest.length ? [h('small', {}, '쉬는 날인 루틴'), h('div', { className: 'rest' }, rest.map(line))] : null) : h('p', { className: 'hTip' }, '날짜를 누르면 그날 한 것이 나와요.'),
+    return [nav(m, v => { month = v; day = ''; redraw(); }), h('div', { className: 'hCal' }, cells(m, one)),
+      day ? h('section', { className: 'hList' }, h('header', {}, h('b', {}, `${Habit.text(day, t)} ${dowName(day)}요일`), h('span', {}, p.length ? `${p.length}개 중 ${p.filter(x => x.done.has(day)).length}개` : rest.length ? '쉬는 날' : '루틴을 시작하기 전')), h('div', {}, p.map(line)), rest.length ? [h('small', {}, '쉬는 날인 루틴'), h('div', { className: 'rest' }, rest.map(line))] : null) : h('p', { className: 'hTip' }, m > mNow() ? '아직 오지 않은 달이에요.' : '날짜를 누르면 그날 한 것이 나와요.'),
       h('p', { className: 'hTip left' }, `${+m.slice(5)}월에 한 횟수`), h('div', { className: 'hKeys' }, l.map(x => h('button', { type: 'button', style: tint(x), onclick: () => pick(x.id) }, h('u', {}), h('span', {}, x.name), h('b', {}, Habit.count(x, m + '-01', end)[1] + '번'))))];
   }
 
@@ -126,7 +127,7 @@ function habitScreen({ h, svg, ib, box, sure, menu, palette, toast, emojiBox, wo
     const cell1 = s => { const y = Habit.did(x, s), off = s < x.start || s > t; return h('button', { type: 'button', disabled: off, className: 'hDot' + dayCls(s) + (y ? ' yes' : !Habit.plan(x, s) && s <= t || !Habit.on(x, s) ? ' rest' : '') + (off ? ' far' : '') + (s === t ? ' now' : ''), ariaPressed: String(y), ariaLabel: `${Habit.text(s, t)} ${y ? '했어요' : '안 했어요'}`, onclick: () => check(x, s) }, +s.slice(8)); };
     const time = h('input', { type: 'time', value: x.alarm || '21:00', hidden: !x.alarm, ariaLabel: '알람 시간', onchange: e => { const v = e.target.value.slice(0, 5); if (Habit.time(v) && v !== x.alarm) save(x, { alarm: v }); } });
     return [head, h('div', { className: 'body hOne', style: c }, name(`${Habit.text(x.start, t)}부터 ${Habit.days(days)}`), h('div', { className: 'hThree' }, cell('지금 연속', run + Habit.unit(x)), cell(m === mNow() ? '이번 달' : +m.slice(5) + '월', `${k} / ${p}번`), cell('최고 연속', best + Habit.unit(x))),
-      nav(m, v => { paneMonth = v; pane(); }, x.start.slice(0, 7)), h('div', { className: 'hCal round' }, cells(m, cell1)), h('p', { className: 'hSay' }, '빠뜨린 날은 날짜를 눌러 체크할 수 있어요.'),
+      nav(m, v => { paneMonth = v; pane(); }), h('div', { className: 'hCal round' }, cells(m, cell1)), h('p', { className: 'hSay' }, '빠뜨린 날은 날짜를 눌러 체크할 수 있어요.'),
       h('div', { className: 'hSet' }, h('span', {}, '하는 요일'), chips(days, d => save(x, { set: d }))),
       h('div', { className: 'hSet' }, h('span', {}, '알람'), h('div', { className: 'hTime' }, time, h('small', {}, x.alarm ? '이미 체크한 날은 안 울려요' : '꺼져 있어요')), h('button', { type: 'button', className: 'hSwitch' + (x.alarm ? ' on' : ''), role: 'switch', ariaChecked: String(!!x.alarm), ariaLabel: '알람', onclick: () => save(x, { alarm: x.alarm ? '' : time.value.slice(0, 5) || '21:00' }) })))];
   }

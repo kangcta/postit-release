@@ -75,7 +75,7 @@ svg{width:20px;height:20px;fill:currentColor;flex:none;display:block}
 .mk{width:28px;height:28px;display:grid;place-items:center;border-radius:7px;flex:none}.mk:hover{background:#0002}
 .mk svg{width:18px;height:18px}.mk.star{color:#B87A00}.mk.ring{color:#D9423C}
 /* 중요 표시: 내용 위에 겹쳐 그려서 굵기를 바꿔도 글이 밀리지 않는다 */
-.card.imp{border-color:#D92D20}.row.imp{margin:3px 0;position:relative}.card.imp::after,.row.imp::after{content:"";position:absolute;z-index:1;inset:0;border:2px solid #D92D20;border-radius:7px;pointer-events:none}.row.imp::after{inset:0 0 -1px -8px;border-width:3px;border-radius:0}.row.imp.on{box-shadow:0 0 0 2.5px var(--blue),-3px 0 0 2.5px var(--blue)}
+.card.imp{border-color:#D92D20}.row.imp{margin:3px 0;position:relative}.card.imp::after,.row.imp::after{content:"";position:absolute;z-index:1;inset:0;border:3px solid #D92D20;border-radius:7px;pointer-events:none}.row.imp::after{inset:0 0 -1px -9px;border-width:4px;border-radius:0}.row.imp.on{box-shadow:0 0 0 2.5px var(--blue),-4px 0 0 2.5px var(--blue)}
 .row{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);border-left:5px solid;padding:10px 8px 10px 14px;cursor:pointer;min-height:64px}
 .row:hover{background:var(--hover)}.row .w{flex:1;display:grid}.row .t{font-weight:700}
 .row small{color:var(--dim);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row .when{flex:none}

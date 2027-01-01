@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>싱크메모 PC용 내려받기</title>
+<style>body{margin:0;background:#F4EFE3;color:#1D2B3A;font:18px/1.7 "Malgun Gothic","Apple SD Gothic Neo",sans-serif}main{max-width:620px;margin:0 auto;padding:48px 24px}h1{font-size:30px;line-height:1.35;margin:0 0 12px}a.b{display:inline-block;margin:16px 0 20px;padding:14px 26px;border-radius:12px;background:#1F4E79;color:#fff;font-weight:700;text-decoration:none}li{margin:10px 0}a{color:#1F4E79}</style></head>
+<body><main><h1>싱크메모 PC용 내려받기</h1><p id="say">아래 단추를 누르면 설치 파일이 바로 받아져요.</p>
+<a class="b" href="../ThyncMemo.exe">싱크메모 내려받기</a>
+<ol><li>받은 파일 <b>ThyncMemo.exe</b>를 두 번 누르세요. 크롬에서는 오른쪽 위에 받은 파일이 보여요.</li><li>파란 "PC 보호" 창이 뜨면 <b>추가 정보</b>를 누르고 <b>실행</b>을 누르세요.</li><li><b>시작하기</b>를 누르면 끝이에요.</li></ol>
+<p>그림으로 보는 설명은 <a href="https://kangcta.github.io/guide.html">사용 설명서</a>에 있어요.</p></main>
+<script>
+// 윈도우 PC에서 열면 바로 받기 시작하고, 휴대폰에서는 PC에서 열라고 알려 준다
+const say = document.getElementById('say');
+if (/Windows/.test(navigator.userAgent)) { say.textContent = '설치 파일을 받고 있어요. 받아지지 않으면 아래 단추를 누르세요.'; setTimeout(() => { location.href = '../ThyncMemo.exe'; }, 600); }
+else say.textContent = '윈도우 PC에 설치하는 프로그램이에요. PC에서 memo.officeapplab.com/pc 를 열면 설치 파일이 바로 받아져요.';
+</script></body></html>

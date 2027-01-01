@@ -32,6 +32,7 @@ svg{width:20px;height:20px;fill:currentColor;flex:none;display:block}
 .cat .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cat .d{width:8px;height:8px;border-radius:8px;flex:none}.cat .c{color:var(--dim);font-size:13px;min-width:14px;text-align:right}
 .lab{display:flex;align-items:center;justify-content:space-between;font-weight:700;padding:10px 4px 2px 10px;margin-top:8px;border-top:1px solid var(--line)}
+.lab.cats1{color:#6B4FB3}.dark .lab.cats1{color:#BBA2F5}
 .lab.tags1{color:#0B7285}.dark .lab.tags1{color:#12AFC4}   /* 태그 아이콘의 색. 밝은 바탕에서는 잘 읽히게 조금 진하게 */
 .days{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
 .days header{display:flex;align-items:center;font-weight:700}.days header b{flex:1;white-space:nowrap;text-align:left;padding-left:8px}

@@ -312,13 +312,13 @@ async function catToBox(c) {
 }
 // 문서의 글에 없는 말을 붙인 그림과 PDF의 글자에서 찾는다. 모두 있으면 처음 찾은 자리를 돌려준다
 let reader = null, hits = new Map();
-function inPics(n, words) { if (!reader) return null; const all = reader.all(n), z = words.map(Letters.flat); if (!all || !z.every(w => Letters.spot(all, w) >= 0)) return null; const t = reader.parts(n).find(t => reader.flat(t.at).includes(z[0])) || reader.parts(n).find(t => Letters.spot(reader.flat(t.at), z[0]) >= 0); return t && { ...t, n, say: Letters.near(reader.text(t.at), words[0]) }; }
-const hitLine = n => { const t = hits.get(n); return t ? h('button', { className: 'hit', type: 'button', title: '이 글자가 있는 자리로 가기', onclick: e => { e.stopPropagation(); if (picked(e, n)) return; if (chosen) return choose(n); goTo(t); } }, h('b', {}, Letters.kind(t.at) === 'pdf' ? 'PDF 속 글자' : '그림 속 글자'), ' ', h('span', { className: 'say' }, t.say)) : ''; };
+function inPics(n, words) { if (!reader) return null; const all = reader.all(n), z = words.map(Letters.flat); if (!all || !z.every(w => Letters.spot(all, w) >= 0)) return null; const t = reader.parts(n).find(t => reader.flat(t.at).includes(z[0])) || reader.parts(n).find(t => Letters.spot(reader.flat(t.at), z[0]) >= 0); return t && { ...t, n, many: reader.parts(n).filter(t => { const f = reader.flat(t.at); return f && z.every(w => Letters.spot(f, w) >= 0); }).length, say: Letters.near(reader.text(t.at), words[0]) }; }
+const hitLine = n => { const t = hits.get(n); return t ? h('button', { className: 'hit', type: 'button', title: '이 글자가 있는 자리로 가기', onclick: e => { e.stopPropagation(); if (picked(e, n)) return; if (chosen) return choose(n); goTo(t); } }, h('b', {}, (Letters.kind(t.at) === 'pdf' ? 'PDF 속 글자' : '그림 속 글자') + (t.many > 1 ? ` (${t.many}곳)` : '')), ' ', h('span', { className: 'say' }, t.say)) : ''; };
 function shown() {
   let l = store.notes.filter(inCat); const q = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const has = t => q.every(w => t.toLowerCase().includes(w));
   if (sel === '?trash') return store.bin.filter(t => has(t.from + '\n' + (Md.locked(t.text) ? '' : t.text)));
-  hits = new Map(); if (q.length) l = l.filter(n => { const t = (n.name + '\n' + seen(n)).toLowerCase(), no = q.filter(w => !t.includes(w)); if (!no.length) return true; const at = inPics(n, no); if (at) hits.set(n, at); return !!at; });
+  hits = new Map(); if (q.length) l = l.filter(n => { const t = (n.name + '\n' + seen(n)).toLowerCase(), no = q.filter(w => !t.includes(w)), at = inPics(n, no.length ? no : q); if (at) hits.set(n, at); return !no.length || !!at; });   // 글에 있는 말이어도 그림 속에 또 있으면 함께 알린다
   if (sel === '?alarm') return l.filter(n => n.alarm).sort((a, b) => Alarm.at(a.alarm) - Alarm.at(b.alarm));
   if (picks.length) l = l.filter(n => { const t = tagsOf(n).map(low); return picks.every(p => t.includes(low(p))); });
   if (day) l = l.filter(n => dayKey(n.born) === day);
@@ -506,7 +506,7 @@ function list() {
 let held = new Map(), fresh1 = new Map();
 const urls1 = new WeakMap(), urlsOf = n => { let k = urls1.get(n); if (k?.text !== n.text) urls1.set(n, k = { text: n.text, l: n.locked ? [] : [...Md.urls(n.text)] }); return k.l; };
 function tile(n) {
-  const at = placeOf(n), cat = catOf(at), hit = hits.get(n), a = n.alarm, look = [set.rows, sel === '?alarm', sortNow() === 1 || !!day, view(), boxed() && store.boxes, n.every, set.noPreview, n.locked ? 0 : set.rows ? lineOf(n.text, n.name) : nearText(n).length, new Date().toDateString(), chosen ? chosen.has(n) : null, open === n, n.name, at, store.colorOf(at, n.own), Paper.split(n.look)[0], cat && store.icon(cat), n.text, n.star, n.important, a && Alarm.put(Alarm.at(a)) + JSON.stringify(a), n.todo, n.locked, n.edited, n.born, hit?.at, hit?.say, ...docsOf(n).map(d => Md.look.docOf(d, d.label)), ...urlsOf(n).map(u => store.cards.get(u))];
+  const at = placeOf(n), cat = catOf(at), hit = hits.get(n), a = n.alarm, look = [set.rows, sel === '?alarm', sortNow() === 1 || !!day, view(), boxed() && store.boxes, n.every, set.noPreview, n.locked ? 0 : set.rows ? lineOf(n.text, n.name) : nearText(n).length, new Date().toDateString(), chosen ? chosen.has(n) : null, open === n, n.name, at, store.colorOf(at, n.own), Paper.split(n.look)[0], cat && store.icon(cat), n.text, n.star, n.important, a && Alarm.put(Alarm.at(a)) + JSON.stringify(a), n.todo, n.locked, n.edited, n.born, hit?.at, hit?.say, hit?.many, ...docsOf(n).map(d => Md.look.docOf(d, d.label)), ...urlsOf(n).map(u => store.cards.get(u))];
   let k = held.get(n); if (!k || k.look.length !== look.length || k.look.some((x, i) => x !== look[i])) k = { look, el: (set.rows ? row : card)(n) }; fresh1.set(n, k); return k.el;
 }
 // ---- 빠른보기: 문서에 든 이미지, 링크, 첨부파일을 모아 본다. 누르면 그것이 든 문서가 그 자리에서 열린다. 잠긴 문서는 열어 둔 동안에도 뺀다 ----

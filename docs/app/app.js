@@ -385,7 +385,7 @@ function days(down) {
   const head = h('header', {}, down ? h('b', {}, name) : h('button', { style: 'flex:1;display:flex;align-items:center;min-height:32px', title: set.days ? '달력 접기' : '달력 펼치기', onclick: () => { set.days = !set.days; keep(); side(); }, html: svg(set.days ? 'Down' : 'Right', 14) + `<b>${name}</b>` }), full ? [ib('Left', '이전 달', go(-1)), ib('Right', '다음 달', go(1))] : null);
   if (!full) return h('div', { className: 'days' }, head);
   const g = h('div', { className: 'grid7' }, [...'일월화수목금토'].map((d, i) => h('span', { className: ['sun', , , , , , 'sat'][i] || '' }, d)));
-  for (let i = 0; i < 42; i++) { const d = new Date(y, m, 1 - first.getDay() + i), k = dayKey(d); if (i > 27 && i % 7 === 0 && d.getMonth() !== m) break; g.append(h('button', { className: [d.getMonth() !== m && 'out', ['sun', , , , , , 'sat'][d.getDay()], has.has(k) && 'has', k === now && 'now', k === day && 'sel'].filter(Boolean).join(' '), ariaLabel: `${d.getMonth() + 1}월 ${d.getDate()}일`, onclick: () => { uncover(); day = day === k ? null : k; dayDown = false; if (sel === '?trash' || sel === '?alarm') sel = '*'; draw(); if (down) document.querySelector('.list').scrollTop = 0; } }, d.getDate())); }
+  for (let i = 0; i < 42; i++) { const d = new Date(y, m, 1 - first.getDay() + i), k = dayKey(d); if (i > 27 && i % 7 === 0 && d.getMonth() !== m) break; g.append(h('button', { className: [d.getMonth() !== m && 'out', ['sun', , , , , , 'sat'][d.getDay()], has.has(k) && 'has', k === now && 'now', k === day && 'sel'].filter(Boolean).join(' '), ariaLabel: `${d.getMonth() + 1}월 ${d.getDate()}일`, onclick: () => { uncover(); day = day === k ? null : k; dayDown = false; if (sel === '?trash' || sel === '?alarm' || sel === '?habit') { const was = sel; sel = '*'; if (was === '?habit') { habits.who = null; if (!open) pane(); } } draw(); if (down) document.querySelector('.list').scrollTop = 0; } }, d.getDate())); }
   return h('div', { className: 'days' + (down ? ' down' : '') }, head, g);
 }
 // ---- 끌어서 옮기기: 문서를 카테고리나 휴지통으로, 휴지통의 문서를 카테고리로, 카테고리를 다른 자리나 다른 카테고리 안으로 ----
@@ -476,7 +476,7 @@ function main() {
   const trash = sel === '?trash', name = sel === '*' ? '전체' : sel === '' ? '미분류' : trash ? '휴지통' : sel === '?alarm' ? '알람' : sel === '?look' ? '빠른보기' : sel === '?tasks' ? 'Google Tasks' : sel.startsWith(TagKey) ? '#' + sel.slice(2) : plainOf(sel), bx = view() !== '*' && boxAt(view());
   const top = chosen ? pickBar() : h('header', { className: 'top' }, menuBack, h('h1', {}, bx && !trash && sel !== TplCat && sel !== '?tasks' && sel !== VoiceCat ? h('span', { className: 'boxHead', style: 'color:' + boxInk(bx) }, bx.name, h('i', {}, ' · ')) : null, name),
     trash ? store.bin.length ? h('button', { className: 'pill', onclick: async () => { if (await sure(`휴지통의 문서 ${store.bin.length}개를 모두 비울까요?`, '비운 문서는 구글드라이브의 휴지통에 30일 동안 남아 있어요.', '비우기')) work(() => store.purge(store.bin), '비우는 중'); } }, '비우기') : null
-      : [sel === '?alarm' ? null : dayBtn(), ib('Sort', '정렬', e => menu(e, ['최근 수정순', '최근 작성순', '제목 가나다순'].map((t, i) => [(sortNow() === i ? '✓ ' : '') + t, () => sortTo(i)]))), sel === '?look' ? null : ib(set.rows ? 'Grid' : 'Bullets', set.rows ? '미리보기로 보기' : '제목으로 보기', () => { set.rows = !set.rows; keep(); main(); })],
+      : [...sel === '?alarm' ? [] : [dayBtn(), ib('Sort', '정렬', e => menu(e, ['최근 수정순', '최근 작성순', '제목 가나다순'].map((t, i) => [(sortNow() === i ? '✓ ' : '') + t, () => sortTo(i)])))], sel === '?look' ? null : ib(set.rows ? 'Grid' : 'Bullets', set.rows ? '미리보기로 보기' : '제목으로 보기', () => { set.rows = !set.rows; keep(); main(); })],
     sideBtn);
   const tags = new Map(); if (!trash && sel !== '?alarm' && sel !== '?look') for (const n of store.notes.filter(inCat)) for (const t of tagsOf(n)) { const k = low(t); tags.has(k) ? tags.get(k)[1]++ : tags.set(k, [t, 1]); }
   const voices = sel === VoiceCat ? store.notes.filter(voiceLoose) : [];
@@ -713,7 +713,7 @@ async function importFiles(list) {
     return true;
   }, '불러오는 중');
   if (made.length) { sel = '*'; picks = []; query = ''; day = null; } draw(); if (lost) bad.push(`보낸 파일에 그림이나 첨부파일 ${lost}개가 빠져 있어요.`);
-  if (bad.length) await sure('문서 불러오기', bad.join('\n\n'), '확인'); if (made.length) toast(made.length > 1 ? `문서 ${made.length}개를 불러왔어요.` : '문서를 불러왔어요.', '열기', () => show(made[0]));
+  if (bad.length) await sure('문서 불러오기', bad.join('\n\n'), '확인'); if (made.length) toast(made.length > 1 ? `문서 ${made.length}개를 불러왔어요.` : '문서를 불러왔어요.', '열기', () => { document.querySelector('.veil:has(>.opts)')?.remove(); show(made[0]); });
 }
 // 연 문서 윗줄의 자물쇠(PC용과 같다). 열린 자물쇠를 누르면 잠기고, 닫힌 자물쇠를 누르면 카드에서처럼 잠금을 없앤다. 폰 크기에서는 제목이 잘려서 보통 문서의 것은 점 세 개 메뉴에 둔다(style.css의 .latch)
 const latch = n => n.todo ? null : n.key ? ib('LockOpen', '지금 다시 잠그기', () => shutNow(n)) : n.locked ? ib('LockClosed', '잠금 없애기', () => unlockNote(n)) : ib('LockOpen', '문서 잠그기', () => lockNote(n), 'latch');
@@ -1304,14 +1304,14 @@ function options() {
   // 끄면 메뉴, 목록, 위젯에서 빠지고 알람도 쉰다. 기록은 건드리지 않는다
   const use = (k, t, icon, col) => h('div', { className: 'use1', role: 'radiogroup', ariaLabel: t }, h('b', {}, h('span', { html: svg(icon), style: 'color:' + col }), t), h('span', { className: 'pick2' }, [[false, '사용함'], [true, '사용 안 함']].map(([v, w]) => h('label', { className: 'check' }, h('input', { type: 'radio', name: k, checked: set[k] === v, onchange: () => {
     set[k] = v; keep(); if (v && k === 'noTasks' && open && store.unused(open)) close(false); if (v && k === 'noHabits') habits.who = null; store.changed(); if (!v && k === 'noTasks') tasks?.tick(); } }), w))));
-  const go = (t, f) => h('button', { className: 'btn', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); f(); } }, t), part = (t, ...l) => h('section', {}, h('h3', {}, t), l), rows = (...l) => h('div', { className: 'chips' }, l);
+  const go = (t, f) => h('button', { className: 'btn', type: 'button', onclick: () => f() }, t)   /* 옵션은 그대로 두고 그 위에 연다. 닫으면 보던 자리로 돌아온다(사용자가 알려 줌) */, part = (t, ...l) => h('section', {}, h('h3', {}, t), l), rows = (...l) => h('div', { className: 'chips' }, l);
   box('옵션', h('div', {}, who,
     part('사용할 기능', use('noTasks', 'Google Tasks', 'Task', 'var(--sat)'), use('noHabits', '루틴', 'Habit', 'var(--teal)'), h('p', {}, "'사용 안 함'을 고르면 메뉴에서 안 보이고 알람도 쉬어요. 기록은 그대로 남아서, 다시 '사용함'으로 바꾸면 이어서 쓸 수 있어요.")),
     part('화면과 편집', c('dark', '블랙모드', () => { theme(); document.querySelector('.sun').innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); document.querySelector('.maker').replaceWith(maker(set.dark ? '-dark' : '')); }), c('raw', '마크다운 문법으로 편집하기 (저장은 항상 .md로 됩니다.)', () => { if (open) pane(); }), spells),
     part('알람과 링크', c('quiet', '알람이 울릴 때 소리 내기', () => { if (set.quiet) hush(); }, true), c('noPreview', '링크를 붙이면 미리보기 카드로 보이기', () => { draw(); if (open) pane(); }, true), c('noDup', '이미 저장한 링크면 스크랩할 때 알려 주기', () => { }, true), h('p', {}, '설정은 구글드라이브에 저장돼서 다른 기기에서도 같아요.')),
     part('도움말', rows(getBtn(Get.guide, '사용 설명서'), go('스크랩하는 방법', howTo), go(Others, others), CONFIG.mail ? go('의견 보내기', feedback) : null)),
     part('문서와 백업', rows(go('문서 불러오기', importPick), go('백업 파일 만들기', () => backup.save()), go('백업에서 되살리기', () => backup.pick()), go('마스터 비밀번호', masterBox), CONFIG.app && window.voiceKeys ? go('음성 메모 바로가기', () => window.voiceKeys()) : null)),
-    CONFIG.app ? h('p', { style: 'font-size:13.5px;margin:16px 0 0' }, '안드로이드 시험판 ' + CONFIG.app) : null, h('button', { className: 'lawful', type: 'button', onclick: e => { e.currentTarget.closest('.veil').remove(); notices(); } }, '오픈소스 저작권 안내'), maker(set.dark ? '-dark' : '')), [['닫기', null, 1]], 'opts');
+    CONFIG.app ? h('p', { style: 'font-size:13.5px;margin:16px 0 0' }, '안드로이드 시험판 ' + CONFIG.app) : null, h('button', { className: 'lawful', type: 'button', onclick: notices }, '오픈소스 저작권 안내'), maker(set.dark ? '-dark' : '')), [['닫기', null, 1]], 'opts');
 }
 // 맞춤법 자료를 내려받는다. 창을 닫아도 이어서 받고, 끝나면 알린다
 let spellBusy = false;

@@ -44,7 +44,7 @@ svg{width:20px;height:20px;fill:currentColor;flex:none;display:block}
 .grid7 .has{font-weight:700}.grid7 .has::after{content:"";position:absolute;left:50%;bottom:1px;width:4px;height:4px;margin-left:-2px;border-radius:4px;background:var(--teal)}
 .grid7 .now{box-shadow:inset 0 0 0 1.5px var(--teal)}.grid7 .sel{background:var(--teal);color:#fff}
 .main{background:var(--main);border:1px solid var(--line);border-bottom:0;display:flex;flex-direction:column;overflow:hidden}
-.top{display:flex;align-items:center;gap:8px;padding:12px 16px 8px}
+.top{display:flex;align-items:center;gap:8px;padding:12px 16px 8px;min-height:62px}
 .top h1{font-size:20px;line-height:1.3;margin:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bar{display:flex;align-items:flex-start;flex-wrap:wrap;gap:0 6px;padding:0 16px 8px}
 .pills{flex:1 1 0;display:flex;flex-wrap:wrap;gap:6px;height:31px;overflow:hidden}.pills>*{height:31px}.moreTags{flex:none;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;order:1;height:31px;padding:0 8px;border-radius:8px;font-size:13.5px;color:var(--dim)}.moreTags:hover{background:var(--hover)}
@@ -266,7 +266,7 @@ input[type=checkbox]{appearance:none;-webkit-appearance:none;width:20px;height:2
   .me1{display:flex;align-items:center;gap:12px;padding:12px;margin:0 0 12px;border:1px solid var(--line);border-radius:12px}.me1 div{flex:1}.me1 b,.me1 small{display:block;overflow-wrap:anywhere}.me1 small{color:var(--dim)}.me1 .btn{flex:none}
   .dayBtn{display:grid!important}
   .days.down{display:block;margin:0 12px 8px;padding:6px 8px 8px;border:1px solid var(--line);border-radius:12px}.days.down header .ib{width:44px;height:40px}.days.down .grid7{font-size:15px}.days.down .grid7 button{height:40px}.days.down .grid7 .has::after{bottom:4px}
-  .main{grid-row:1;border:0}.menuBtn{display:grid!important}.rail .who1{display:none}.top{padding:8px 10px 6px 14px}.pickBar{padding-left:6px}.bar{padding:0 12px 8px}.find{margin:0 12px 8px}
+  .main{grid-row:1;border:0}.menuBtn{display:grid!important}.rail .who1{display:none}.top{padding:8px 10px 6px 14px;min-height:56px}.pickBar{padding-left:6px}.bar{padding:0 12px 8px}.find{margin:0 12px 8px}
   .list{padding:4px 12px 20px}.list.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.card{height:190px}
   .pics1{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.row .when{display:none}.foldBtn{display:none!important}.toast,.newer{bottom:76px}body:has(.newer) .toast{bottom:142px}body:has(.long1) .toast{bottom:auto}
   .pane,.noside .pane{width:100%;box-shadow:none}.grip,.grip2,.latch{display:none!important}
@@ -409,9 +409,12 @@ textarea.raw.ruled{line-height:var(--row);background:var(--rule) 0 14px/auto loc
 @media(max-width:599px){.hTop{gap:6px}.hAdd span{display:none}.hTop .ib{width:34px;height:40px;margin-right:-6px}.hDows{gap:4px}.hDows button{width:34px;height:34px}.hSet>span{width:60px}.hOne{padding-left:16px!important;padding-right:16px!important}.hCards{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}.hBody{padding:8px 10px 4px}.hStamp{width:50px;height:50px}.hChain{padding:4px 8px 8px}.hCal{gap:4px}.hDay{min-height:52px}}
 /* 옵션. 폰에서는 떠 있는 창이 아니라 화면 전체로 열린다(사용자 결정) */
 .opts p,.opts label{word-break:keep-all}input[type=radio]{accent-color:var(--blue)}.optBack{display:none}.opts section{margin-top:20px}.opts h3{margin:0 0 4px;font-size:16px}.opts section>p{font-size:14px;margin:4px 0 0}.use1{display:flex;align-items:center;flex-wrap:wrap;column-gap:16px}.use1 b span{display:grid}.pick2{display:flex;gap:16px}.use1 b{display:flex;align-items:center;gap:8px;white-space:nowrap;flex:none;min-width:8.6em;font-weight:400;font-size:15px}.use1 .check{margin:0;flex:none;white-space:nowrap}.opts .check input[type=radio]{width:20px;height:20px;flex:none;margin:0;padding:0}
+/* 다른 창을 여는 것은 어느 화면에서나 줄 목록으로(사용자가 펼친 폴드의 단추 모양이 옛것이라고 알려 줌) */
+.opts .chips{display:block;margin-top:0}.opts .chips .btn{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:52px;padding:8px 2px;border-radius:0;background:none;border-bottom:1px solid var(--line);text-align:left}.opts .chips .btn::after{content:"";width:8px;height:8px;margin-right:6px;border:solid var(--dim);border-width:2px 2px 0 0;transform:rotate(45deg)}
+@media(hover:hover){.opts .chips .btn:hover{background:#8882}}
 @media(max-width:599px){
   .veil:has(>.opts){padding:0;display:block;background:var(--main)}.opts{width:100%;min-height:100%;border-radius:0;box-shadow:none;padding:0 18px 28px}.opts>.acts{display:none}.opts>h2{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:6px;margin:0 -18px 12px;padding:8px 10px;background:var(--main);border-bottom:1px solid var(--line)}.optBack{display:grid;width:44px;height:44px}
-  .opts section{margin-top:26px}.opts .check{min-height:48px;margin:0}.opts .chips{display:block;margin-top:0}.opts .chips .btn{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:52px;padding:8px 2px;border-radius:0;background:none;border-bottom:1px solid var(--line);text-align:left}.opts .chips .btn::after{content:"";width:8px;height:8px;margin-right:6px;border:solid var(--dim);border-width:2px 2px 0 0;transform:rotate(45deg)}
+  .opts section{margin-top:26px}.opts .check{min-height:48px;margin:0}
   .opts .me1{flex-wrap:wrap}.opts .me1 div{flex:1 1 auto;max-width:calc(100% - 38px)}.opts .me1 b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.opts .me1 .btn{margin-left:auto}
 }
 /* 좁은 목록의 줄: 제목이 먼저다. 날짜 칸은 접고(알람은 제목 아래에), 켜진 표시만 오른쪽 끝의 같은 자리에 둔다. 나머지는 마우스를 올리면 그 왼쪽에 나온다 */

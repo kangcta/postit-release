@@ -9,8 +9,26 @@ const Letters = {
   // 빈칸은 잘못 읽기 쉬워서 빼고 견준다
   flat: s => s.normalize('NFC').toLowerCase().replace(/\s+/g, ''),
   tidy(s, most) { const had = new Set(); return s.normalize('NFC').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f\ufffd]/g, ' ').replace(/[\uff01-\uff5e]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(l => l && !had.has(l) && had.add(l)).join('\n').slice(0, most); },
+  // 닮은 모양이라 잘못 읽기 쉬운 첫소리, 가운뎃소리, 끝소리(붙여넣기를 푿여넣기로). PC용 Letters.Twins와 같게 둔다
+  twins: [
+    ['ㄱㅋ ㄱㄲ ㄷㅌ ㄷㄸ ㅂㅍ ㅂㅁ ㅂㅃ ㅍㅁ ㅅㅆ ㅅㅈ ㅅㅊ ㅈㅊ ㅈㅉ ㅊㅆ ㅇㅎ ㅇㅁ', 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'],
+    ['ㅜㅡ ㅜㅠ ㅗㅛ ㅏㅑ ㅓㅕ ㅐㅔ ㅐㅒ ㅔㅖ ㅐㅓ ㅝㅟ', 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ'],
+    ['ㄷㅌ ㄷㄹ ㅌㄹ ㅅㅈ ㅅㅊ ㅅㅆ ㅈㅊ ㅁㅇ ㄱㅋ ㄱㄲ ㅂㅍ ㅂㅁ', ' ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ']
+  ].map(([l, all]) => new Set(l.split(' ').flatMap(([a, b]) => [all.indexOf(a) * 32 + all.indexOf(b), all.indexOf(b) * 32 + all.indexOf(a)]))),
+  // 두 글자가 몇 군데 다른지. 닮지 않은 데가 있으면 9
+  apart(a, b) {
+    if (a === b) return 0; a -= 0xac00; b -= 0xac00; if (a < 0 || b < 0 || a > 11171 || b > 11171) return 9;
+    const one = (k, x, y) => x === y ? 0 : Letters.twins[k].has(x * 32 + y) ? 1 : 9; return one(0, Math.floor(a / 588), Math.floor(b / 588)) + one(1, Math.floor(a % 588 / 28), Math.floor(b % 588 / 28)) + one(2, a % 28, b % 28);
+  },
+  // 빈칸을 뺀 글에서 찾은 자리, 없으면 -1. 그대로 있는 것이 먼저이고, 없으면 닮은 글자로 잘못 읽은 것을 찾는다. 한글이 세 글자면 한 군데, 네 글자부터 두 군데까지. 짧은 말은 엉뚱한 것이 나와서 그대로만
+  spot(flat, w) {
+    const i = flat.indexOf(w); if (i >= 0 || !flat) return i; const n = (w.match(/[가-힣]/g) || []).length, most = n < 3 ? 0 : n < 4 ? 1 : 2, L = w.length, c = Array.from({ length: L }, (_, k) => w.charCodeAt(k)); if (!most) return -1;
+    for (let s = 0; s + L <= flat.length; s++) { let off = 0; for (let k = 0; k < L && off <= most; k++) { const x = flat.charCodeAt(s + k); if (x !== c[k]) off += Letters.apart(x, c[k]); } if (off <= most) return s; }
+    return -1;
+  },
   // 찾은 말의 앞뒤를 한 줄로. 못 찾으면 ''
   near(text, w) {
+    const f = Letters.flat(w), z = Letters.flat(text); if (!z.includes(f)) { const s = Letters.spot(z, f); if (s < 0) return ''; let k = 0, i = 0; while (i < text.length && (/\s/.test(text[i]) || k++ < s)) i++; w = ''; for (let j = i, left = f.length; j < text.length && left; j++) if (!/\s/.test(text[j])) { w += text[j]; left--; } }
     const m = new RegExp([...w.normalize('NFC').replace(/\s+/g, '')].map(c => c.replace(/[.*+?^${}()|[\]\\\/-]/g, '\\$&')).join('\\s*'), 'iu').exec(text); if (!m) return '';
     const a = Math.max(0, m.index - 16), b = m.index + m[0].length + 44; return (a ? '…' : '') + text.slice(a, b).replace(/\s+/g, ' ').trim() + (b < text.length ? '…' : '');
   }

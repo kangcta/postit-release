@@ -62,7 +62,7 @@ const Backup = (() => {
       if (!x.name.startsWith(Top)) continue; const n = x.name.slice(Top.length), cut = n.indexOf('/'), cat = cut < 0 ? '' : n.slice(0, cut), file = n.slice(cut + 1); if (file.includes('/') || cat && !catOk(cat)) continue;
       if (cat && !cats.some(c => low(c) === low(cat))) cats.push(cat); if (!/\.md$/i.test(file)) continue; const leaf = file.slice(0, -3); if (!safe(leaf) || x.size > MostText) { bad++; continue; }
       const text = Send.decode(new Uint8Array(await (await x.get(MostText)).arrayBuffer())); if (!text.trim()) continue; const name = join(cat, leaf), c = colors[name];
-      items.push({ name, text, born: born[name] || null, time: times[name], link: tasks[born[name]] || null, color: c === 'cat' || COLORS.some(k => k[0] === c) ? c : null, star: parseInt(colors[name + '*star']) || 0 });
+      items.push({ name, text, born: born[name] || null, time: times[name], link: tasks[born[name]] || null, color: c === 'cat' || COLORS.some(k => k[0] === c) ? c : null, star: parseInt(colors[name + '*star']) || 0, look: Paper.join(...Paper.split(colors[name + '*look'])), important: !!colors[name + '*important'] });
     }
     const at = Array.isArray(order) ? order.map(c => low(String(c))) : [], rank = c => { const i = at.indexOf(low(c)); return i < 0 ? 1e9 : i; }; cats.sort((a, b) => rank(a) - rank(b));
     return { info, items, cats, bad, colors, alarms, locks, past: async n => { const l = await data(Top + Names.history + '/' + n + '.json', []); return Array.isArray(l) ? l.filter(o => typeof o?.Text === 'string' && typeof o.Time === 'string').map(o => ({ Text: o.Text, Time: o.Time })) : []; }, file: (d, n) => all.get(low(`${Top}${d}/${n}`)) || twin(d) && all.get(low(`${Top}${twin(d)}/${n}`)) || null };
@@ -114,8 +114,8 @@ const Backup = (() => {
       // 3. 글보다 먼저 적어서, 화면에 나올 때 색과 날짜가 맞아 있게 한다
       s.bornMap = await s.edit(Names.born, d => { for (const i of list) d[i.to] = i.at; });
       s.colors = await s.edit(Names.color, d => {
-        for (const c of fresh) for (const k of [c + '/', c + '/*icon']) if (pack.colors[k] && !d[k]) d[k] = pack.colors[k]; for (const i of list) { delete d[i.to]; delete d[i.to + '*star']; if (i.color) d[i.to] = i.color; }
-        let top = Math.max(0, ...Object.entries(d).filter(([k]) => k.endsWith('*star')).map(([, v]) => +v || 0)); for (const i of list.filter(i => i.star > 0 && isAdd.has(i)).sort((a, b) => a.star - b.star)) d[i.to + '*star'] = String(++top);
+        for (const c of fresh) for (const k of [c + '/', c + '/*icon']) if (pack.colors[k] && !d[k]) d[k] = pack.colors[k]; for (const i of list) { delete d[i.to]; delete d[i.to + '*star']; delete d[i.to + '*look']; delete d[i.to + '*important']; if (i.color) d[i.to] = i.color; if (i.look) d[i.to + '*look'] = i.look; }
+        let top = Math.max(0, ...Object.entries(d).filter(([k]) => k.endsWith('*star')).map(([, v]) => +v || 0)); for (const i of list.filter(i => i.star > 0 && isAdd.has(i)).sort((a, b) => a.star - b.star)) d[i.to + '*star'] = String(++top); for (const i of list) if (i.important && isAdd.has(i)) d[i.to + '*important'] = '1';
       });
       const links = list.filter(i => i.link && i.at === i.born); if (links.length) s.tasks = await s.edit(Names.tasks, d => { for (const i of links) d[i.at] ??= i.link; });
       // 알람: 다시 넣은 메모의 것만. 이미 지난 한 번짜리는 넣지 않고, 반복하는 것은 다음 차례로 맞춘다

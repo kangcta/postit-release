@@ -121,7 +121,7 @@ class Store {
     for (const n of old.values()) if (!n.dead && (n.text !== n.base || n.fresh)) { n.id = null; n.base = null; next.push(n); }
     for (const n of this.notes) if (!n.id && !n.dead && !next.includes(n)) next.push(n);
     this.notes = next; this._flux(); for (const n of [...this.notes]) await this._reopen(n);
-    this.bin = gone.map(([p, i]) => { const leaf = leafOf(p).slice(0, -3), [from, color, born] = (this.trashInfo[leaf] || leaf).split('\n'); return { leaf, from, color: color || null, born: born || null, text: this.texts.get(i.id).text, item: i, path: p }; }).sort((a, b) => a.item.modifiedTime < b.item.modifiedTime ? 1 : -1); this._flux();
+    this.bin = gone.map(([p, i]) => { const leaf = leafOf(p).slice(0, -3), [from, color, born, look] = (this.trashInfo[leaf] || leaf).split('\n'); return { leaf, from, color: color || null, born: born || null, look: look || null, text: this.texts.get(i.id).text, item: i, path: p }; }).sort((a, b) => a.item.modifiedTime < b.item.modifiedTime ? 1 : -1); this._flux();
     this.token = token; this.ready = true; this.changed(); this.findCards();
   }
   // ---- 처음 쓰는 사람 ----
@@ -175,7 +175,7 @@ class Store {
   }
   // 색과 별표를 문서에 입힌다
   dress(n) {
-    n.own = this.colors[n.name]; n.star = +this.colors[n.name + '*star'] || 0; n.todo = n.born in this.tasks;
+    n.own = this.colors[n.name]; n.star = +this.colors[n.name + '*star'] || 0; n.look = this.colors[n.name + '*look'] || null; n.important = !!this.colors[n.name + '*important']; n.todo = n.born in this.tasks;
     n.locked = Md.locked(n.text);
     return n;
   }
@@ -280,6 +280,19 @@ class Store {
     this.notes.push(n); this.changed(); return n;
   }
 
+  // 기본 템플릿을 폴더마다 한 번만 넣는다. 색상 파일의 표시가 없으면 제 이름표를 적고, 잠시 뒤에도 제 것이 남아 있을 때만 넣는다(여러 기기가 같은 때 열어도 하나만). 규칙은 docs-format.md
+  // mem: 이 기기가 기억하는 것 { get, set }. 끝났으면 true
+  async starters(mem, wait = 4000) {
+    let my = mem.get(); const now = this.colors[StartKey]; if (now && (my.done || now !== my.tag)) { if (!my.done) mem.set({ tag: now, done: true }); return true; }
+    if (!now) { if (!my.tag) mem.set(my = { tag: crypto.randomUUID().replace(/-/g, '').slice(0, 12) }); await this.run(async () => { this.colors = await this.edit(Names.color, d => { d[StartKey] ||= my.tag; }); }); if (my.done) return true; }
+    await new Promise(k => setTimeout(k, wait));
+    return this.run(async () => {
+      this.colors = await this.edit(Names.color, () => { }); if (!this.colors[StartKey]) return false; if (this.colors[StartKey] !== my.tag) { mem.set({ tag: this.colors[StartKey], done: true }); return true; }
+      mem.set({ ...my, done: true }); await this.dirId(TplCat); if (!this.cats.includes(TplCat)) { this.cats.push(TplCat); await this._order(); }
+      const made = Starters.filter(([name]) => { const at = low(join(TplCat, name)); return !this.notes.some(n => low(n.name) === at) && !this.bin.some(t => low(t.from) === at); }).map(([name, born, text]) => { const n = this.create(TplCat, text, name); n.born = born; return n; });
+      for (const n of made) await this._save(n); this.changed(); return true;
+    });
+  }
   save(n) { return this.run(() => this._save(n)); }
   async _save(n) {
     await this._seal(n); if (n.dead || n.text === n.base || n.todo) return;
@@ -299,7 +312,7 @@ class Store {
       const temp = Temp.test(leafOf(n.name)), t = temp && Md.title(text);
       const name = this.free(t ? join(catOf(n.name), t) : n.name, n.name); n.name = name;
       await this.edit(Names.born, d => { d[name] = n.born; });   // 만든 시각과 색을 먼저 적어, PC에 뜰 때 맞아 있게 한다
-      if (n.own) await this._color(name, n.own);
+      if (n.own || n.look) await this._paint(name, n);
       const i = await this.write(name + '.md', text, 'text/markdown'); n.id = i.id; n.md5 = i.md5Checksum; n.edited = i.modifiedTime;
     } else {
       if (n.base != null && !n.kept) { await this.keep(n.name, n.base, n.edited); n.kept = true; }
@@ -344,14 +357,14 @@ class Store {
   }
   async _rename(n, want) {
     const old = n.name, name = this.free(want, old); if (name === old) return;
-    const own = n.own, star = n.star;
+    const { own, star, look, important } = n;
     await this.shift(old + '.md', name + '.md'); n.name = name;
     if (n.key) n.plain = Md.fixLinks(n.plain, catOf(name));
     if (catOf(old) !== catOf(name) && !n.locked) {
       const t = Md.fixLinks(n.text, catOf(name)); if (t !== n.text) { n.text = n.base = t; const i = await this.write(name + '.md', t, 'text/markdown'); n.md5 = i.md5Checksum; }
     }
     await this.all(this.shift(`${Names.history}/${old}.json`, `${Names.history}/${name}.json`), this.edit(Names.born, d => { d[name] = d[old] || n.born; delete d[old]; }).then(d => { this.bornMap = d; }),
-      (own || star) && this.edit(Names.color, d => { if (own) d[name] = own; if (star) d[name + '*star'] = String(star); delete d[old]; delete d[old + '*star']; }).then(d => { this.colors = d; }));
+      (own || star || look || important) && this.edit(Names.color, d => { if (own) d[name] = own; if (star) d[name + '*star'] = String(star); if (look) d[name + '*look'] = look; if (important) d[name + '*important'] = '1'; for (const k of ['', '*star', '*look', '*important']) delete d[old + k]; }).then(d => { this.colors = d; }));
     this.dress(n); this.changed();
   }
   move(n, cat) {
@@ -371,6 +384,12 @@ class Store {
     const again = () => this.notes.forEach(x => this.dress(x));
     return this.quick(() => { n.own = c || undefined; }, async () => { if (!n.id) { n.own = c; this.colors[n.name] = c; } else await this._color(n.name, c); again(); }, again);
   }
+  // 꾸미기(종이와 장식): 색상 파일의 "문서 이름*look". 아무것도 안 골랐으면 줄을 지운다
+  look(n, v) {
+    const again = () => this.notes.forEach(x => this.dress(x));
+    return this.quick(() => { n.look = v || null; }, async () => { const v = n.look, k = n.name + '*look'; if (!n.id) { if (v) this.colors[k] = v; else delete this.colors[k]; } else await this._color(k, v); again(); }, again);
+  }
+  async _paint(name, n) { this.colors = await this.edit(Names.color, d => { if (n.own) d[name] = n.own; if (n.look) d[name + '*look'] = n.look; }); }
   async _color(key, c) { this.colors = await this.edit(Names.color, d => { if (c) d[key] = c; else delete d[key]; }); }
   star(some, on) {   // 문서 하나나 여럿. on이 없으면 지금과 반대로
     const l = [].concat(some).filter(n => n.id); if (!l.length) return; on ??= !l[0].star; const go = l.filter(n => !!n.star !== on); if (!go.length) return; const again = () => this.notes.forEach(x => this.dress(x));
@@ -378,6 +397,12 @@ class Store {
       const list = this.notes.filter(x => x.star && !go.includes(x)).sort((a, b) => a.star - b.star); if (on) list.push(...go);
       this.colors = await this.edit(Names.color, d => { for (const k of Object.keys(d)) if (k.endsWith('*star')) delete d[k]; list.forEach((x, i) => d[x.name + '*star'] = String(i + 1)); }); again();
     }, again);
+  }
+
+  // 중요 표시: 붉은 테두리. 별과 달리 차례는 바꾸지 않는다
+  important(some, on) {
+    const l = [].concat(some).filter(n => n.id); if (!l.length) return; on ??= !l[0].important; const again = () => this.notes.forEach(x => this.dress(x));
+    return this.quick(() => { for (const n of l) n.important = on; }, async () => { this.colors = await this.edit(Names.color, d => { for (const n of l) if (!n.dead) if (on) d[n.name + '*important'] = '1'; else delete d[n.name + '*important']; }); again(); }, again);
   }
 
   // ---- 잠금: 파일과 수정기록에는 늘 암호문만 적는다. 열어 둔 문서에만 key(열쇠), ring, plain(풀린 글)이 있고 닫으면 지운다 ----
@@ -485,7 +510,7 @@ class Store {
   }
   async all(...jobs) { const bad = (await Promise.allSettled(jobs)).find(r => r.status === 'rejected'); if (bad) throw bad.reason; }   // 서로 다른 파일이라 함께 보내도 되는 것
   throw(some) {   // 문서 하나나 여럿. 여럿이면 함께 쓰는 파일은 한 번만 고친다
-    const l = [].concat(some).map(n => { const t = { leaf: leafOf(n.name), from: n.name, color: n.own || null, born: n.born, text: n.text, item: this.files.get(n.name + '.md') || { id: n.id }, path: null, old: n }; return { n, t, f: { t }, done: false }; });
+    const l = [].concat(some).map(n => { const t = { leaf: leafOf(n.name), from: n.name, color: n.own || null, look: n.look || null, born: n.born, text: n.text, item: this.files.get(n.name + '.md') || { id: n.id }, path: null, old: n }; return { n, t, f: { t }, done: false }; });
     const end = x => { if (this.flux.get(x.n.id) === x.f) this.flux.delete(x.n.id); }, all = l.map(x => x.n);
     return this.quick(() => { this.notes = this.notes.filter(x => !all.includes(x)); for (const x of l) if (x.n.id) { this.flux.set(x.n.id, x.f); this.bin.unshift(x.t); } }, async () => {
       for (const { n } of l) if (n.id) await this._save(n);
@@ -493,7 +518,7 @@ class Store {
       for (const x of go) {
         const leaf = leafOf(x.n.name), at = v => low(`${Names.trash}/${v}.md`); x.name = x.n.name; x.leaf = leaf; for (let i = 1; used.has(at(x.leaf)); i++) x.leaf = leaf + ' ' + stamp(new Date()).replace('T', ' ').replace(/[:Z]/g, '') + (i > 1 ? ' ' + i : ''); used.add(at(x.leaf));
       }
-      this.trashInfo = await this.edit(Names.trashInfo, d => { for (const { n, leaf, name } of go) d[leaf] = [name, n.own || '', n.born].join('\n'); }); await this.dirId(Names.trash);
+      this.trashInfo = await this.edit(Names.trashInfo, d => { for (const { n, leaf, name } of go) d[leaf] = [name, n.own || '', n.born, ...n.look ? [n.look] : []].join('\n'); }); await this.dirId(Names.trash);
       let bad; await this.each(go, async x => {
         const { n, t, leaf, name } = x; try {
           const i = await this.shift(name + '.md', `${Names.trash}/${leaf}.md`); x.done = true; n.dead = true;
@@ -502,20 +527,20 @@ class Store {
         } catch (e) { bad ||= e; }
       });
       const past = x => `${Names.history}/${x.name}.json`, old = go.filter(x => x.done && this.files.has(past(x))); if (old.length) await this.dirId(`${Names.history}/${Names.trash}`);
-      await this.all(this.each(old, x => this.shift(past(x), `${Names.history}/${Names.trash}/${x.leaf}.json`)), this.edit(Names.born, d => { for (const x of go) if (x.done) delete d[x.name]; }).then(d => { this.bornMap = d; }));
+      await this.all(this.each(old, x => this.shift(past(x), `${Names.history}/${Names.trash}/${x.leaf}.json`)), this.edit(Names.born, d => { for (const x of go) if (x.done) delete d[x.name]; }).then(d => { this.bornMap = d; }), go.some(x => x.done && x.n.look) && this.edit(Names.color, d => { for (const x of go) if (x.done) delete d[x.name + '*look']; }).then(d => { this.colors = d; }));
       if (bad) throw bad;
     }, () => { for (const x of l) if (!x.done && x.n.id) { end(x); this.bin = this.bin.filter(t => t !== x.t); if (!this.notes.includes(x.n)) this.notes.push(x.n); } }).then(() => { for (const { n } of l) n.dead = true; });
   }
   restore(t, to) {   // to: 되살릴 카테고리. 없으면 있던 곳. 아직 보내는 중이면(path 없음) 제 파일이 이름을 쓰고 있어, 빈 이름은 차례가 왔을 때 찾는다
     if (to === VoiceCat && !isVoice(t)) return Promise.reject(new Error(NotVoice));
     const id = t.item.id, want = to == null ? t.from : join(to, leafOf(t.from)), name = t.path ? this.free(want) : want, text = Md.locked(t.text) ? t.text : Md.fixLinks(t.text, catOf(name));
-    const n = this.dress({ id, name, text, base: text, md5: t.item.md5Checksum, born: t.born || t.item.createdTime, edited: t.item.modifiedTime }), f = { note: n }; n.own = t.color || n.own; let done = false;
+    const n = this.dress({ id, name, text, base: text, md5: t.item.md5Checksum, born: t.born || t.item.createdTime, edited: t.item.modifiedTime }), f = { note: n }; n.own = t.color || n.own; n.look = t.look || null; let done = false;
     const end = () => { if (this.flux.get(id) === f) this.flux.delete(id); }, away = () => { this.notes = this.notes.filter(x => x !== n); };
     return this.quick(() => { this.bin = this.bin.filter(x => x.item.id !== id); this.notes.push(n); this.flux.set(id, f); }, async () => {
       if (!t.path) { end(); return away(); }   // 휴지통에 넣는 일이 안 되어 원래 문서가 돌아와 있다
       const name = n.name = this.free(n.name);
       if (t.born) this.bornMap = await this.edit(Names.born, d => { d[name] = t.born; });
-      if (t.color) await this._color(name, t.color);
+      if (t.color || t.look) await this._paint(name, { own: t.color, look: t.look });
       const i = await this.shift(t.path, name + '.md'); if (!i) { end(); away(); throw new Error('휴지통에서 이 문서를 찾지 못했어요. 다른 기기에서 지웠을 수 있어요.'); } done = true; n.md5 = i.md5Checksum;
       if (text !== t.text) { const w = await this.write(name + '.md', text, 'text/markdown'); n.md5 = w.md5Checksum; }
       end(); this.dress(n);
@@ -548,7 +573,7 @@ class Store {
   }
   renameCat(old, name) {
     return this.run(async () => {
-      const now = topOf(old) ? topOf(old) + SEP + name : name; if (now === old) return; if (now === VoiceCat) throw new Error('음성 메모 칸은 Google Tasks 아래에 이미 있어요.');
+      const now = topOf(old) ? topOf(old) + SEP + name : name; if (now === old) return; if (now === '템플릿') throw new Error("'템플릿'은 싱크메모가 쓰는 이름이에요."); if (now === VoiceCat) throw new Error('음성 메모 칸은 Google Tasks 아래에 이미 있어요.');
       if (this.tree().some(x => low(x) === low(now) && x !== old)) throw new Error('같은 이름의 카테고리가 있어요.');
       for (const n of this.notes) await this._save(n);
       for (const c of this.cats.filter(c => c === old || topOf(c) === old)) await this._renameCat(c, c === old ? now : now + SEP + shortOf(c));

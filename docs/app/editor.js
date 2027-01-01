@@ -29,7 +29,7 @@ class Editor {
   }
 
   // ---- 접기: 접힌 줄은 문단에 shut, 그래서 안 보이는 줄은 hid. 글은 접어도 그대로다 ----
-  onArrow(e) { const l = e.target.closest?.('.l'); return !!l && l.classList.contains('kids') && e.target === l && e.clientX < l.getBoundingClientRect().left; }
+  onArrow(e) { const l = e.target.closest?.('.l'); return !!l && l.classList.contains('kids') && e.target === l && (e.clientX < l.getBoundingClientRect().left || l.classList.contains('shut') && e.clientX > l.getBoundingClientRect().right - 34); }   // 접은 줄은 글 뒤의 점 세 개도 누를 수 있다
   // 접힌 줄에 딸린 것을 숨기고 화살표를 단다. 보이던 줄이 접힌 줄의 하위로 들어왔으면 그 줄을 펴서, 글이 갑자기 사라지지 않게 한다
   settle(fresh, us = this.all()) {
     const els = [...this.root.children], own = els.map(el => this.units.get(el)), r = Md.outline.ofUnits(us), gone = new Set(), can = new Set(); this.folds = [];

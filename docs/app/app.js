@@ -1145,8 +1145,8 @@ async function incoming() {
   for (let i = 0; i < x.pics; i++) { const p = await c.match('./shared-' + i); if (p) pics.push(new File([await p.blob()], decodeURIComponent(p.headers.get('X-Name') || '그림'), { type: p.headers.get('Content-Type') })); }
   for (const k of await c.keys()) await c.delete(k); return { ...x, pics };
 }
-// 다른 기기용을 받는 곳. 비어 있으면 "준비하고 있어요"로 보인다. 웹스토어와 플레이스토어의 주소가 나오면 여기에 넣는다(PC용은 src/Guide.cs)
-const Get = { pc: 'https://github.com/kangcta/postit-release', web: 'https://memo.officeapplab.com/app/', chrome: '', phone: '', guide: 'https://kangcta.github.io/guide.html' };   // guide: 옵션 창의 사용 설명서. 주소가 바뀌면 src/Guide.cs의 Book도 함께
+// 다른 기기용을 받는 곳. 비어 있으면 "준비하고 있어요"로 보인다. 웹스토어와 플레이스토어의 주소가 나오면 여기에 넣는다(PC용은 src/Guide.cs). pc는 누르면 늘 최신 설치 파일이 바로 받아지는 주소다(공개 저장소의 docs/ThyncMemo.exe, tools/publish.sh가 새 버전마다 바꿈)
+const Get = { pc: 'https://memo.officeapplab.com/ThyncMemo.exe', web: 'https://memo.officeapplab.com/app/', chrome: '', phone: '', guide: 'https://kangcta.github.io/guide.html' };   // guide: 옵션 창의 사용 설명서. 주소가 바뀌면 src/Guide.cs의 Book도 함께
 const getBtn = (url, t, soon) => url ? h('a', { className: 'btn get', href: url, target: '_blank', rel: 'noopener' }, t) : h('span', { className: 'soon' }, soon);
 const steps = (t, ...l) => [h('h3', {}, t), h('ol', {}, ...l.map(x => h('li', {}, ...[].concat(x))))], B = t => h('b', {}, t);
 function howTo() {
@@ -1185,7 +1185,7 @@ const Others = CONFIG.app ? 'PC와 웹에서도 쓰기' : 'PC와 모바일에서
 function others() {
   const one = (t, say, ...more) => h('section', {}, h('h3', {}, t), h('p', {}, say), ...more);
   box(Others, h('div', { className: 'how' }, h('p', {}, B('같은 구글 아이디'), '로 로그인하면 PC, 웹, 모바일이 메모를 함께 써요. 한 곳에서 적으면 다른 곳에서도 그대로 이어서 볼 수 있어요.'),
-    one('PC용 (윈도우)', '메모를 포스트잇처럼 바탕화면에 붙여 두고 봐요. 일하는 동안 늘 눈에 보이고, 알람도 화면 가운데 창으로 알려 줘요.', getBtn(Get.pc, 'PC용 받기'), CONFIG.app ? h('p', {}, '설치는 PC에서 해요. PC에서 ', B('memo.officeapplab.com'), '을 열고 "내려받기와 설치 방법"을 누르세요.') : h('p', {}, '설치한 뒤 전체보기 왼쪽 맨 위의 사람 아이콘을 누르고 같은 구글 아이디로 로그인하면 이어져요.')),
+    one('PC용 (윈도우)', '메모를 포스트잇처럼 바탕화면에 붙여 두고 봐요. 일하는 동안 늘 눈에 보이고, 알람도 화면 가운데 창으로 알려 줘요.', getBtn(Get.pc, 'PC용 받기'), CONFIG.app || matchMedia('(hover:none)').matches ? h('p', {}, '설치는 PC에서 해요. PC의 인터넷 주소창에 ', B('memo.officeapplab.com/pc'), '를 적으면 설치 파일이 바로 받아져요.') : h('p', {}, '누르면 설치 파일(ThyncMemo.exe)이 바로 받아져요. 두 번 눌러 설치한 뒤 전체보기 왼쪽 맨 위의 사람 아이콘을 누르고 같은 구글 아이디로 로그인하면 이어져요.')),
     CONFIG.app ? one('웹', '설치하지 않고 어느 컴퓨터에서나 인터넷 창으로 열어요. PC의 메모를 그대로 보고 고치고, 크롬에서 보던 글을 스크랩하거나 본문과 그림까지 통째로 아카이브할 수 있어요.', getBtn(Get.web, '웹에서 열기'), h('p', {}, '컴퓨터에서는 ', B('memo.officeapplab.com/app'), '을 여세요.'))
       : one('모바일 앱 (안드로이드)', '밖에서도 PC의 메모를 그대로 보고 고쳐요. 인터넷이나 유튜브를 보다가 "공유"만 누르면 스크랩하고, 본문과 그림까지 통째로 아카이브할 수도 있어요. 앱을 닫아 두어도 알람이 울려요.', h('p', {}, B('음성 메모'), '도 돼요. 말하면 글로 적어 주고 녹음도 함께 남아서, 나중에 PC와 웹에서도 읽고 들을 수 있어요.'), getBtn(Get.phone, '모바일 앱 받기', '플레이스토어에 올릴 준비를 하고 있어요.'))), [['닫기', null, 1]]);
 }

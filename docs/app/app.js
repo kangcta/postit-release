@@ -255,7 +255,9 @@ function dark() { set.dark = !set.dark; keep(); theme(); const b = document.quer
 // 접는 폰을 접거나 펼쳐 폰 화면과 넓은 화면이 바뀌면, 열어 둔 메뉴와 펼친 달력은 닫고 시작한다(너비는 style.css와 같게)
 matchMedia('(max-width:599px)').addEventListener('change', () => { document.querySelector('.shell')?.classList.remove('open'); if (dayDown) { dayDown = false; main(); } });
 const theme = () => document.documentElement.classList.toggle('dark', set.dark);
-function pick(k) { if (k !== sel) lookKind = ''; sel = k; chosen = null; picks = []; tagWide = dayDown = false; document.querySelector('.shell').classList.remove('open'); draw(); document.querySelector('.list').scrollTop = 0; }
+// 연 문서가 목록을 가리고 있는지(폰, 펼친 폴드, 세운 태블릿). 그때 왼쪽 메뉴나 달력에서 고르면 문서를 닫고 목록을 보여 준다
+const covers = () => { const p = document.querySelector('.pane'); return !!open && !!p && (getComputedStyle(p).position === 'fixed' || p.getBoundingClientRect().left <= document.querySelector('.main').getBoundingClientRect().left + 1); }, uncover = () => { if (covers()) close(false), pane(); };
+function pick(k) { uncover(); if (k !== sel) lookKind = ''; sel = k; chosen = null; picks = []; tagWide = dayDown = false; document.querySelector('.shell').classList.remove('open'); draw(); document.querySelector('.list').scrollTop = 0; }
 const inCat = n => store.inView(n, view()) && inSel(n), inSel = n => sel.startsWith(TagKey) ? catOf(placeOf(n)) !== TplCat && tagsOf(n).some(t => low(t) === low(sel.slice(2))) : sel === '?tasks' ? n.todo : sel === '*' ? catOf(placeOf(n)) !== TplCat : sel[0] === '?' ? true : sel === '' ? isLoose(catOf(placeOf(n))) && !n.todo && (view() === '*' || boxOf(catOf(placeOf(n))) === view()) : catOf(placeOf(n)) === sel || topOf(catOf(placeOf(n))) === sel;
 const dayKey = t => { const d = new Date(t); return d.getFullYear() * 1e4 + d.getMonth() * 100 + d.getDate(); };
 const tags1 = new WeakMap(), tagsOf = n => { const t = seen(n); let k = tags1.get(n); if (k?.t !== t) tags1.set(n, k = { t, l: Md.tags(t) }); return k.l; };   // 글이 그대로면 다시 찾지 않는다
@@ -271,7 +273,7 @@ const whereOf = (c, loose = '미분류') => { const s = isLoose(c) ? loose : pla
 const sortNow = () => view() === '*' || !view() ? set.sort : boxAt(view()).sort;
 function sortTo(i) { if (view() === '*' || !view()) { set.sort = i; keep(); } else { boxAt(view()).sort = i; const id = view(); work(() => store.setBoxes([{ id, sort: i }])); } main(); }
 function toBox(id) {
-  set.box = id; hold(); if (sel !== '?look' && sel !== '?alarm') sel = '*'; picks = []; day = null; chosen = null; tagWide = dayDown = false; if (open && !store.inView(open, view())) close(); document.querySelector('.shell').classList.remove('open'); store.changed(); draw(); const l = document.querySelector('.list'); if (l) l.scrollTop = 0;
+  set.box = id; hold(); if (sel !== '?look' && sel !== '?alarm') sel = '*'; picks = []; day = null; chosen = null; tagWide = dayDown = false; if (open && (covers() || !store.inView(open, view()))) close(); document.querySelector('.shell').classList.remove('open'); store.changed(); draw(); const l = document.querySelector('.list'); if (l) l.scrollTop = 0;
 }
 // 단추: 둘이면 바로 바꾸고, 셋부터는 고르기. 아직 없으면 만들기
 function nextBox(e) { if (!boxed()) return makeBox(); const l = store.boxes; if (l.length > 2) return boxMenu(e); toBox(view() === '*' ? l[0].id : l.find(b => b.id !== view()).id); }
@@ -376,7 +378,7 @@ function days(down) {
   const head = h('header', {}, down ? h('b', {}, name) : h('button', { style: 'flex:1;display:flex;align-items:center;min-height:32px', title: set.days ? '달력 접기' : '달력 펼치기', onclick: () => { set.days = !set.days; keep(); side(); }, html: svg(set.days ? 'Down' : 'Right', 14) + `<b>${name}</b>` }), full ? [ib('Left', '이전 달', go(-1)), ib('Right', '다음 달', go(1))] : null);
   if (!full) return h('div', { className: 'days' }, head);
   const g = h('div', { className: 'grid7' }, [...'일월화수목금토'].map((d, i) => h('span', { className: ['sun', , , , , , 'sat'][i] || '' }, d)));
-  for (let i = 0; i < 42; i++) { const d = new Date(y, m, 1 - first.getDay() + i), k = dayKey(d); if (i > 27 && i % 7 === 0 && d.getMonth() !== m) break; g.append(h('button', { className: [d.getMonth() !== m && 'out', ['sun', , , , , , 'sat'][d.getDay()], has.has(k) && 'has', k === now && 'now', k === day && 'sel'].filter(Boolean).join(' '), ariaLabel: `${d.getMonth() + 1}월 ${d.getDate()}일`, onclick: () => { day = day === k ? null : k; dayDown = false; if (sel === '?trash' || sel === '?alarm') sel = '*'; draw(); if (down) document.querySelector('.list').scrollTop = 0; } }, d.getDate())); }
+  for (let i = 0; i < 42; i++) { const d = new Date(y, m, 1 - first.getDay() + i), k = dayKey(d); if (i > 27 && i % 7 === 0 && d.getMonth() !== m) break; g.append(h('button', { className: [d.getMonth() !== m && 'out', ['sun', , , , , , 'sat'][d.getDay()], has.has(k) && 'has', k === now && 'now', k === day && 'sel'].filter(Boolean).join(' '), ariaLabel: `${d.getMonth() + 1}월 ${d.getDate()}일`, onclick: () => { uncover(); day = day === k ? null : k; dayDown = false; if (sel === '?trash' || sel === '?alarm') sel = '*'; draw(); if (down) document.querySelector('.list').scrollTop = 0; } }, d.getDate())); }
   return h('div', { className: 'days' + (down ? ' down' : '') }, head, g);
 }
 // ---- 끌어서 옮기기: 문서를 카테고리나 휴지통으로, 휴지통의 문서를 카테고리로, 카테고리를 다른 자리나 다른 카테고리 안으로 ----

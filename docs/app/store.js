@@ -28,6 +28,11 @@ function linkKey(link) {
   const q = u.search.slice(1).split('&').filter(Boolean).map(s => { const i = s.indexOf('='), f = t => open(t.replace(/\+/g, ' ')); return i < 0 ? [f(s), ''] : [f(s.slice(0, i)), f(s.slice(i + 1))]; }).filter(([k]) => !k.startsWith('utm_') && !Tails.has(k) && !(tube && (k === 'si' || k === 'feature'))).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
   return host + port + path + (q.length ? '?' + q.map(p => p.join('=')).join('&') : '') + (/^#[/!]/.test(u.hash) ? open(u.hash) : '');
 }
+// 영상 한 편의 주소면 그 사이트의 이름, 아니면 ''. 채널과 재생목록은 링크로 둔다. PC의 SameLink.Film과 같은 규칙이다(docs-format.md)
+function filmOf(link) {
+  const k = linkKey(link.replace(/^(https?:\/\/(?:www\.)?youtube)-nocookie\.com/i, '$1.com')); if (k.startsWith('youtube.com/watch?v=')) return /\/shorts\//i.test(link) ? '쇼츠' : '유튜브';
+  return /^tv\.naver\.com\/[vh]\/\d/.test(k) ? '네이버TV' : /^(player\.)?vimeo\.com\/(video\/)?\d/.test(k) ? '비메오' : /^tv\.kakao\.com\/(v\/\d|.*cliplink\/\d)/.test(k) ? '카카오TV' : '';
+}
 const tidy = u => { for (;;) { const v = u.replace(/[.,;:!?'*]+$/, '').replace(/\)$/, m => u.split('(').length < u.split(')').length ? '' : m); if (v === u) return u; u = v; } };   // 글에 적은 주소 뒤의 마침표와 닫는 괄호
 // 문서에 저장된 링크들. 아카이브는 원본 주소만 본다(본문에 다른 글의 링크가 많다). 코드 칸은 뺀다
 function linksIn(text) {
@@ -51,7 +56,10 @@ const heldParts = new WeakMap(), partsOf = n => { let k = heldParts.get(n); if (
 // 문서마다 들어 있는 문서 링크. 이것도 글이 바뀐 문서만 다시 읽는다. 이 화면에만 있고 파일로 적지 않는다(잠긴 문서의 내용이 남지 않게)
 const heldDocs = new WeakMap(), docsOf = n => { let k = heldDocs.get(n); if (k?.text !== n.text) heldDocs.set(n, k = { text: n.text, l: n.locked ? [] : Md.docs(n.text) }); return k.l; };
 const bornKey = n => { const d = new Date(n.born); return isNaN(d) ? '' : stamp(d); };
-const placeOf = n => n.going ?? n.name;   // 화면에 보일 자리. 옮기는 중이면 옮겨 갈 곳
+// 이름을 바꿨지만 드라이브에는 아직 다 못 적은 카테고리, 바꾼 차례대로: { old, now, t, due: 차례가 왔었다, copied: 색을 새 이름에도 적었다 }
+// store의 cats, colors, notes는 드라이브에 있는 그대로 두고, 화면에는 이것을 거친 이름을 보인다. 그래서 실패하면 여기서 빼기만 하면 된다
+const pend = [], moved = (p, c) => c === p.old ? p.now : topOf(c) === p.old ? p.now + SEP + shortOf(c) : c, unmoved = (p, c) => moved({ old: p.now, now: p.old }, c), seenAs = c => pend.reduce((c, p) => moved(p, c), c);
+const placeOf = n => { const p = n.going ?? n.name; return pend.length && catOf(p) ? join(seenAs(catOf(p)), leafOf(p)) : p; };   // 화면에 보일 자리. 옮기는 중이면 옮겨 갈 곳
 const low = s => s.normalize('NFC').toLowerCase();
 
 class Store {
@@ -61,12 +69,13 @@ class Store {
   boxes = [];   // 서랍 { id, name, color, sort }, 보이는 차례대로. 둘보다 적으면 서랍을 안 쓰는 것이다
   waiting = new Map();   // 아직 저장 폴더에 못 적은 알람: ID → { was, now }
   onchange = () => { }; onstate = () => { }; token = null; ready = false;
-  constructor(drive) { this.drive = drive; }
+  constructor(drive) { this.drive = drive; pend.length = 0; }
 
   // ---- 읽기 ----
   // 구글에 쓰는 일과 읽는 일은 모두 한 줄로 세운다
   line = Promise.resolve();
-  run(job) { const p = this.line.then(job); this.line = p.catch(() => { }); return p; }
+  // 끊겨서 못 마친 이름 바꾸기가 있으면 그것부터 한다. 옛 이름과 새 이름의 폴더가 둘 다 생기지 않게. p: 이번이 제 차례인 이름 바꾸기
+  run(job, p) { const go = async () => { if (p) p.due = true; if (pend[0]?.due) await this._settle(); return job(); }; const r = this.line.then(go); this.line = r.catch(() => { }); return r; }
 
   scan() {
     return this.run(async () => {
@@ -129,6 +138,7 @@ class Store {
     for (const n of this.notes) if (!n.id && !n.dead && !next.includes(n)) next.push(n);
     this.notes = next; this._flux(); for (const n of [...this.notes]) await this._reopen(n);
     this.bin = gone.map(([p, i]) => { const leaf = leafOf(p).slice(0, -3), [from, color, born, look] = (this.trashInfo[leaf] || leaf).split('\n'); return { leaf, from, color: color || null, born: born || null, look: look || null, text: this.texts.get(i.id).text, item: i, path: p }; }).sort((a, b) => a.item.modifiedTime < b.item.modifiedTime ? 1 : -1); this._flux();
+    if (!this.ready && this.diary) for (const p of this.diary.get()) if (p?.old && p.now && Date.now() - p.t < 7 * 864e5) { pend.push({ ...p, due: true, cut: false }); this.moving++; }   // 지난번에 못 마친 이름 바꾸기
     this.token = token; this.ready = true; this.changed(); this.findCards();
   }
   // ---- 처음 쓰는 사람 ----
@@ -236,10 +246,14 @@ class Store {
     for (const [id, w] of list) if (this.waiting.get(id) === w) this.waiting.delete(id);
     this.changed();
   }
-  catColor(c) { return c ? this.colors[c + '/'] || (topOf(c) ? this.colors[topOf(c) + '/'] : null) || null : null; }
+  // 카테고리의 색('/')이나 아이콘('/*icon'). 이름을 바꾸는 중이면 옛 이름에 적힌 것이 먼저다
+  catLook(c, k) { const at = [c]; for (let i = pend.length; i--;) at.unshift(unmoved(pend[i], at[0])); return at.map(a => this.colors[a + k]).find(v => v); }
+  catColor(c) { return c ? this.catLook(c, '/') || (topOf(c) ? this.catLook(topOf(c), '/') : null) || null : null; }
   colorOf(name, own) { return own && own !== 'cat' ? own : this.catColor(catOf(name)) || (isLoose(catOf(name)) ? 'gray' : 'yellow'); }
-  icon(c) { const v = this.colors[c + '/*icon']; try { return v ? String.fromCodePoint(...v.split('-').map(h => parseInt(h, 16))) + (v.includes('-') ? '' : '\uFE0F') : null; } catch { return null; } }
-  tree() { const tops = []; for (const c of this.cats) { if (isLoose(c)) continue; const t = topOf(c) || c; if (!tops.includes(t)) tops.push(t); } return tops.flatMap(t => [t, ...this.cats.filter(c => topOf(c) === t)]); }
+  icon(c) { const v = this.catLook(c, '/*icon'); try { return v ? String.fromCodePoint(...v.split('-').map(h => parseInt(h, 16))) + (v.includes('-') ? '' : '\uFE0F') : null; } catch { return null; } }
+  seen() { return pend.length ? this.cats.map(seenAs) : this.cats; }   // 화면에 보일 카테고리. 드라이브에 있는 그대로는 cats
+  tree() { return this._tree(this.seen()); }
+  _tree(l = this.cats) { const tops = []; for (const c of l) { if (isLoose(c)) continue; const t = topOf(c) || c; if (!tops.includes(t)) tops.push(t); } return tops.flatMap(t => [t, ...l.filter(c => topOf(c) === t)]); }
   readOnly(n) { return n.locked && !n.key || n.todo; }
 
   // ---- 쓰기 ----
@@ -565,39 +579,68 @@ class Store {
   }
 
   // ---- 카테고리 ----
-  async _order() { await this.edit(Names.order, () => this.tree().filter(c => this.cats.includes(c)), []); }
+  async _order() { await this.edit(Names.order, () => this._tree().filter(c => this.cats.includes(c)), []); }
   addCat(name, top, box = '') {
     return this.run(async () => {
       const c = top ? top + SEP + name : inBox(box, name); if (!top && name === LooseName) throw new Error('이 이름은 싱크메모가 쓰고 있어요.'); if (c === VoiceCat) throw new Error('음성 메모 칸은 Google Tasks 아래에 이미 있어요.'); if (this.cats.some(x => low(x) === low(c))) throw new Error('같은 이름의 카테고리가 있어요.');
       await this.dirId(c); this.cats.push(c); await this._order(); this.changed(); return c;
     });
   }
-  // 폴더가 없이 서브만 있는 위 카테고리도 색과 아이콘은 있다. 그래서 this.cats에 없는 이름으로도 부른다
-  async _renameCat(old, now) {
-    const d = this.dirs.get(old); if (d) this.dirs.set(now, await this.drive.move(d, now, this.dirs.get('').id));
-    const h = this.dirs.get(Names.history + '/' + old); if (h) await this.drive.move(h, now, h.parents[0]);
-    const swap = m => { for (const k of Object.keys(m)) if (k.includes('/') && catOf(k) === old) { m[now + '/' + leafOf(k)] = m[k]; delete m[k]; } };
-    this.bornMap = await this.edit(Names.born, swap); this.colors = await this.edit(Names.color, swap);   // 받아 두어야 다시 읽기 전에 그린 화면에서도 아이콘이 남는다
-    for (const n of this.notes) if (!n.id && catOf(n.name) === old) n.name = join(now, leafOf(n.name));   // 열어만 두고 아직 적지 않은 새 문서. 옛 이름으로 두면 적을 때 옛 카테고리가 되살아난다
-    this.cats = this.cats.map(c => c === old ? now : c); this.onmoved?.(old, now);
+  // 카테고리들의 이름을 바꾼다. to: 옛 이름 → 새 이름. 어디서 끊겨도 색과 아이콘이 남게: 먼저 새 이름에도 적고, 폴더를 바꾸고, 그다음에 옛 이름을 지운다. 다시 불러도 남은 것만 한다
+  // 폴더가 없이 서브만 있는 위 카테고리도 색과 아이콘은 있어, 폴더가 아니라 적힌 이름을 보고 옮긴다
+  async _moveCats(to, p = {}) {
+    const go = this._tree().filter(c => to(c) !== c), H = Names.history + '/', had = k => k.includes('/') && to(catOf(k)) !== catOf(k), both = async f => this.all(this.edit(Names.born, f).then(d => { this.bornMap = d; }), this.edit(Names.color, f).then(d => { this.colors = d; }));
+    if (this.cats.some(c => to(c) !== c && this.cats.some(x => !go.includes(x) && low(x) === low(to(c))))) throw new Error('같은 이름의 카테고리가 있어요.');
+    await both(m => { for (const k of Object.keys(m)) if (had(k)) { const now = to(catOf(k)) + '/' + leafOf(k); if (!p.copied || !(now in m)) m[now] = m[k]; } }); if (p.old) { p.copied = true; this._note(); }
+    const named = c => { for (const n of this.notes) if (catOf(n.name) === c) n.name = join(to(c), leafOf(n.name)); };
+    const one = async (at, c) => {
+      const d = this.dirs.get(at + c); this.dirs.set(at + to(c), await this.drive.move(d, to(c), d.parents[0])); this.dirs.delete(at + c);
+      for (const m of [this.files, this.dirs]) for (const [k, v] of [...m]) if (k.startsWith(at + c + '/')) { m.delete(k); m.set(at + to(c) + k.slice((at + c).length), v); }
+      if (!at) { this.cats = this.cats.map(x => x === c ? to(c) : x); named(c); }
+    };
+    const l = [...this.dirs.keys()].map(k => k.startsWith(H) ? [H, k.slice(H.length)] : ['', k]).filter(([, c]) => c && !c.includes('/') && to(c) !== c); while (l.length) await this.all(...l.splice(0, 6).map(x => one(...x)));
+    for (const n of [...this.notes]) if (to(catOf(n.name)) !== catOf(n.name)) named(catOf(n.name));   // 열어만 두고 아직 적지 않은 새 문서. 옛 이름으로 두면 적을 때 옛 카테고리가 되살아난다
+    await both(m => { for (const k of Object.keys(m)) if (had(k) && !this.dirs.has(catOf(k))) delete m[k]; });
+    if (!p.old) for (const c of go) this.onmoved?.(c, to(c));
   }
+  // 이름 바꾸기. 화면은 바로 바뀌고 드라이브에는 뒤에서 적는다. 끊기면 새 이름인 채로 두었다가 다시 이어질 때 마저 한다
   renameCat(old, name) {
-    return this.run(async () => {
-      const now = topOf(old) ? topOf(old) + SEP + name : inBox(boxOf(old), name); if (now === old) return; if (!topOf(old) && name === LooseName) throw new Error('이 이름은 싱크메모가 쓰고 있어요.'); if (now === '템플릿') throw new Error("'템플릿'은 싱크메모가 쓰는 이름이에요."); if (now === VoiceCat) throw new Error('음성 메모 칸은 Google Tasks 아래에 이미 있어요.');
-      if (this.tree().some(x => low(x) === low(now) && x !== old)) throw new Error('같은 이름의 카테고리가 있어요.');
-      for (const n of this.notes) await this._save(n);
-      for (const c of [old, ...this.cats.filter(c => topOf(c) === old)]) await this._renameCat(c, c === old ? now : now + SEP + shortOf(c));
-      await this._order(); await this._scan();
-    });
+    const now = topOf(old) ? topOf(old) + SEP + name : inBox(boxOf(old), name), no = t => Promise.reject(new Error(t)), all = this.tree(); if (now === old) return Promise.resolve();
+    if (!topOf(old) && name === LooseName) return no('이 이름은 싱크메모가 쓰고 있어요.'); if (now === '템플릿') return no("'템플릿'은 싱크메모가 쓰는 이름이에요."); if (now === VoiceCat) return no('음성 메모 칸은 Google Tasks 아래에 이미 있어요.');
+    if (all.some(x => low(x) === low(now) && x !== old)) return no('같은 이름의 카테고리가 있어요.');
+    const p = { old, now, t: Date.now() }; pend.push(p); this.moving++; this._note(); for (const c of all) if (moved(p, c) !== c) this.onmoved?.(c, moved(p, c)); this.changed();
+    return this.run(() => { }, p).finally(() => this.changed());
+  }
+  // diary: 앱이 꺼져도 남게 이 기기에 적어 두는 곳. 연습용에는 없다
+  _note() { this.diary?.set(pend); }
+  async _settle() {
+    for (let p; (p = pend[0])?.due;) {
+      let why = null;
+      try {
+        if (p.cut) { await this._scan(); p.cut = false; }   // 끊긴 사이에 다른 기기가 바꾼 것을 먼저 본다
+        await this._moveCats(c => moved(p, c), p); await this._order(); }
+      catch (e) {
+        if (e instanceof NeedLogin || e instanceof DriveError && (!e.code || (e.code === 429 || e.code >= 500) && (p.tries = (p.tries || 0) + 1) < 20)) { p.cut = true; this._note(); throw e; }
+        if (!p.again) { p.again = true; await this._scan(); continue; }   // 다른 기기에서 그사이 지웠거나 바꿨을 수 있다. 다시 읽고 한 번 더 해 본다
+        why = e;
+      }
+      if (why) {   // 안 되는 것이면 옛 이름으로 돌아간다. 새 이름에 적어 둔 색은 치운다
+        for (const c of this._tree()) if (moved(p, c) !== c) this.onmoved?.(moved(p, c), c);
+        const has = this._tree(), tidy = m => { for (const k of Object.keys(m)) if (k.includes('/') && unmoved(p, catOf(k)) !== catOf(k) && !has.includes(catOf(k))) delete m[k]; };
+        if (p.copied) try { this.bornMap = await this.edit(Names.born, tidy); this.colors = await this.edit(Names.color, tidy); } catch { }
+        this.onstate(`'${shortOf(p.old)}' 카테고리의 이름을 바꾸지 못했어요. ${why.message}`);
+      }
+      pend.shift(); this.moving--; this._note(); this.notes.forEach(x => this.dress(x)); this.changed();
+    }
   }
   // 카테고리를 top 안에(''이면 밖으로), before 앞에(없으면 맨 뒤에) 놓는다. 새 이름을 돌려준다
   putCat(cat, top, before) {
     return this.run(async () => {
-      const now = top ? top + SEP + shortOf(cat) : inBox(boxOf(cat), shortOf(cat)), all = this.tree(), subs = c => all.filter(x => topOf(x) === c);
+      const now = top ? top + SEP + shortOf(cat) : inBox(boxOf(cat), shortOf(cat)), all = this._tree(), subs = c => all.filter(x => topOf(x) === c);
       if (top && (top === cat || topOf(top) || subs(cat).length)) throw new Error('서브 카테고리가 있는 카테고리는 다른 카테고리 안에 넣을 수 없어요.'); if (now !== cat && all.some(c => low(c) === low(now))) throw new Error('같은 이름의 카테고리가 있어요.');
       const mine = [cat, ...subs(cat)], l = all.filter(c => !mine.includes(c)); let at = before == null ? -1 : l.indexOf(before); if (at < 0) at = top && l.includes(top) ? l.indexOf(top) + 1 + subs(top).filter(c => c !== cat).length : l.length;
       l.splice(at, 0, ...mine); this.cats = [...l.filter(c => this.cats.includes(c)), ...this.cats.filter(isLoose)];   // 폴더가 없는 위 카테고리는 빼고
-      if (now !== cat) { for (const n of this.notes) await this._save(n); for (const c of mine.filter(c => this.cats.includes(c))) await this._renameCat(c, c === cat ? now : now + SEP + shortOf(c)); }
+      if (now !== cat) { for (const n of this.notes) await this._save(n); await this._moveCats(c => c === cat ? now : topOf(c) === cat ? now + SEP + shortOf(c) : c); }
       await this._order(); if (now !== cat) await this._scan(); this.changed(); return now;
     });
   }
@@ -605,7 +648,7 @@ class Store {
   dropCat(cat) {
     return this.run(async () => {
       for (const n of this.notes) await this._save(n);
-      const box = boxOf(cat); for (const c of this.cats.filter(c => topOf(c) === cat)) { let s = inBox(box, shortOf(c)), k = 2; while (this.cats.includes(s)) s = inBox(box, shortOf(c) + ' ' + k++); await this._renameCat(c, s); }
+      const box = boxOf(cat); for (const c of this.cats.filter(c => topOf(c) === cat)) { let s = inBox(box, shortOf(c)), k = 2; while (this.cats.includes(s)) s = inBox(box, shortOf(c) + ' ' + k++); await this._moveCats(x => x === c ? s : x); }
       if (this.cats.includes(cat)) {
         for (const n of this.notes.filter(n => catOf(n.name) === cat)) await this._rename(n, join(inBox(box, ''), leafOf(n.name)));
         const left = [...this.files.keys(), ...this.dirs.keys()].some(p => p.startsWith(cat + '/')); if (left) throw new Error('카테고리 안에 다른 파일이 있어 없애지 않았어요. 문서는 미분류로 옮겼어요.');
@@ -641,7 +684,7 @@ class Store {
   dropBox(id) {
     return this.run(async () => {
       if (!id) throw new Error('첫 서랍은 없앨 수 없어요.'); for (const n of this.notes) await this._save(n);
-      for (const c of this.tree().filter(c => boxOf(c) === id && !topOf(c))) await this._sendCat(c, '', true);
+      for (const c of this._tree().filter(c => boxOf(c) === id && !topOf(c))) await this._sendCat(c, '', true);
       const rest = inBox(id, ''); if (this.cats.includes(rest)) await this._pourCat(rest, '');
       if (this.cats.some(c => boxOf(c) === id)) { await this._order(); await this._scan(); throw new Error('서랍 안에 다른 파일이 있어 없애지 않았어요. 문서는 첫 서랍으로 옮겼어요.'); }
       await this._editBoxes(d => { delete d[id]; }); await this._order(); await this._scan();
@@ -654,12 +697,12 @@ class Store {
     });
   }
   async _sendCat(cat, box, merge) {
-    const now = inBox(box, shortOf(cat)), mine = [cat, ...this.cats.filter(c => topOf(c) === cat)], there = this.tree(); if (low(now) === low(cat)) return { now };
+    const now = inBox(box, shortOf(cat)), mine = [cat, ...this.cats.filter(c => topOf(c) === cat)], there = this._tree(); if (low(now) === low(cat)) return { now };
     if (!merge && there.some(c => low(c) === low(now))) return { clash: shortOf(cat) };
     for (const c of mine) { const to = c === cat ? now : now + SEP + shortOf(c), had = this.cats.find(x => low(x) === low(to)), into = there.find(x => low(x) === low(to));
       // 합칠 때 색과 아이콘은 받는 쪽의 것. 받는 쪽에 없으면 가져간다
       if (into) this.colors = await this.edit(Names.color, d => { for (const k of ['/', '/*icon']) { if (d[c + k] && !d[into + k]) d[into + k] = d[c + k]; delete d[c + k]; } });
-      if (had) await this._pourCat(c, had); else await this._renameCat(c, to); }
+      if (had) await this._pourCat(c, had); else await this._moveCats(x => x === c ? to : x); }
     return { now };
   }
   // 한 카테고리의 문서를 모두 다른 카테고리로 옮기고 빈 폴더를 치운다. 남은 파일이 있으면 폴더를 둔다

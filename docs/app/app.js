@@ -119,13 +119,15 @@ const waiting = t => $.replaceChildren(h('main', { className: 'hello' }, h('div'
 async function start() {
   demo = false; waiting('메모를 가져오는 중이에요');
   const s = new Store(new GoogleDrive());
-  try { set.email = await s.drive.email(); keep(); await s.scan(); }
+  try { set.email = await s.drive.email(); keep(); s.diary = diaryOf(set.email); await s.scan(); }
   catch (e) {
     if (!(e instanceof DriveError || e instanceof NeedLogin || e.nofolder)) console.error(e);
     return e.nofolder ? first(s, await s.drive.binned().catch(() => false)) : hello(e.message);
   }
   enter(s);
 }
+// 드라이브에 아직 다 못 적은 카테고리 이름 바꾸기를 이 기기에 적어 둔다
+const diaryOf = mail => { if (window.phoneDiary) return window.phoneDiary(mail); const k = 'thync-names:' + mail; return { get: () => { try { return JSON.parse(localStorage.getItem(k)) || []; } catch { return []; } }, set: l => l.length ? localStorage.setItem(k, JSON.stringify(l)) : localStorage.removeItem(k) }; };
 // 드라이브에 싱크메모 폴더가 없다. 처음 온 사람이면 만들어 시작하고, PC용을 쓰던 사람이면 만들지 않고 까닭을 알려 준다. 어느 쪽인지는 사람이 고른다
 function first(s, binned) {
   $.replaceChildren(h('main', { className: 'hello first' }, h('div', {},
@@ -146,7 +148,10 @@ function enter(s) {
   // 이 기기가 믿는 마스터(공개키와 항목의 사본). 비밀번호나 풀린 열쇠는 담지 않는다
   if (!demo) { const k = 'thync-master:' + set.email; s.vault = { get: () => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } }, set: v => localStorage.setItem(k, JSON.stringify(v)) }; }
   store = s; synced = Date.now(); s.onchange = () => { synced = Date.now(); if (!demo && takePrefs(s)) wear(); draw(); ring(); }; if (!demo) { takePrefs(s); theme(); } s.onstate = t => toast(t); s.busy = n => n === open && !!(document.querySelector('.pane').contains(document.activeElement) || document.querySelector('.veil')); Md.look.cardOf = u => set.noPreview ? null : s.cards.get(u); Md.look.docOf = (d, t) => titleOf(s.docAt(d, t));
-  s.onmoved = (old, now) => { if (store === s && sel === old) sel = now; };   // 이름이 바뀐 카테고리를 보고 있었으면 따라간다
+  s.onmoved = (old, now) => {   // 이름이 바뀐 카테고리를 보고 있었으면 따라간다. 접어 둔 것과 스크랩할 곳도
+    if (store !== s) return; if (sel === old) sel = now; if (set.scrapCat !== old && !set.catsShut.includes(old)) return; if (set.scrapCat === old) set.scrapCat = now; if (set.catsShut.includes(old)) set.catsShut = set.catsShut.map(c => c === old ? now : c); keep();
+  };
+  if (!demo && s.moving) work(() => flush());   // 지난번에 못 마친 카테고리 이름 바꾸기
   s.oncards = () => { if (store !== s) return; draw(); again(); };
   if (!demo && CONFIG.tasksId) { const t = tasks = new TaskSync(s, set.email); t.onsay = toast; t.onchange = () => { if (tasks !== t) return; todoView?.refresh(); if (sel === '?tasks') main(); status(state); }; }
   reader?.stop(); reader = null; if (!demo) { const r = reader = new Reader(s); let t = 0; r.idle = () => Date.now() - touchedAt > 3000; r.onread = () => { if (reader === r && query.trim() && !t) t = setTimeout(() => { t = 0; if (reader === r && sel !== '?trash') list(); }, 1500); }; setTimeout(() => r.tick(), 8000); }
@@ -356,7 +361,7 @@ function side() {
   if (now !== '*' && sel && sel !== VoiceCat && sel !== TplCat && topOf(sel) !== VoiceCat && !/^[?*]/.test(sel) && boxOf(sel) !== now) { sel = '*'; picks = []; }
   if (sel && sel !== VoiceCat && sel !== TplCat && !/^[?*]/.test(sel) && !store.tree().includes(sel)) { sel = '*'; picks = []; }   // 보던 카테고리가 없어졌으면 전체로
   const el = document.querySelector('.side'), top = el.querySelector('.cats')?.scrollTop || 0, count = c => store.notes.filter(n => catOf(placeOf(n)) === c || c && topOf(catOf(placeOf(n))) === c).length;
-  const own = key => key && key !== VoiceCat && key !== TplCat && !/^[?*]/.test(key), cat = (key, icon, name, n, dot, cls = '') => { const b = h('button', { className: 'cat ' + cls + (sel === key ? ' on' : ''), onclick: () => pick(key), oncontextmenu: e => { if (own(key)) catMenu(e, key); } }, icon, h('span', { className: 'n' }, name), dot ? h('span', { className: 'd', style: 'background:' + dot }) : null, h('span', { className: 'c' }, n || '')); b.dataset.key = key; if (!own(key)) return b; b.draggable = true; b.drag = { cat: key }; const par = store.cats.some(c => topOf(c) === key), hid = set.catsShut.includes(key); return h('div', { className: 'catw' + (par ? ' par' : '') }, b, par ? ib(hid ? 'Right' : 'Down', hid ? '서브 카테고리 펼치기' : '접기', () => { set.catsShut = hid ? set.catsShut.filter(c => c !== key) : [...set.catsShut, key]; keep(); if (!hid && topOf(sel) === key) pick(key); else side(); }, 'foldc') : null, ib('More', shortOf(key) + ' 메뉴', e => catMenu(e, key))); };
+  const own = key => key && key !== VoiceCat && key !== TplCat && !/^[?*]/.test(key), cat = (key, icon, name, n, dot, cls = '') => { const b = h('button', { className: 'cat ' + cls + (sel === key ? ' on' : ''), onclick: () => pick(key), oncontextmenu: e => { if (own(key)) catMenu(e, key); } }, icon, h('span', { className: 'n' }, name), dot ? h('span', { className: 'd', style: 'background:' + dot }) : null, h('span', { className: 'c' }, n || '')); b.dataset.key = key; if (!own(key)) return b; b.draggable = true; b.drag = { cat: key }; const par = store.seen().some(c => topOf(c) === key), hid = set.catsShut.includes(key); return h('div', { className: 'catw' + (par ? ' par' : '') }, b, par ? ib(hid ? 'Right' : 'Down', hid ? '서브 카테고리 펼치기' : '접기', () => { set.catsShut = hid ? set.catsShut.filter(c => c !== key) : [...set.catsShut, key]; keep(); if (!hid && topOf(sel) === key) pick(key); else side(); }, 'foldc') : null, ib('More', shortOf(key) + ' 메뉴', e => catMenu(e, key))); };
   const fold = (t, k, more) => h('div', { className: 'lab' + (k === 'tagsShut' ? ' tags1' : ' cats1') }, h('button', { type: 'button', ariaExpanded: String(!set[k]), title: t + (set[k] ? ' 펼치기' : ' 접기'), onclick: () => { set[k] = !set[k]; keep(); side(); } }, h('span', {}, t), more ? null : h('span', { html: svg(set[k] ? 'Right' : 'Down', 14) })), more, more ? ib(set[k] ? 'Right' : 'Down', t + (set[k] ? ' 펼치기' : ' 접기'), () => { set[k] = !set[k]; keep(); side(); }, 'foldl') : null);
   const tpls = sel === TplCat || store.notes.some(n => catOf(placeOf(n)) === TplCat); document.querySelector('.rail .tpl1').hidden = !tpls;   // 템플릿은 카테고리 목록이 아니라 휴지통 위에. 등록한 것이 있을 때만
   const tags = allTags(); if (sel.startsWith(TagKey) && !tags.some(([t]) => low(t) === low(sel.slice(2)))) { sel = '*'; picks = []; }
@@ -429,10 +434,10 @@ async function putBox(c) {   // 끌 수 없는 폰에서도 옮길 수 있게 �
 async function newCat(top) { const n = await askText(top ? '서브 카테고리 만들기' : '카테고리 만들기', top ? `'${plainOf(top)}' 안에 만들어요.` : boxed() ? `'${boxAt(view() === '*' ? '' : view()).name}' 서랍에 만들어요.` : ''); const s = n && Md.sanitize(n.replace(/›/g, ' ')); if (s === TplCat && !top) return toast(NotTpl); if (s && await work(async () => { await store.addCat(s, top, view() === '*' ? '' : view()); return true; }) && (set.catsHid || set.catsShut.includes(top))) { set.catsHid = false; set.catsShut = set.catsShut.filter(c => c !== top); keep(); side(); } }
 function catMenu(e, c) {
   menu(e, [!topOf(c) && ['서브 카테고리 만들기', () => newCat(c)],
-    ['이름 바꾸기', async () => { const n = await askText('카테고리 이름 바꾸기', '', shortOf(c)), s = n && Md.sanitize(n.replace(/›/g, ' ')); if (s === TplCat && !topOf(c)) return toast(NotTpl); if (s) await work(async () => { await store.renameCat(c, s); if (set.catsShut.includes(c)) { set.catsShut = set.catsShut.map(x => x === c ? inBox(boxOf(c), s) : x); keep(); side(); } if (sel === c) pick(topOf(c) ? topOf(c) + SEP + s : inBox(boxOf(c), s)); }, '바꾸는 중'); }],
+    ['이름 바꾸기', async () => { const n = await askText('카테고리 이름 바꾸기', '', shortOf(c)), s = n && Md.sanitize(n.replace(/›/g, ' ')); if (s === TplCat && !topOf(c)) return toast(NotTpl); if (s) await work(() => store.renameCat(c, s)); }],
     !store.tree().some(x => topOf(x) === c) && store.tree().some(x => !topOf(x) && x !== VoiceCat && x !== TplCat && x !== c && x !== topOf(c) && boxOf(x) === boxOf(c)) && ['다른 카테고리 안으로 옮기기', () => putBox(c)], boxed() && ['다른 서랍으로 옮기기', () => catToBox(c)], topOf(c) && ['밖으로 꺼내기', () => putCat(c, '', null)],
-    ['아이콘 변경', () => emojiBox(`'${shortOf(c)}' 아이콘 변경`, f => work(() => store.catIcon(c, f?.name)), true, store.colors[c + '/*icon'])],
-    h('div', { style: 'padding:4px 12px;font-size:13.5px' }, '카테고리 색'), palette(store.colors[c + '/'], k => work(() => store.catColorSet(c, k))), store.colors[c + '/'] && [topOf(c) ? '위 카테고리 색 따르기' : '색 없음', () => work(() => store.catColorSet(c, null))], '-',
+    ['아이콘 변경', () => emojiBox(`'${shortOf(c)}' 아이콘 변경`, f => work(() => store.catIcon(c, f?.name)), true, store.catLook(c, '/*icon'))],
+    h('div', { style: 'padding:4px 12px;font-size:13.5px' }, '카테고리 색'), palette(store.catLook(c, '/'), k => work(() => store.catColorSet(c, k))), store.catLook(c, '/') && [topOf(c) ? '위 카테고리 색 따르기' : '색 없음', () => work(() => store.catColorSet(c, null))], '-',
     ['카테고리 삭제 (문서는 미분류로)', async () => { if (await sure(`'${shortOf(c)}' 카테고리를 삭제할까요?`, "안에 있는 문서는 지워지지 않고 '미분류'로 옮겨져요." + (store.tree().some(x => topOf(x) === c) ? ' 서브 카테고리와 그 안의 문서는 그대로 남고, 밖으로 나와요.' : ''), '삭제')) { await work(() => store.dropCat(c), '옮기는 중'); if (sel === c) pick('*'); } }]]);
 }
 
@@ -505,30 +510,44 @@ function tile(n) {
   let k = held.get(n); if (!k || k.look.length !== look.length || k.look.some((x, i) => x !== look[i])) k = { look, el: (set.rows ? row : card)(n) }; fresh1.set(n, k); return k.el;
 }
 // ---- 빠른보기: 문서에 든 이미지, 링크, 첨부파일을 모아 본다. 누르면 그것이 든 문서가 그 자리에서 열린다. 잠긴 문서는 열어 둔 동안에도 뺀다 ----
-const LookKinds = { pic: '이미지', link: '링크', file: '첨부파일' }, LookIcon = { pic: 'Picture', file: 'Clip', link: 'Link' };
+const LookKinds = { pic: '이미지', film: '영상', link: '링크', file: '첨부파일' }, LookIcon = { pic: 'Picture', file: 'Clip', link: 'Link' };
 let lookKind = '', lookMost = 200;
 function things() {
   const q = query.trim().toLowerCase().split(/\s+/).filter(Boolean), o = [];
   for (const n of store.notes.filter(n => !n.locked && store.inView(n, view()) && (!day || dayKey(n.born) === day)).sort(by())) {
     for (const t of partsOf(n)) {
-      const i = t.kind === 'link' && !set.noPreview ? store.cards.get(t.at) : null, x = { ...t, n, pic: i?.Image, name: t.name || i?.Title || '' };
-      if (q.length) { const s = [x.name, x.at, n.name].join('\n').toLowerCase(), f = t.kind === 'link' ? '' : reader?.flat(t.at) || ''; if (!q.every(w => s.includes(w) || Letters.spot(f, Letters.flat(w)) >= 0)) continue; } o.push(x);
+      const i = t.kind === 'link' && !set.noPreview ? store.cards.get(t.at) : null, x = { ...t, n, pic: i?.Image, by: i?.Text || '', name: t.name || i?.Title || '' }; if (t.kind === 'link' && filmOf(t.at)) x.kind = 'film';
+      if (q.length) { const s = [x.name, x.at, n.name].join('\n').toLowerCase(), f = isLink(t) ? '' : reader?.flat(t.at) || ''; if (!q.every(w => s.includes(w) || Letters.spot(f, Letters.flat(w)) >= 0)) continue; } o.push(x);
     }
   }
   return o;
 }
 function looks() {
-  const el = document.querySelector('.list'), was = el.scrollTop, all = things(), of = k => all.filter(t => t.kind === k), kind = lookKind || Object.keys(LookKinds).find(k => of(k).length) || 'pic'; el.className = 'list looks'; seeing?.disconnect(); seeing = null;
-  const tabs = h('div', { className: 'tabs1', role: 'group', ariaLabel: '모아 볼 것' }, Object.entries(LookKinds).map(([k, t]) => h('button', { className: 'pill' + (kind === k ? ' on' : ''), type: 'button', ariaPressed: String(kind === k), onclick: () => { lookKind = k; lookMost = 200; list(); document.querySelector('.list').scrollTop = 0; } }, `${t} ${of(k).length}`)));
+  const el = document.querySelector('.list'), was = el.scrollTop, side = el.querySelector('.tabs1')?.scrollLeft || 0, all = things(), of = k => all.filter(t => t.kind === k), kind = lookKind || Object.keys(LookKinds).find(k => of(k).length) || 'pic'; el.className = 'list looks'; seeing?.disconnect(); seeing = null;
+  const tabs = h('div', { className: 'tabs1', role: 'group', ariaLabel: '모아 볼 것' }, Object.entries(LookKinds).map(([k, t]) => h('button', { className: 'tab1 of-' + k + (kind === k ? ' on' : ''), type: 'button', ariaPressed: String(kind === k), ariaLabel: `${t} ${of(k).length}개`, onclick: () => { lookKind = k; lookMost = 200; list(); document.querySelector('.list').scrollTop = 0; } }, h('span', {}, t), h('b', {}, String(of(k).length)))));
   const l = of(kind), more = l.length - lookMost;
-  el.replaceChildren(tabs, l.length ? h('div', { className: kind === 'pic' ? 'pics1' : 'rows1' }, l.slice(0, lookMost).map(kind === 'pic' ? picThing : rowThing)) : h('div', { className: 'none' }, query.trim() || day ? '찾는 것이 없어요.' : `문서에 ${LookKinds[kind]}${kind === 'file' ? '을' : '를'} 넣으면 여기에 모여요.`),
+  el.replaceChildren(tabs, l.length ? h('div', { className: kind === 'pic' ? 'pics1' : kind === 'film' ? 'films1' : 'rows1' }, l.slice(0, lookMost).map(kind === 'pic' ? picThing : kind === 'film' ? filmThing : rowThing)) : h('div', { className: 'none' }, query.trim() || day ? '찾는 것이 없어요.' : `문서에 ${LookKinds[kind]}${kind === 'file' || kind === 'film' ? '을' : '를'} 넣으면 여기에 모여요.`),
     more > 0 ? h('button', { className: 'btn more2', type: 'button', onclick: () => { lookMost += 200; list(); } }, `더 보기 (${more}개 남음)`) : '');
-  el.scrollTop = was;
+  el.scrollTop = was; slide(tabs, side);
+}
+// 칸 단추가 한 줄에 다 안 들어가면 옆으로 민다: 손가락, 마우스로 끌기, 휠. 더 있는 쪽은 흐리게 보이고, 고른 칸은 늘 보이는 자리로 온다
+function slide(t, at) {
+  const edge = () => { const most = t.scrollWidth - t.clientWidth; t.classList.toggle('moreL', t.scrollLeft > 2); t.classList.toggle('moreR', t.scrollLeft < most - 2); }; t.onscroll = edge; t.scrollLeft = at;
+  const on = t.querySelector('.on'); if (on) { const a = on.offsetLeft - t.offsetLeft, pad = 34; if (a - pad < t.scrollLeft) t.scrollLeft = a - pad; else if (a + on.offsetWidth + pad > t.scrollLeft + t.clientWidth) t.scrollLeft = a + on.offsetWidth + pad - t.clientWidth; } edge();
+  t.addEventListener('wheel', e => { if (t.scrollWidth > t.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); t.scrollLeft += e.deltaY; } }, { passive: false });
+  let from = null, moved = false; t.onpointerdown = e => { moved = false; if (e.pointerType === 'mouse' && !e.button) from = { x: e.clientX, l: t.scrollLeft }; }; t.onpointermove = e => { if (!from) return; if (!(e.buttons & 1)) return void (from = null); const d = e.clientX - from.x; if (Math.abs(d) > 5) moved = true; if (moved) t.scrollLeft = from.l - d; }; t.onpointerup = t.onpointerleave = () => { from = null; };
+  t.addEventListener('click', e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
 }
 const opener = (t, say) => ({ type: 'button', ariaLabel: `${say}, ${leafOf(t.n.name)} 문서 열기`, onclick: () => goTo(t) });
 function picThing(t) {
   const b = h('button', { ...opener(t, '이미지'), className: 'pic1' + (open === t.n ? ' on' : '') }, h('span', { className: 'th' }), h('span', { className: 'cap' }, leafOf(t.n.name)));
   const s = b.firstChild, u = store.thumbs.get(t.at); if (u) s.append(h('img', { src: u, alt: '' })); else { s.dataset.thumb = t.at; (seeing ||= new IntersectionObserver(l => l.forEach(e => { if (e.isIntersecting) { seeing?.unobserve(e.target); thumbQ.push(e.target); thumbGo(); } }), { root: document.querySelector('.list'), rootMargin: '300px' })).observe(s); } return b;
+}
+// 영상: 그림을 누르면 바로 보고, 제목을 누르면 그것이 든 문서가 열린다
+function filmThing(t) {
+  const name = t.name || t.at, pic = t.pic && /^[A-Za-z0-9+/=]+$/.test(t.pic);
+  return h('div', { className: 'film1' + (open === t.n ? ' on' : '') }, h('a', { className: 'th', href: t.at, target: '_blank', rel: 'noopener noreferrer', title: '영상 보기', ariaLabel: name + ', 영상 보기' }, pic ? h('img', { src: 'data:image/jpeg;base64,' + t.pic, alt: '' }) : '', h('span', { className: 'play1' }), h('span', { className: 'from1' }, filmOf(t.at))),
+    h('button', opener(t, name), h('b', {}, name), h('small', {}, leafOf(t.n.name))));
 }
 function rowThing(t) {
   let host = ''; if (t.kind === 'link') try { host = new URL(t.at).hostname.replace(/^(www|m)\./, ''); } catch { } const f = t.kind === 'file' && store.fileOf(t.at), name = t.name || t.at;
@@ -545,8 +564,9 @@ async function thumbGo() {
   catch { if (s.isConnected) s.textContent = '불러오지 못했어요'; } finally { thumbN--; thumbGo(); }
 }
 // 문서를 열고 그것이 있는 자리로 간다
+const isLink = t => t.kind === 'link' || t.kind === 'film';
 function goTo(t) {
-  show(t.n); const p = document.querySelector('.pane'), k = t.kind === 'link' ? linkKey(t.at) : t.at, find = () => t.kind === 'link' ? [...p.querySelectorAll('.doc a[href],.todo a[href]')].find(a => linkKey(a.href) === k) : [...p.querySelectorAll('[data-pic],[data-file]')].find(e => (e.dataset.pic || e.dataset.file) === k);
+  show(t.n); const p = document.querySelector('.pane'), k = isLink(t) ? linkKey(t.at) : t.at, find = () => isLink(t) ? [...p.querySelectorAll('.doc a[href],.todo a[href]')].find(a => linkKey(a.href) === k) : [...p.querySelectorAll('[data-pic],[data-file]')].find(e => (e.dataset.pic || e.dataset.file) === k);
   const go = () => { const e = open === t.n && find(); if (e) e.scrollIntoView({ block: 'center' }); return e; }, e = go(); if (!e) return; e.classList.add('here1'); setTimeout(() => e.classList.remove('here1'), 2200);
   for (const i of p.querySelectorAll('[data-pic]')) if (!i.querySelector('img')) { const o = new MutationObserver(() => { const g = i.querySelector('img'); if (g) { o.disconnect(); g.addEventListener('load', () => { if (Date.now() < until) go(); }); } }); o.observe(i, { childList: true }); setTimeout(() => o.disconnect(), 6000); }   // 위쪽 그림이 늦게 나오면 자리가 밀린다
   let until = Date.now() + 6000; for (const v of ['pointerdown', 'wheel', 'keydown']) p.addEventListener(v, () => { until = 0; }, { once: true, passive: true });
@@ -736,7 +756,7 @@ const catSelect = (now, voice) => {
   return h('select', { ariaLabel: '서랍과 카테고리' }, [...store.boxes].sort((a, b) => (b.id === view()) - (a.id === view())).map(b => h('optgroup', { label: b.name + ' 서랍' }, one(inBox(b.id, '')), all.filter(c => !shared(c) && boxOf(c) === b.id).map(one))), all.filter(shared).map(one));
 };
 // 스크랩할 때 처음에 골라 둘 곳: 지난번에 고른 곳이 지금 서랍이면 그곳, 아니면 name 카테고리, 그것도 없으면 미분류
-const scrapTo = name => { const in1 = c => view() === '*' || boxOf(c) === view(), c = name && (view() === '*' ? name : inBox(view(), name)); return set.scrapCat && store.cats.includes(set.scrapCat) && in1(set.scrapCat) ? set.scrapCat : c && store.cats.includes(c) ? c : looseHere(); };
+const scrapTo = name => { const in1 = c => view() === '*' || boxOf(c) === view(), c = name && (view() === '*' ? name : inBox(view(), name)); return set.scrapCat && store.seen().includes(set.scrapCat) && in1(set.scrapCat) ? set.scrapCat : c && store.seen().includes(c) ? c : looseHere(); };
 // 스크랩과 아카이브 창의 카테고리 칸. 맨 아래 "+ 새 카테고리"를 고르면 이름 칸이 나오고, 저장할 때 만든다
 function catPick(now, name) {
   const New = '\0', s = catSelect(now), i = h('input', { ariaLabel: '새 카테고리 이름', placeholder: '새 카테고리 이름', maxLength: 60, autocomplete: 'off', value: name || '', style: 'margin-top:8px' });
@@ -752,7 +772,7 @@ function catPick(now, name) {
   };
 }
 async function catMake(name) {   // 만들었거나 이미 있으면 true
-  if (!name || !await work(async () => { const b = view() === '*' ? '' : view(); if (!store.cats.some(c => low(c) === low(inBox(b, name)))) await store.addCat(name, '', b); return true; }, '카테고리를 만드는 중')) return !name;
+  if (!name || !await work(async () => { const b = view() === '*' ? '' : view(); if (!store.seen().some(c => low(c) === low(inBox(b, name)))) await store.addCat(name, '', b); return true; }, '카테고리를 만드는 중')) return !name;
   if (set.catsHid) { set.catsHid = false; keep(); } side(); return true;
 }
 async function past(n) {
@@ -867,7 +887,7 @@ async function saveTpl(n) {
   if (!bodyOf(n).trim()) return toast('빈 문서예요. 내용을 적은 뒤 템플릿으로 등록해 주세요.');
   const was = leafOf(n.name), name = await box('템플릿 등록', h('div', {}, h('p', {}, '이 문서를 본떠 템플릿을 만들어요. 이 문서는 그대로 있어요. 새 문서를 만들면 아래쪽에 "템플릿 불러오기"가 나와요.'), h('input', { value: nameless(n) ? '' : Templates.bare(was), maxLength: 40, ariaLabel: '템플릿 이름', placeholder: '템플릿 이름', autocomplete: 'off' })), [['그만두기', null], ['등록', b => Md.sanitize(b.querySelector('input').value) || undefined, 1]]); if (!name) return;
   const text = Templates.save(was, name, bodyOf(n));
-  const t = await work(async () => { if (!store.cats.includes(TplCat)) await store.addCat(TplCat); const t = store.create(TplCat, text, name); await store.save(t); return t; }); draw();
+  const t = await work(async () => { if (!store.seen().includes(TplCat)) await store.addCat(TplCat); const t = store.create(TplCat, text, name); await store.save(t); return t; }); draw();
   if (t) toast('템플릿으로 등록했어요.', '열기', () => store.notes.includes(t) && show(t));
 }
 async function newTodo() { const n = await todo.make(); if (n) { day = null; query = ''; show(n); } }

@@ -86,6 +86,7 @@ class GoogleDrive {
   async find(id) {
     try { const i = await this.json(this.api + '/files/' + id + '?fields=' + this.fields); this.learn(i); return i.trashed ? null : i; } catch (e) { if (e.code === 404) { this.lost(id); return null; } throw e; }
   }
+  async named(name, parent) { const r = await this.json(this.api + '/files?' + this.q({ q: `name = '${name}' and '${parent}' in parents and trashed = false and 'me' in owners`, orderBy: 'createdTime', spaces: 'drive', fields: `files(${this.fields})` })), i = (r.files || []).find(f => f.name === name && f.parents?.includes(parent)); if (i) this.learn(i); return i || null; }   // 폴더 안에서 이름으로 찾기
   async blob(id) { return (await this.send(this.api + '/files/' + id + '?alt=media')).blob(); }
   async dir(name, parent, appProperties) { return this.learn(await this.json(this.api + '/files?fields=' + this.fields, { method: 'POST', ...this.body({ name, mimeType: FOLDER, parents: [parent], appProperties }) })); }
   // 드라이브의 휴지통에 싱크메모 폴더가 있는지

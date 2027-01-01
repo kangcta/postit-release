@@ -2,7 +2,7 @@
 // 여기는 화면을 모른다. 바뀌면 onchange를 부른다.
 const Names = {
   color: '포스트잇 색상.json', born: '포스트잇 만든 시각.json', order: '포스트잇 카테고리.json', alarm: '싱크메모 알람.json', tasks: '싱크메모 구글할일.json',
-  lock: '싱크메모 잠금.json', trash: '휴지통', trashInfo: '휴지통/휴지통 정보.json', history: '.포스트잇 수정기록', links: '.싱크메모 링크', prefs: '싱크메모 설정.json', letters: '싱크메모 글자.json', boxes: '싱크메모 서랍.json', mark: '.싱크메모 폴더'
+  lock: '싱크메모 잠금.json', trash: '휴지통', trashInfo: '휴지통/휴지통 정보.json', history: '.포스트잇 수정기록', links: '.싱크메모 링크', prefs: '싱크메모 설정.json', letters: '싱크메모 글자.json', boxes: '싱크메모 서랍.json', habits: '싱크메모 루틴.json', mark: '.싱크메모 폴더'
 };
 const MaxText = 1000000;   // 이보다 큰 글 파일은 읽지 않는다(PC용 Store.cs와 같게). 열려 있던 문서는 커져도 그대로 둔다
 const OURS = ['images', 'files', '포스트잇_이미지', '싱크메모_첨부파일'], SEP = ' › ';
@@ -68,6 +68,7 @@ class Store {
   prefs = {}; letters = {};   // letters: 그림과 PDF 속 글자(read.js)
   boxes = [];   // 서랍 { id, name, color, sort }, 보이는 차례대로. 둘보다 적으면 서랍을 안 쓰는 것이다
   waiting = new Map();   // 아직 저장 폴더에 못 적은 알람: ID → { was, now }
+  habits = []; habitMap = {}; habitWait = new Map();   // 루틴(habit.js), 드라이브에서 읽은 그대로, 아직 못 적은 것: 항목 → { now } (now가 null이면 지우기)
   onchange = () => { }; onstate = () => { }; token = null; ready = false;
   constructor(drive) { this.drive = drive; pend.length = 0; }
 
@@ -116,7 +117,7 @@ class Store {
     this.prefs = await this.map(Names.prefs) ?? this.prefs; this.letters = await this.map(Names.letters) ?? this.letters;
     // 읽지 못한 것(undefined)은 앞서 읽은 것을 그대로 쓴다
     this.colors = colors ?? this.colors; this.bornMap = born ?? this.bornMap; this.alarms = alarms ?? this.alarms; this.tasks = tasks ?? this.tasks; this.trashInfo = info ?? this.trashInfo;
-    if (boxes) this._boxes(boxes);
+    if (boxes) this._boxes(boxes); this.habitMap = await this.map(Names.habits) ?? this.habitMap; this._lost();
     const at = Array.isArray(order) ? order.map(low) : [];
     const rank = c => { const i = at.indexOf(low(c)); return i < 0 ? 1e9 : i; };
     this.cats = [...this.dirs.keys()].filter(d => d && !d.includes('/') && d !== Names.trash && !/^[.$]/.test(d) && !OURS.includes(d)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, 'ko'));
@@ -150,7 +151,8 @@ class Store {
       try { return await again(); } catch (e) { if (!e.nofolder) throw e; }
       const mine = await this.drive.dir('싱크메모', 'root', { thync: 'root' }); await again();
       if (!guide || this.dirs.get('').id !== mine.id || this.notes.length || this.bin.length) return;
-      const n = this.create('', guide[0]); n.own = guide[1]; try { await this._save(n); } catch (e) { if (e instanceof NeedLogin) throw e; }   // 못 올렸으면 적던 글처럼 남아 다음에 올라간다
+      for (const [k, v] of Object.entries(Habit.examples())) this.habitWait.set(k, { now: v });
+      const n = this.create('', guide[0]); n.own = guide[1]; try { await this._save(n); } catch (e) { if (e instanceof NeedLogin) throw e; } await this._habits().catch(() => { });   // 못 올렸으면 적던 글처럼 남아 다음에 올라간다
     });
   }
   // 두 기기가 거의 같은 때 처음 시작해서 폴더가 둘이 된 경우. 규칙은 PC용 Cloud.cs의 Merge와 같다. 옮긴 것이 있으면 true
@@ -196,7 +198,7 @@ class Store {
     n.locked = Md.locked(n.text);
     return n;
   }
-  changed() { this.byDoc = null; this.rings(); this.onchange(); }
+  changed() { this.byDoc = null; this.rings(); this.customs(); this.onchange(); }
 
   // ---- 문서끼리 연결(docs-format.md): 만든 시각으로 먼저 찾아서, 제목이나 카테고리가 바뀌어도 이어진다 ----
   docAt(d, label = '') {
@@ -233,9 +235,9 @@ class Store {
     this.changed(); return this.run(async () => { if (a && n.id && !this.bornMap[n.name]) this.bornMap = await this.edit(Names.born, d => { d[n.name] ||= n.born; }); await this._alarms(); });
   }
   // 울린 알람을 확인하거나(반복이면 다음 차례로) 10분 뒤로 미룬다
-  answer(a, later) {
+  answer(a, later) {   // a는 하나이거나 여럿
     const now = new Date();
-    this._put(a.id, later ? Alarm.write({ ...a, snooze: new Date(+now + 6e5) }) : a.repeat ? Alarm.write({ ...a, snooze: null, due: Alarm.next(a.due, a.repeat, a.day, now) }) : null);
+    for (const x of [a].flat()) this._put(x.id, later ? Alarm.write({ ...x, snooze: new Date(+now + 6e5) }) : x.repeat ? Alarm.write({ ...x, snooze: null, due: Alarm.next(x.due, x.repeat, x.day, now) }) : null);
     this.changed(); return this.saveAlarms();
   }
   saveAlarms() { return this.run(() => this._alarms()); }
@@ -245,6 +247,27 @@ class Store {
     this.alarms = await this.edit(Names.alarm, d => { for (const [id, w] of list) if (w.force || d[id] === w.was) { if (w.now) d[id] = w.now; else delete d[id]; } });
     for (const [id, w] of list) if (this.waiting.get(id) === w) this.waiting.delete(id);
     this.changed();
+  }
+  // ---- 루틴(habit.js): 알람처럼 이 화면에 먼저 맞추고, 저장 폴더에는 쓸 수 있을 때 항목마다 적는다 ----
+  customs() { const all = { ...this.habitMap }; for (const [k, w] of this.habitWait) if (w.now == null) delete all[k]; else all[k] = w.now; this.habits = Habit.all(all); }
+  setHabits(o) { for (const [k, v] of Object.entries(o)) this.habitWait.set(k, { now: v }); this.changed(); return this.saveHabits(); }
+  dropHabit(id) { const mine = k => k === 'h:' + id || k === 'z ' + id || k.startsWith(id + ' '); for (const k of [...Object.keys(this.habitMap), ...this.habitWait.keys(), 'h:' + id]) if (mine(k)) this.habitWait.set(k, { now: null }); this.changed(); return this.saveHabits(); }
+  saveHabits() { return this.run(() => this._habits()); }
+  async _habits() {
+    const list = [...this.habitWait]; if (!list.length) return;
+    this.habitMap = await this.edit(Names.habits, d => Store.putHabits(d, list));
+    for (const [k, w] of list) { if (this.habitWait.get(k) === w) this.habitWait.delete(k); if (w.now == null) this.habitSure.delete(k); else this.habitSure.set(k, { now: w.now, t: Date.now() }); } this.changed();
+  }
+  // 두 기기가 똑같은 순간에 적으면 먼저 적은 쪽이 통째로 덮일 수 있다. 방금 적은 것이 파일에서 사라졌으면 한 번 더 적는다
+  habitSure = new Map();
+  _lost() {
+    let any = false; for (const [k, w] of this.habitSure) { const id = k.startsWith('h:') ? '' : k.startsWith('z ') ? k.slice(2) : k.split(' ')[0]; if (Date.now() - w.t > 6e5) this.habitSure.delete(k); else if (id && !(k in this.habitMap) && 'h:' + id in this.habitMap && !this.habitWait.has(k)) { this.habitWait.set(k, { now: w.now }); any = true; } }
+    if (any) setTimeout(() => this.saveHabits().catch(() => { }));
+  }
+  // 지운 루틴은 그사이 다른 기기가 적은 체크까지 지우고, 다른 기기가 지운 루틴은 여기서 체크한 것 때문에 되살아나지 않게 한다
+  static putHabits(d, list) {
+    const gone = new Set(list.filter(([k, w]) => k.startsWith('h:') && w.now == null).map(([k]) => k.slice(2))); for (const [k, w] of list) if (w.now == null) delete d[k]; else d[k] = w.now;
+    for (const k of Object.keys(d)) { const id = k.startsWith('h:') ? k.slice(2) : k.startsWith('z ') ? k.slice(2) : k.slice(0, k.indexOf(' ')); if (gone.has(id)) delete d[k]; }
   }
   // 카테고리의 색('/')이나 아이콘('/*icon'). 이름을 바꾸는 중이면 옛 이름에 적힌 것이 먼저다
   catLook(c, k) { const at = [c]; for (let i = pend.length; i--;) at.unshift(unmoved(pend[i], at[0])); return at.map(a => this.colors[a + k]).find(v => v); }
@@ -270,7 +293,7 @@ class Store {
   }
   // 여러 기기가 함께 쓰는 파일: 가장 새 내용을 받아 그 항목만 고친다. 읽지 못하면 덮어쓰지 않는다.
   async edit(p, change, empty = {}) {
-    const had = this.files.get(p); let d = empty;
+    let had = this.files.get(p), d = empty; if (!had && p === leafOf(p) && this.drive.named) { had = await this.drive.named(p, await this.dirId('')); if (had) this.files.set(p, had); }   // 다른 기기가 방금 만들었을 수 있다. 두 벌이 되지 않게 새로 만들기 전에 물어본다
     if (had) {
       const now = await this.drive.find(had.id);
       if (now) { this.files.set(p, now); d = JSON.parse(await this.text(now)); } else this.files.delete(p);

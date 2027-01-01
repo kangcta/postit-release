@@ -11,5 +11,14 @@ const demoFiles = () => {
   ];
   const names = list.map(([p, , d]) => [p.slice(0, -3), d.slice(0, 19) + 'Z']);
   return [...list, ['포스트잇 만든 시각.json', JSON.stringify(Object.fromEntries(names)), t(6)], ['포스트잇 카테고리.json', JSON.stringify(['스크랩', '세무', '세무 › 부가세', '유튜브']), t(6)],
+    ['싱크메모 루틴.json', JSON.stringify(demoHabits()), t(0)],
     ['포스트잇 색상.json', JSON.stringify({ '세무/': 'blue', '유튜브/': 'pink', '스크랩/': 'green', '세무/*icon': '1f9fe', '유튜브/*icon': '1f3ac', '스크랩/*icon': '1f4ce', '세무 › 부가세/부가세 신고 준비*star': '1' }), t(6)]];
 };
+// 연습용 루틴 여섯 개. 오늘은 몇 개만 해 둔 모습이다
+function demoHabits() {
+  const t = Habit.day(), o = {}, l = [['영어공부', '1f524', 'blue', '1234567', '21:00', 74, .85, 1], ['독서', '1f4d6', 'green', '1234567', '22:30', 60, .75, 0], ['운동', '1f3c3', 'yellow', '135', '07:00', 67, .85, 1], ['영양제', '1f48a', 'purple', '1234567', '', 45, .92, 1], ['블로그 쓰기', '270f', 'pink', '24', '14:00', 40, .8, 1], ['유튜브 대본', '1f3ac', 'orange', '15', '', 31, .8, 0]];
+  l.forEach(([name, icon, color, days, alarm, back, good, now], i) => {
+    const id = 'd0000' + (i + 1), from = Habit.add(t, -back); o['h:' + id] = [name, icon, color, from + '=' + days, alarm, i + 1].join('\n'); o['z ' + id] = t + ' off';
+    for (let k = 0; k <= back; k++) { const s = Habit.add(from, k), x = Math.abs(Math.sin((k + 1) * (i + 2) * 12.9898) * 43758.5453) % 1; if (days.includes(Habit.dow(s)) && (k === back ? now : x < good || back - k < 3 + i && i < 4)) o[id + ' ' + s] = '1'; }
+  }); return o;
+}

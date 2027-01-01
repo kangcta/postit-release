@@ -25,6 +25,8 @@ const Alarm = {
   again: a => ({ day: '매일', week: '매주', month: '매달' })[a.repeat] || '',
   short: a => { const t = Alarm.at(a), r = Alarm.again(a); return `${Alarm.two(t.getMonth() + 1)}.${Alarm.two(t.getDate())}(${'일월화수목금토'[t.getDay()]}) ${Alarm.two(t.getHours())}:${Alarm.two(t.getMinutes())}${r && ' ' + r}`; },
   text: (a, t = Alarm.at(a)) => { const r = Alarm.again(a); return `${Alarm.dayText(t)} ${Alarm.clock(t)}${r && ', ' + r}`; },
+  // 울리는 창의 시각. 놓친 것은 어느 날이었는지 알아야 해서 날짜까지
+  when: (a, late) => late || !Alarm.again(a) ? Alarm.text(a, a.due) : `${{ day: '매일', week: `매주 ${'일월화수목금토'[a.due.getDay()]}요일`, month: `매달 ${a.day}일` }[a.repeat]} ${Alarm.clock(a.due)}`,
   // 모아보기의 칸
   groups: ['확인 안 한 알람', '오늘', '내일', '7일 이내', '한 달 이내', '그 이후'],
   group(a, now = new Date()) {

@@ -20,10 +20,17 @@ const Letters = {
     if (a === b) return 0; a -= 0xac00; b -= 0xac00; if (a < 0 || b < 0 || a > 11171 || b > 11171) return 9;
     const one = (k, x, y) => x === y ? 0 : Letters.twins[k].has(x * 32 + y) ? 1 : 9; return one(0, Math.floor(a / 588), Math.floor(b / 588)) + one(1, Math.floor(a % 588 / 28), Math.floor(b % 588 / 28)) + one(2, a % 28, b % 28);
   },
-  // 빈칸을 뺀 글에서 찾은 자리, 없으면 -1. 그대로 있는 것이 먼저이고, 없으면 닮은 글자로 잘못 읽은 것을 찾는다. 한글이 세 글자면 한 군데, 네 글자부터 두 군데까지. 짧은 말은 엉뚱한 것이 나와서 그대로만
+  // 우리말에 없다시피 한 글자(푿, 붇, 쌧). 이런 글자로 적힌 것은 잘못 읽은 것이 거의 틀림없다. 받침 ㄷㅈㅊㅋㅌㅍ은 쓰는 글자가 몇 없어 적어 두고, 나머지는 흔히 쓰는 2350자(KS X 1001)에 없는 것. PC용 Letters.Odd와 같게 둔다
+  ends: new Set('갇걷곧굳귿긷낟닫돋듣딛뜯맏묻믿받뻗섣숟싣쏟얻엳짇갖곶궂꽂낮늦딪맞맺멎빚잊잦젖짖찢찾엊꽃낯닻덫돛및몇벚빛숯좇쫓녘엌같겉곁깥끝낱맡뭍밑밭뱉볕붙샅솥숱얕옅짙팥흩갚겊깊높늪닢덮릎섶숲싶앞엎옆잎짚'), plain: null,
+  odd(c) {
+    if (!Letters.plain) { const b = new Uint8Array(4700); for (let i = 0; i < 2350; i++) { b[i * 2] = 0xb0 + Math.floor(i / 94); b[i * 2 + 1] = 0xa1 + i % 94; } Letters.plain = new Set(new TextDecoder('euc-kr').decode(b)); }
+    const x = c.charCodeAt(0) - 0xac00, e = x % 28; return x >= 0 && x < 11172 && (e === 7 || e > 21 && e < 27 ? !Letters.ends.has(c) : !Letters.plain.has(c));
+  },
+  // 빈칸을 뺀 글에서 찾은 자리, 없으면 -1. 그대로 있는 것이 먼저이고, 없으면 닮은 글자로 잘못 읽은 것을 찾는다. 한글이 세 글자면 한 군데, 네 글자부터 두 군데까지.
+  // 두 글자(붙여)는 엉뚱한 것이 나오기 쉬워서, 한 글자만 다르고 그 글자가 우리말에 없다시피 할 때만(푿여). 한 글자는 그대로만
   spot(flat, w) {
-    const i = flat.indexOf(w); if (i >= 0 || !flat) return i; const n = (w.match(/[가-힣]/g) || []).length, most = n < 3 ? 0 : n < 4 ? 1 : 2, L = w.length, c = Array.from({ length: L }, (_, k) => w.charCodeAt(k)); if (!most) return -1;
-    for (let s = 0; s + L <= flat.length; s++) { let off = 0; for (let k = 0; k < L && off <= most; k++) { const x = flat.charCodeAt(s + k); if (x !== c[k]) off += Letters.apart(x, c[k]); } if (off <= most) return s; }
+    const i = flat.indexOf(w); if (i >= 0 || !flat) return i; const n = (w.match(/[가-힣]/g) || []).length, most = n < 2 ? 0 : n === 3 ? 1 : 2, L = w.length, c = Array.from({ length: L }, (_, k) => w.charCodeAt(k)); if (!most) return -1;
+    for (let s = 0; s + L <= flat.length; s++) { let off = 0, at = -1; for (let k = 0; k < L && off <= most; k++) { const x = flat.charCodeAt(s + k); if (x !== c[k]) { off += n === 2 && at >= 0 ? 9 : Letters.apart(x, c[k]); at = s + k; } } if (off <= most && (n > 2 || Letters.odd(flat[at]))) return s; }
     return -1;
   },
   // 찾은 말의 앞뒤를 한 줄로. 못 찾으면 ''

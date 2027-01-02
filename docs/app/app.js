@@ -451,10 +451,23 @@ function catMenu(e, c) {
 let tagWide = false, tagWord = null; const tagSize = new ResizeObserver(() => fitTags());
 const tagFind = h('div', { className: 'find tagFind', html: svg('Search', 16) });
 function setWide(on) { tagWide = on; tagWord.value = ''; fitTags(); const p = document.querySelector('.pills'); if (p) p.scrollTop = p.scrollLeft = 0; if (on && matchMedia('(hover:hover)').matches) tagWord.focus(); }
+// 넓은 화면에서는 PC처럼 검색 칸 위, 제목 오른쪽에 둔다. 제목 옆에 자리가 모자라면 제목 아랫줄에, 폰에서는 검색 칸 아래에 둔다
+let tagBeside = false;
+function putTags(bar) {
+  const top = document.querySelector('.main>.top'), row = bar.querySelector('.pills'), find = document.querySelector('.main>.find'); if (!top || !row || !find) return;
+  const mine = bar.contains(document.activeElement), move = (ok, go) => { if (!ok) { go(); if (mine) tagWord.focus(); } }, wide = innerWidth >= 600;
+  if (!wide) return move(find.nextSibling === bar, () => find.after(bar));
+  // 문서를 고르는 동안에는 PC처럼 제목 옆의 태그를 숨긴다. 줄이 따로 있었으면 그대로 두어 목록이 움직이지 않는다
+  if (top.matches('.pickBar')) { bar.hidden = tagBeside && !tagWide; return move(find.previousSibling === bar, () => find.before(bar)); }
+  move(bar.parentNode === top, () => top.querySelector('h1').after(bar));
+  const r = document.createRange(), w = e => e.getBoundingClientRect().width, css = getComputedStyle(top); r.selectNodeContents(top.querySelector('h1'));
+  const room = top.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - Math.min(w(r), 320) - [...top.children].filter(e => e !== bar && e.tagName !== 'H1' && e.offsetWidth).reduce((n, e) => n + w(e) + 8, 16);
+  tagBeside = room >= Math.min(200, [...row.children].reduce((n, e) => n + w(e) + 6, 0)); top.classList.toggle('tagged', tagBeside); top.classList.toggle('spread', !tagBeside);
+}
 function fitTags() {
   const bar = document.querySelector('.bar'), box = bar?.querySelector('.pills'); if (!box) return; const more = bar.querySelector('.moreTags'), all = [...box.children], q = tagWord.value.trim().replace(/^#/, '');
-  const at = [box.scrollTop, box.scrollLeft]; for (const b of all) b.hidden = false; bar.classList.remove('wide'); more.hidden = true; const over = box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > box.clientHeight + 1, wide = over && tagWide;
-  more.hidden = !over; bar.classList.toggle('wide', wide); let none = false;
+  const at = [box.scrollTop, box.scrollLeft]; for (const b of all) b.hidden = false; bar.classList.remove('wide', 'beside'); more.hidden = true; putTags(bar); const over = box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > box.clientHeight + 1, wide = over && tagWide;
+  more.hidden = !over; bar.classList.toggle('wide', wide); if (wide && bar.parentNode.matches('.top')) bar.parentNode.classList.replace('tagged', 'spread'); bar.classList.toggle('beside', wide && bar.clientWidth >= 560); let none = false;
   if (wide && q) { for (const b of all) b.hidden = b.dataset.tag != null && TagFind.fit(b.dataset.tag, q) < 0; none = !all.some(b => b.dataset.tag != null && !b.hidden); }
   tagFind.classList.toggle('none1', none); [box.scrollTop, box.scrollLeft] = at;
   // 접혀서 안 보이는 고른 태그는 단추에 이름을 적어 준다
@@ -475,7 +488,7 @@ function dayBtn() {
   b.ariaExpanded = String(dayDown); return b;
 }
 function main() {
-  const el = document.querySelector('.main'), was = el.querySelector('.list')?.scrollTop || 0, input = el.querySelector('.find input'), focus = input && document.activeElement === input, tagIn = document.activeElement === tagWord, pillsWas = el.querySelector('.pills'), pillsAt = [pillsWas?.scrollTop || 0, pillsWas?.scrollLeft || 0];
+  const el = document.querySelector('.main'), was = el.querySelector('.list')?.scrollTop || 0, input = el.querySelector('.find:not(.tagFind) input'), focus = input && document.activeElement === input, tagIn = document.activeElement === tagWord, pillsWas = el.querySelector('.pills'), pillsAt = [pillsWas?.scrollTop || 0, pillsWas?.scrollLeft || 0];
   const again = h('div', { className: 'again', hidden: state !== 'login' }, h('span', {}, '구글 연결 시간이 끝났어요.'), h('button', { onclick: reconnect }, '다시 연결')), sideBtn = h('button', { className: 'sideBtn', type: 'button', role: 'switch', onclick: () => { set.side = !set.side; keep(); if (!set.side && open) close(); sided(); }, html: svg('Side', 20) + '<i></i>' }), menuBack = set.fold ? ib('MenuOpen', '왼쪽 메뉴 펴기', () => foldTo(false), 'foldBtn') : null;
   if (sel === '?habit') { if (habits.moving) return; habits.main(el, [again, h('header', { className: 'top' }, menuBack || '', h('h1', {}, '루틴'), sideBtn)]); return sided(); }
   const trash = sel === '?trash', name = sel === '*' ? '전체' : sel === '' ? '미분류' : trash ? '휴지통' : sel === '?alarm' ? '알람' : sel === '?look' ? '빠른보기' : sel === '?tasks' ? 'Google Tasks' : sel.startsWith(TagKey) ? '#' + sel.slice(2) : plainOf(sel), bx = view() !== '*' && boxAt(view());
@@ -495,7 +508,7 @@ function main() {
   word.placeholder = (sel === '?look' ? '이름, 링크, 그림, PDF' : '제목, 내용, 태그, 그림, PDF') + (innerWidth < 480 ? ' 찾기' : ' 속 글자 찾기');
   const find = h('div', { className: 'find', html: svg('Search', 18) }); find.append(word, h('button', { type: 'button', className: 'wipe', title: '지우기', ariaLabel: '지우기', onclick: () => { word.value = query = ''; list(); unfold(); if (Glow.can) glowSoonAt('foundin'); } }, '×'));
   const box1 = h('div', { className: 'list' });
-  el.replaceChildren(again, top, dayDown && !chosen && !trash && sel !== '?alarm' ? days(true) : '', find, bar, box1); sided(); list(); box1.scrollTop = was; if (focus) input.focus(); tagSize.disconnect(); if (pills.isConnected) { [pills.scrollTop, pills.scrollLeft] = pillsAt; fitTags(); [pills.scrollTop, pills.scrollLeft] = pillsAt; tagSize.observe(bar); if (tagIn && bar.classList.contains('wide')) tagWord.focus(); }
+  el.replaceChildren(again, top, dayDown && !chosen && !trash && sel !== '?alarm' ? days(true) : '', find, bar, box1); sided(); list(); box1.scrollTop = was; if (focus) input.focus(); tagSize.disconnect(); if (pills.isConnected) { [pills.scrollTop, pills.scrollLeft] = pillsAt; fitTags(); [pills.scrollTop, pills.scrollLeft] = pillsAt; tagSize.observe(bar); tagSize.observe(top); if (tagIn && bar.classList.contains('wide')) tagWord.focus(); }
 }
 // 찾는 말이 다른 서랍에도 있으면 알려 준다
 function elsewhere() {
@@ -623,7 +636,7 @@ function chooseTo(n) {
 }
 // 누를 때 Ctrl(맥은 Command)이나 Shift를 누르고 있었으면 고르기로 받는다
 const picked = (e, n) => { const add = e.ctrlKey || e.metaKey; if (!add && !e.shiftKey) return false; e.preventDefault(); e.shiftKey ? chooseTo(n) : choose(n); return true; };
-const manyMenu = e => { const l = picking(); menu(e, [h('div', { style: 'padding:6px 12px;font-size:13.5px' }, `고른 문서 ${l.length}개`), ['카테고리 옮기기', () => moveMany(l)], [l.every(n => n.star) ? '고정 풀기' : '맨 위에 고정하기', () => starMany(l)], [impTip(l), () => { const on = !l.every(n => n.important); chosen = null; work(() => store.important(l, on)); main(); }], ['휴지통으로 보내기', () => { chosen = null; toss(l); main(); }], '-', ['고르기 그만두기', quit]]); };
+const manyMenu = e => { const l = picking(); menu(e, [h('div', { style: 'padding:6px 12px;font-size:13.5px' }, `고른 문서 ${l.length}개`), ['카테고리 옮기기', () => moveMany(l)], [impTip(l), () => { const on = !l.every(n => n.important); chosen = null; work(() => store.important(l, on)); main(); }], [l.every(n => n.star) ? '목록 맨 위 고정 풀기' : '목록 맨 위에 고정하기', () => starMany(l)], ['휴지통으로 보내기', () => { chosen = null; toss(l); main(); }], '-', ['고르기 그만두기', quit]]); };
 document.addEventListener('keydown', e => {
   if (!chosen || e.defaultPrevented || e.isComposing || document.querySelector('.veil') || e.target.closest?.('input,textarea,select,[contenteditable=true]')) return;
   if (e.key === 'Escape' && !menuEl) quit(); else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === 'KeyA') { e.preventDefault(); chosen = new Set([...chosen, ...shown()]); main(); }
@@ -645,7 +658,7 @@ async function sendMany(go, to) {
   const now = go.filter(n => store.notes.includes(n)); chosen = null; const done = work(() => Promise.all(now.map(n => store.move(n, to)))); main(); toast(`${now.length}개를 ${boxed() ? whereOf(to) : to ? shortOf(to) : '미분류'}(으)로 옮겼어요.`); await done; leave(now); if (now.includes(open)) pane();
 }
 // 별: 맨 위에 고정한다. 열어 둔 문서의 별 단추도 함께 바꾼다
-const starTip = n => n.star ? '고정 풀기' : '맨 위에 고정하기';
+const starTip = n => n.star ? '목록 맨 위 고정 풀기' : '목록 맨 위에 고정하기';
 async function starred(n) {
   if (!n.id) { if (store.blank(n)) return toast('글을 적은 뒤에 별을 눌러 주세요.'); if (!await work(async () => { await store.save(n); return true; }) || !n.id) return; }
   const p = work(() => store.star(n)); starHead(); await p; starHead();
@@ -661,7 +674,7 @@ function marks(n) {
   if (chosen) return [h('span', { className: 'chk' + (chosen.has(n) ? ' yes' : ''), html: chosen.has(n) ? svg('Check', 18) : '' })];
   const stop = f => e => { e.stopPropagation(); f(); };
   return [   // PC용의 카드와 같은 차례: 별, 종, 자물쇠, 휴지통
-    h('button', { className: 'mk star1' + (n.star ? ' keep star' : ''), title: n.star ? '고정 풀기' : '맨 위에 고정하기', ariaLabel: n.star ? '고정 풀기' : '맨 위에 고정하기', onclick: stop(() => starred(n)), html: svg(n.star ? 'StarOn' : 'Star', 18) }),
+    h('button', { className: 'mk star1' + (n.star ? ' keep star' : ''), title: n.star ? '목록 맨 위 고정 풀기' : '목록 맨 위에 고정하기', ariaLabel: n.star ? '목록 맨 위 고정 풀기' : '목록 맨 위에 고정하기', onclick: stop(() => starred(n)), html: svg(n.star ? 'StarOn' : 'Star', 18) }),
     n.todo && !n.alarm ? h('span', { className: 'mk slot bell1' }) : h('button', { className: 'mk bell1' + (n.alarm ? ' keep ring' : ''), title: bellTip(n), ariaLabel: bellTip(n), onclick: stop(() => alarmBox(n)), html: svg(n.alarm ? 'BellOn' : 'Bell', 18) }),
     n.todo ? h('span', { className: 'mk slot latch1' }) : h('button', { className: 'mk latch1' + (n.locked ? ' keep' : ''), title: n.locked ? '잠금 없애기' : '문서 잠그기', ariaLabel: n.locked ? '잠금 없애기' : '문서 잠그기', onclick: stop(() => n.locked ? unlockNote(n) : lockNote(n)), html: svg(n.locked ? 'LockClosed' : 'LockOpen', 18) }),
     h('button', { className: 'mk', title: '휴지통으로 보내기', ariaLabel: '휴지통으로 보내기', onclick: stop(() => toss(n)), html: svg('Trash', 18) }), h('button', { className: 'mk more', title: '더 보기', ariaLabel: '더 보기', onclick: e => noteMenu(e, n), html: svg('More', 18) })];
@@ -693,7 +706,7 @@ function card(n) {
 }
 function row(n) {
   const c = colorOf(store.colorOf(placeOf(n), n.own)), cat = catName(n);
-  return movable(h('article', { ...act(n), className: 'row' + (n.important ? ' imp' : '') + (chosen ? chosen.has(n) ? ' on' : '' : open === n ? ' on' : ''), style: `border-left-color:${c[4]}` }, h('div', { className: 'w' }, h('span', { className: 't' }, leafOf(n.name)), h('small', { className: n.locked ? '' : 'br' }, n.locked ? '잠긴 문서' : lineOf(n.text, n.name)), hitLine(n), cat ? h('small', { className: 'cn' }, (!n.todo && store.icon(catOf(placeOf(n))) || '') + ' ' + cat) : null, sel === '?alarm' ? h('small', { className: 'at' }, dateText(n)) : null), marks(n), h('small', { className: 'when' }, dateText(n))), { note: n });
+  return movable(h('article', { ...act(n), className: 'row' + (n.important ? ' imp' : '') + (chosen ? chosen.has(n) ? ' on' : '' : open === n ? ' on' : ''), style: `border-left-color:${c[4]}` }, h('div', { className: 'w' }, h('span', { className: 't' }, leafOf(n.name)), h('small', { className: n.locked ? 'shut2' : 'br' }, n.locked ? [h('span', { html: svg('LockClosed', 14) }), '잠긴 문서'] : lineOf(n.text, n.name)), hitLine(n), cat ? h('small', { className: 'cn' }, (!n.todo && store.icon(catOf(placeOf(n))) || '') + ' ' + cat) : null, sel === '?alarm' ? h('small', { className: 'at' }, dateText(n)) : null), marks(n), h('small', { className: 'when' }, dateText(n))), { note: n });
 }
 // 휴지통의 줄과 카드. 단추의 말과 색은 PC의 TrashCard와 같다
 const binKeys = t => [h('button', { className: 'pill blue1', onclick: () => work(() => store.restore(t)) }, '되살리기'), h('button', { className: 'pill', onclick: async () => { if (await sure('완전히 삭제할까요?', '구글드라이브의 휴지통에는 30일 동안 남아 있어요.', '완전히 삭제')) work(() => store.purge([t])); } }, '완전 삭제')];
@@ -735,6 +748,11 @@ async function importFiles(list) {
 }
 // 연 문서 윗줄의 자물쇠(PC용과 같다). 열린 자물쇠를 누르면 잠기고, 닫힌 자물쇠를 누르면 카드에서처럼 잠금을 없앤다. 폰 크기에서는 제목이 잘려서 보통 문서의 것은 점 세 개 메뉴에 둔다(style.css의 .latch)
 const latch = n => n.todo ? null : n.key ? ib('LockOpen', '지금 다시 잠그기', () => shutNow(n)) : n.locked ? ib('LockClosed', '잠금 없애기', () => unlockNote(n)) : ib('LockOpen', '문서 잠그기', () => lockNote(n), 'latch');
+// 색 네모, 이름, 오른쪽 끝의 체크(PC의 ColorItem과 같은 모양). 카테고리에 정한 색이 없으면 흐리게 둔다
+function sameColor(n, own) {
+  const at = placeOf(n), none = !isLoose(catOf(at)) && !store.catColor(catOf(at)), name = isLoose(catOf(at)) ? '기본(현재 카테고리 없음)' : '카테고리 색 따르기' + (none ? ' (정한 색 없음)' : '');
+  return h('button', { role: 'menuitem', className: 'same1', disabled: none, ariaLabel: name + (own || none ? '' : ', 고름'), onclick: () => { shut(); work(async () => { await store.color(n, 'cat'); paint(); }); } }, h('i', { style: `background:${colorOf(store.colorOf(at, 'cat'))[3]}` }), h('span', {}, name), own || none ? null : h('span', { className: 'ok1', html: svg('Check', 18) }));
+}
 function noteMenu(e, n, head) {   // head: 연 문서의 윗줄에서
   // 점 세 개를 눌렀을 때는 바로 옆에 단추로 보이는 것(별, 종, 자물쇠, 휴지통)을 메뉴에 또 넣지 않는다. 오른쪽 클릭과 길게 누르기에는 다 넣는다
   const own = n.own && n.own !== 'cat', seen = e.type === 'click' ? [...e.currentTarget.parentNode.querySelectorAll('button')].filter(b => b.offsetWidth).map(b => b.title) : [], fresh = i => !Array.isArray(i) || !seen.some(t => t === i[0] || t.startsWith(i[0] + ' ('));
@@ -742,11 +760,11 @@ function noteMenu(e, n, head) {   // head: 연 문서의 윗줄에서
   // 할일 문서에는 PC용처럼 공유, 글 복사하기, 카테고리 옮기기가 없다
   // 차례의 기준: 자주 쓰는 것이 위, 비슷한 것끼리 한 묶음(정리 / 내보내기 / 보관 / 겉모양). PC용 OpenMenu와 Overview.cs의 카드 메뉴도 같은 차례다
   menu(e, [!head && !CONFIG.app && [chosen ? '이 문서도 고르기' : '여러 개 고르기', () => choose(n)], isTpl(n) && [UseTip, () => useTpl(n)], '-',
-    !n.todo && [boxed() ? '서랍, 카테고리 옮기기나 복사' : '카테고리 옮기기', () => moveBox(n)], [impTip(n), () => important(n)], [n.star ? '고정 풀기' : '맨 위에 고정하기', () => starred(n)], (!n.todo || n.alarm) && [n.alarm ? '알람 바꾸기' : '알람 맞추기', () => alarmBox(n)], boxed() && n.id && !n.todo && !isTpl(n) && [(n.every ? '✓ ' : '') + '모든 서랍에서 보이기', () => everyBox(n)], n.todo && tasks?.link(n)?.email && ['할일 목록 바꾸기', () => todo.change(n)], n.todo && tasks?.link(n)?.email && ['Google Tasks와 연결 끊기', () => unlink(n)], '-',
+    !n.todo && [boxed() ? '서랍, 카테고리 옮기기나 복사' : '카테고리 옮기기', () => moveBox(n)], [impTip(n), () => important(n)], [n.star ? '목록 맨 위 고정 풀기' : '목록 맨 위에 고정하기', () => starred(n)], (!n.todo || n.alarm) && [n.alarm ? '알람 바꾸기' : '알람 맞추기', () => alarmBox(n)], boxed() && n.id && !n.todo && !isTpl(n) && [(n.every ? '✓ ' : '') + '모든 서랍에서 보이기', () => everyBox(n)], n.todo && tasks?.link(n)?.email && ['할일 목록 바꾸기', () => todo.change(n)], n.todo && tasks?.link(n)?.email && ['Google Tasks와 연결 끊기', () => unlink(n)], '-',
     !n.todo && (!n.locked || n.key) && ['글 복사하기', () => navigator.clipboard.writeText(bodyOf(n)).then(() => toast('마크다운 글을 복사했어요.'), () => toast('복사하지 못했어요.'))], (!n.locked || n.key) && (!head || n.todo) && ['인쇄', () => printNote(n)], '-',
     n.id && (!n.locked || n.key) && ['수정기록', () => past(n)], ...lockItems(n), !n.todo && !n.locked && catOf(placeOf(n)) !== TplCat && ['템플릿 등록', () => saveTpl(n)], '-',
     ['휴지통으로 보내기', () => toss(n)], '-',
-    ['꾸미기', () => lookBox(n)], [(own ? '' : '✓ ') + (catOf(n.name) ? '카테고리 색 따르기' : '기본(현재 카테고리 없음)'), () => work(async () => { await store.color(n, 'cat'); paint(); })], palette(own ? n.own : null, c => work(async () => { await store.color(n, c); paint(); }))].filter(fresh));
+    ['꾸미기', () => lookBox(n)], n.todo ? null : sameColor(n, own), palette(own ? n.own : null, c => work(async () => { await store.color(n, c); paint(); }))].filter(fresh));
 }
 function everyBox(n) { const on = !n.every; work(() => store.every(n, on)); toast(on ? '어느 서랍을 보든 이 문서가 나와요. 바탕화면에서도 그대로 있어요.' : '이제 이 문서의 서랍에서만 나와요.'); leave([n]); draw(); }
 async function unlink(n) {
@@ -924,7 +942,7 @@ if (CONFIG.app) window.appOpen = id => { const n = id && store?.notes.find(x => 
 if (CONFIG.app) window.appHabit = id => { if (set.noHabits) return toast("루틴을 '사용 안 함'으로 해 두었어요.", '옵션 열기', options); uncover(); if (open) close(false); pick('?habit'); pane(); if (id !== '1' && habits.get(id)?.unit) habits.write(id, Habit.day()); };   // 폰의 루틴 위젯과 알림에서
 if (CONFIG.app) window.appParts = { h, box, sure, toast, two, work: (...a) => work(...a), show: n => show(n), close: () => close(), draw: () => draw(), store: () => store, open: () => open, face: n => faceOf(n), cat: () => sel === '' || sel === '*' || sel[0] === '?' ? looseHere() : sel, view: () => view() };   // voice.js(음성 메모)가 쓴다
 function fresh() { if (sel === VoiceCat) { sel = ''; picks = []; }   // 음성 메모 칸에는 녹음한 메모만 둔다
-  const c = sel === '' || sel === '*' || sel[0] === '?' ? looseHere() : sel, n = store.create(c); const with1 = [...sel.startsWith(TagKey) ? [sel.slice(2)] : [], ...picks]; if (with1.length) n.text = n.given = '\n\n#' + with1.join(' #'); const url = window.copied?.() || '', add = url && withUrl(n, url); day = null; query = ''; const q = document.querySelector('.find input'); if (q) q.value = ''; show(n); editor?.put([add ? add.at : 0, 0]); document.querySelector('textarea.raw')?.focus(); if (add) add.go(); }
+  const c = sel === '' || sel === '*' || sel[0] === '?' ? looseHere() : sel, n = store.create(c); const with1 = [...sel.startsWith(TagKey) ? [sel.slice(2)] : [], ...picks]; if (with1.length) n.text = n.given = '\n\n#' + with1.join(' #'); const url = window.copied?.() || '', add = url && withUrl(n, url); day = null; query = ''; const q = document.querySelector('.find:not(.tagFind) input'); if (q) q.value = ''; show(n); editor?.put([add ? add.at : 0, 0]); document.querySelector('textarea.raw')?.focus(); if (add) add.go(); }
 // 폰 앱: 복사해 둔 인터넷 주소를 새 문서에 넣는다. 우선 사이트 이름을 제목으로 두고, 제목과 그림을 찾으면 바꾼다. "빼기"를 누르면 그 줄만 빠진다
 function withUrl(n, url) {
   const host = Md.write([{ kind: 'head', pre: '# ', segs: [{ t: new URL(url).hostname }] }]), before = n.text, mine = store; let head = host, out = false; n.text = `${host}\n\n${url}\n\n${before}`; n.given = null;
@@ -957,7 +975,7 @@ const pullBtn = n => pullLook(h('button', { className: 'pull1', onpointerdown: e
 const pullShow = n => { const b = document.querySelector('.pull1'); if (b && open === n) pullLook(b, n); };
 // 템플릿에서 바로 새 문서 만들기. 문서는 미분류에 생긴다
 async function useTpl(t) {
-  const text = Templates.fill(leafOf(t.name), t.text, ''); if (sel === TplCat) { sel = ''; picks = []; day = null; query = ''; const q = document.querySelector('.find input'); if (q) q.value = ''; }
+  const text = Templates.fill(leafOf(t.name), t.text, ''); if (sel === TplCat) { sel = ''; picks = []; day = null; query = ''; const q = document.querySelector('.find:not(.tagFind) input'); if (q) q.value = ''; }
   const n = store.create(looseHere(), Md.fixLinks(text, looseHere())); show(n); await work(() => store.save(n)); if (open === n) { const b = document.querySelector('.pane .head b'); if (b) b.textContent = leafOf(n.name); } draw();
 }
 function pull(n, t) {

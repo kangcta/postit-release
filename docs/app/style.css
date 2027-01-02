@@ -53,6 +53,9 @@ svg{width:20px;height:20px;fill:currentColor;flex:none;display:block}
 .bar.wide .pills{flex:0 0 100%;order:2;height:auto;max-height:105px;overflow-y:auto;overscroll-behavior:contain}
 .bar .tagFind{display:none}.bar.wide .tagFind{display:flex;flex:1;margin:0 0 7px;height:36px}.tagFind .no1{display:none;flex:none;font-size:13.5px;color:var(--dim)}.tagFind.none1 .no1{display:block}
 .bar:empty{display:none}
+/* 넓은 화면의 태그 줄은 PC처럼 제목 오른쪽, 검색 칸 위(app.js putTags). 더보기로 펼치면 제목 아래 넓은 자리로 내려온다 */
+.top.tagged h1{flex:0 1 auto;max-width:320px}.top.tagged .bar{flex:1 1 0;min-width:0;padding:0;margin-left:8px}.top.spread{flex-wrap:wrap}.top.spread h1{flex:1 1 0}.top.spread .bar{order:9;flex:0 0 100%;padding:0}
+.bar.beside{flex-wrap:nowrap;gap:0 10px}.bar.beside .tagFind{flex:0 0 190px;margin:0}.bar.beside .pills{flex:1 1 0;order:0}
 .pill{background:var(--pill);border-radius:99px;padding:5px 12px;font-size:13.5px;white-space:nowrap;flex:none}
 .pill:hover{background:var(--pick)}.pill.on{background:#5F5A4E;color:#fff}.pill.day{background:var(--teal);color:#fff}
 /* 태그 이름의 숫자와 헷갈리지 않게 개수에만 색을 넣는다. 왼쪽 메뉴의 태그 그림과 같은 청록을 바탕마다 잘 읽히는 밝기로(PC용은 Overview.cs의 DrawPills) */
@@ -79,7 +82,7 @@ svg{width:20px;height:20px;fill:currentColor;flex:none;display:block}
 .card.imp{border-color:#D92D20}.row.imp{margin:3px 0;position:relative}.card.imp::after,.row.imp::after{content:"";position:absolute;z-index:1;inset:0;border:3px solid #D92D20;border-radius:7px;pointer-events:none}.row.imp::after{inset:0 0 -1px -9px;border-width:4px;border-radius:0}.row.imp.on{box-shadow:0 0 0 2.5px var(--blue),-4px 0 0 2.5px var(--blue)}
 .row{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);border-left:5px solid;padding:10px 8px 10px 14px;cursor:pointer;min-height:64px}
 .row:hover{background:var(--hover)}.row .w{flex:1;display:grid}.row .t{font-weight:700}
-.row small{color:var(--dim);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row .when{flex:none;min-width:116px;text-align:right}
+.row small{color:var(--dim);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row .shut2{display:flex;align-items:center;gap:4px}.shut2 span{display:flex}.row .when{flex:none;min-width:116px;text-align:right}
 /* 줄의 단추 자리: 없는 단추는 자리만 비우고 날짜 칸의 너비도 정해 두어, 별과 종이 늘 한 세로줄에 온다 */
 .slot{visibility:hidden}.card .slot{display:none}.row .at{display:none;color:var(--red)}.row:has(.at) .when{min-width:160px;text-align:left}
 .job{display:inline-grid;color:var(--sat);flex:none}.card .job{color:#2F66AE;margin-right:4px}.job svg{width:18px;height:18px}.row .job{vertical-align:-3px;margin-right:6px}
@@ -176,7 +179,7 @@ input[type=checkbox]{appearance:none;-webkit-appearance:none;width:20px;height:2
 .pals{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin:6px}
 .pals button{aspect-ratio:1;border-radius:8px;border:1px solid #0003;min-width:32px}.pals button.on{box-shadow:0 0 0 2.5px var(--blue)}
 .menu{position:fixed;z-index:40;background:var(--main);color:var(--ink);border:1px solid var(--line);border-radius:11px;padding:6px;min-width:210px;max-width:300px;max-height:70dvh;overflow-y:auto;box-shadow:0 8px 28px #0004}
-.menu>button{display:block;width:100%;text-align:left;padding:9px 12px;border-radius:7px;min-height:42px}.menu>button:hover{background:var(--hover)}.menu .big1{font-size:1.35em;font-weight:700;line-height:1.2}.menu .big2{font-size:1.2em;font-weight:700;line-height:1.2}.menu .big3{font-size:1.07em;font-weight:700}.menu hr{border:0;border-top:1px solid var(--line);margin:5px}
+.menu>button{display:block;width:100%;text-align:left;padding:9px 12px;border-radius:7px;min-height:42px}.menu>button:hover{background:var(--hover)}.menu .big1{font-size:1.35em;font-weight:700;line-height:1.2}.menu .big2{font-size:1.2em;font-weight:700;line-height:1.2}.menu .big3{font-size:1.07em;font-weight:700}.menu>.same1{display:flex;align-items:center;gap:10px}.same1 i{flex:none;width:18px;height:18px;border-radius:5px;border:1px solid #0004}.same1 .ok1{display:flex;margin-left:auto;color:var(--blue)}.dark .same1 .ok1{color:#8DB4EE}.same1:disabled{opacity:.5}.menu hr{border:0;border-top:1px solid var(--line);margin:5px}
 .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#333;color:#fff;border-radius:11px;padding:10px 12px 10px 18px;z-index:50;display:flex;align-items:center;gap:14px;max-width:calc(100vw - 24px)}
 .toast button{color:#FBD94B;font-weight:700;padding:6px 8px;flex:none}
 .newer{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#FBD94B;color:#282828;border-radius:11px;padding:8px 8px 8px 18px;z-index:15;display:flex;align-items:center;gap:10px;box-shadow:0 3px 14px #0004;white-space:nowrap}.newer .go1{background:#282828;color:#fff;border-radius:9px;padding:9px 14px;font-weight:700}.newer .ib{color:#282828}
@@ -425,4 +428,10 @@ textarea.raw.ruled{line-height:var(--row);background:var(--rule) 0 14px/auto loc
 .list{container:list/inline-size}
 @container list (max-width:559px){.row{gap:4px}.row .when{display:none}.row .at{display:block}.row .latch1{order:1}.row .mk:not(.star1,.bell1,.latch1){order:1}.row .star1{order:2}.row .bell1{order:3}.rts{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.rt{padding:7px 9px;gap:7px}.rc{font-size:13.5px}.rn b{font-size:14.5px}}
 @media(hover:hover) and (pointer:fine){@container list (max-width:559px){.row:not(:hover,:focus-within) .mk:not(.keep,.star1,.bell1),.row .slot:not(.star1,.bell1){display:none}}}
+/* 제목보기(마우스): 날짜와 단추가 한 자리를 나눠 쓴다. 마우스를 올리면 날짜가 숨고 그 자리에 자물쇠, 휴지통, 더 보기가 나온다. 너비(110)가 같아 제목 길이가 안 바뀐다. 알람 모아보기(.at)는 알람 시각이 늘 보여야 해서 빼 둔다. PC의 Overview.cs zone과 같다 */
+@media(hover:hover) and (pointer:fine){
+  .row:has(>.latch1):not(:has(.at)){gap:4px}.row:has(>.latch1):not(:has(.at)) .mk{order:0}.row:has(>.latch1):not(:has(.at)) .when{display:block;width:110px;min-width:0}
+  .row:has(>.latch1):not(:has(.at),:hover,:focus-within) .mk:not(.star1,.bell1){display:none}.row:has(>.latch1):not(:has(.at)):is(:hover,:focus-within){.when{display:none}.mk{display:grid}.latch1{margin-left:18px}}
+  @container list (max-width:399px){.row:has(>.latch1):not(:has(.at)){.when,.mk:not(.star1,.bell1){display:none!important}}}
+}
 @media(hover:none),(pointer:coarse){.row .mk.star1{order:3}.row .mk.bell1{order:2}.row .mk.latch1{order:1}.row .mk.more{order:4}.row .when{order:5}.row .slot.star1,.row .slot.more,.card .slot.more{display:grid}}

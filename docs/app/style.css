@@ -419,6 +419,13 @@ textarea.raw.ruled{line-height:var(--row);background:var(--rule) 0 14px/auto loc
 /* 다른 창을 여는 것은 어느 화면에서나 줄 목록으로(사용자가 펼친 폴드의 단추 모양이 옛것이라고 알려 줌) */
 .opts .chips{display:block;margin-top:0}.opts .chips .btn{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:52px;padding:8px 2px;border-radius:0;background:none;border-bottom:1px solid var(--line);text-align:left}.opts .chips .btn::after{content:"";width:8px;height:8px;margin-right:6px;border:solid var(--dim);border-width:2px 2px 0 0;transform:rotate(45deg)}
 @media(hover:hover){.opts .chips .btn:hover{background:#8882}}
+/* 넓은 화면의 옵션: 왼쪽 묶음 이름, 오른쪽 내용 */
+.optNames{display:none}
+@media(min-width:600px){
+  .box.opts{width:min(720px,100%);height:min(480px,calc(100dvh - 32px));max-height:none;padding:0;display:grid;grid-template:auto minmax(0,1fr) auto/176px minmax(0,1fr);overflow:hidden}.opts>h2{grid-area:1/1;margin:0!important;padding:20px 12px 10px 23px;background:var(--side);border-right:1px solid var(--line)}
+  .optTwo{display:contents}.optNames{grid-area:2/1/4/2;padding:4px 10px 10px;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:2px;overflow-y:auto}.optNames button{min-height:42px;text-align:left;padding:0 13px;border-radius:9px;font-size:15px;flex:none}.optNames button:hover{background:var(--hover)}.optNames button.on{background:var(--pick);font-weight:700}
+  .optView{grid-area:1/2/3/3;overflow-y:auto;overscroll-behavior:contain;padding:22px 26px 10px}.optView>section:first-child,.optView>.me1+section{margin-top:0}.optView>.me1:not([hidden]){margin-bottom:18px}.opts .optView .spell3{border:0}.opts>.acts{grid-area:3/2;padding:12px 26px 18px;margin:0!important}
+}
 @media(max-width:599px){
   .veil:has(>.opts){padding:0;display:block;background:var(--main)}.opts{width:100%;min-height:100%;border-radius:0;box-shadow:none;padding:0 18px 28px}.opts>.acts{display:none}.opts>h2{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:6px;margin:0 -18px 12px;padding:8px 10px;background:var(--main);border-bottom:1px solid var(--line)}.optBack{display:grid;width:44px;height:44px}
   .opts section{margin-top:26px}.opts .check{min-height:48px;margin:0}

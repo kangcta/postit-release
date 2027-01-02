@@ -1353,13 +1353,23 @@ function options() {
   const use = (k, t, icon, col) => h('div', { className: 'use1', role: 'radiogroup', ariaLabel: t }, h('b', {}, h('span', { html: svg(icon), style: 'color:' + col }), t), h('span', { className: 'pick2' }, [[false, '사용함'], [true, '사용 안 함']].map(([v, w]) => h('label', { className: 'check' }, h('input', { type: 'radio', name: k, checked: set[k] === v, onchange: () => {
     set[k] = v; keep(); if (v && k === 'noTasks' && open && store.unused(open)) close(false); if (v && k === 'noHabits') habits.who = null; store.changed(); if (!v && k === 'noTasks') tasks?.tick(); } }), w))));
   const go = (t, f) => h('button', { className: 'btn', type: 'button', onclick: () => f() }, t)   /* 옵션은 그대로 두고 그 위에 연다. 닫으면 보던 자리로 돌아온다(사용자가 알려 줌) */, part = (t, ...l) => h('section', {}, h('h3', {}, t), l), rows = (...l) => h('div', { className: 'chips' }, l);
-  box('옵션', h('div', {}, who,
-    part('사용할 기능', use('noTasks', 'Google Tasks', 'Task', 'var(--sat)'), use('noHabits', '루틴', 'Habit', 'var(--teal)'), h('p', {}, "'사용 안 함'을 고르면 메뉴에서 안 보이고 알람도 쉬어요. 기록은 그대로 남아서, 다시 '사용함'으로 바꾸면 이어서 쓸 수 있어요.")),
-    part('화면과 편집', c('dark', '블랙모드', () => { theme(); document.querySelector('.sun').innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); document.querySelector('.maker').replaceWith(maker(set.dark ? '-dark' : '')); }), c('raw', '마크다운 문법으로 편집하기 (저장은 항상 .md로 됩니다.)', () => { if (open) pane(); }), spells),
-    part('알람과 링크', c('quiet', '알람이 울릴 때 소리 내기', () => { if (set.quiet) hush(); }, true), c('noPreview', '링크를 붙이면 미리보기 카드로 보이기', () => { draw(); if (open) pane(); }, true), c('noDup', '이미 저장한 링크면 스크랩할 때 알려 주기', () => { }, true), h('p', {}, '설정은 구글드라이브에 저장돼서 다른 기기에서도 같아요.')),
-    part('도움말', rows(getBtn(Get.guide, '사용 설명서'), go('스크랩하는 방법', howTo), go(Others, others), CONFIG.mail ? go('의견 보내기', feedback) : null)),
-    part('문서와 백업', rows(go('문서 불러오기', importPick), go('백업 파일 만들기', () => backup.save()), go('백업에서 되살리기', () => backup.pick()), go('마스터 비밀번호', masterBox), CONFIG.app && window.voiceKeys ? go('음성 메모 바로가기', () => window.voiceKeys()) : null)),
-    CONFIG.app ? h('p', { style: 'font-size:13.5px;margin:16px 0 0' }, '안드로이드 시험판 ' + CONFIG.app) : null, h('button', { className: 'lawful', type: 'button', onclick: notices }, '오픈소스 저작권 안내'), maker(set.dark ? '-dark' : '')), [['닫기', null, 1]], 'opts');
+  const useSay = h('p', {}, "'사용 안 함'을 고르면 메뉴에서 안 보이고 알람도 쉬어요. 기록은 그대로 남아서, 다시 '사용함'으로 바꾸면 이어서 쓸 수 있어요."), useT = use('noTasks', 'Google Tasks', 'Task', 'var(--sat)'), useH = use('noHabits', '루틴', 'Habit', 'var(--teal)');
+  let logo = maker(set.dark ? '-dark' : '');
+  const black = c('dark', '블랙모드', () => { theme(); document.querySelector('.sun').innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); const l = maker(set.dark ? '-dark' : ''); logo.replaceWith(l); logo = l; }), raw = c('raw', '마크다운 문법으로 편집하기 (저장은 항상 .md로 됩니다.)', () => { if (open) pane(); });
+  const quiet = c('quiet', '알람이 울릴 때 소리 내기', () => { if (set.quiet) hush(); }, true), card1 = c('noPreview', '링크를 붙이면 미리보기 카드로 보이기', () => { draw(); if (open) pane(); }, true), dup = c('noDup', '스크랩할 때 이미 저장한 링크면 알려 주기', () => { }, true), same = h('p', {}, '설정은 구글드라이브에 저장돼서 다른 기기에서도 같아요.');
+  const help = rows(getBtn(Get.guide, '사용 설명서'), go('스크랩하는 방법', howTo), go(Others, others), CONFIG.mail ? go('의견 보내기', feedback) : null), docs = rows(go('문서 불러오기', importPick), go('백업 파일 만들기', () => backup.save()), go('백업에서 되살리기', () => backup.pick()), go('마스터 비밀번호', masterBox), CONFIG.app && window.voiceKeys ? go('음성 메모 바로가기', () => window.voiceKeys()) : null);
+  const ver = CONFIG.app ? h('p', { style: 'font-size:13.5px;margin:16px 0 0' }, '안드로이드 시험판 ' + CONFIG.app) : '', law = h('button', { className: 'lawful', type: 'button', onclick: notices }, '오픈소스 저작권 안내');
+  // 폰에서는 모두 한 줄로 이어서, 넓은 화면에서는 왼쪽에서 묶음을 고르면 오른쪽에 그것만(사용자가 그림으로 승인). 묶음의 이름과 차례는 PC용 OptionsWindow와 같다
+  const pages = [
+    ['기본', () => [who, part('사용할 기능', useT, useH, useSay), part('화면', black, same)]],
+    ['편집', () => [part('문서 편집 방식', raw, spells)]],
+    ['알람과 링크', () => [part('알람', quiet), part('링크', card1, dup)]],
+    ['문서와 백업', () => [part('문서와 백업', docs)]],
+    ['도움말', () => [part('도움말', help), ver, law, logo]]];
+  const two = matchMedia('(min-width:600px)'), view = h('div', { className: 'optView' }), names = h('nav', { className: 'optNames', ariaLabel: '설정 묶음' }, pages.map(([t], n) => h('button', { type: 'button', onclick: () => turn(n) }, t))); let now = 0;
+  const turn = n => { now = n; view.replaceChildren(...two.matches ? pages[n][1]() : [who, part('사용할 기능', useT, useH, useSay), part('화면과 편집', black, raw, spells), part('알람과 링크', quiet, card1, dup, same), part('도움말', help), part('문서와 백업', docs), ver, law, logo]); view.scrollTop = 0; [...names.children].forEach((b, i) => { b.classList.toggle('on', i === n); b.ariaCurrent = i === n ? 'page' : null; }); };
+  const fold = () => turn(now); two.addEventListener('change', fold); turn(0);   // 폴드를 접거나 펴도 열어 둔 채로 모양이 바뀐다
+  box('옵션', h('div', { className: 'optTwo' }, names, view), [['닫기', null, 1]], 'opts').then(() => two.removeEventListener('change', fold));
 }
 // 맞춤법 자료를 내려받는다. 창을 닫아도 이어서 받고, 끝나면 알린다
 let spellBusy = false;

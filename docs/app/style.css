@@ -91,13 +91,12 @@ svg{width:20px;height:20px;fill:currentColor;flex:none;display:block}
 .pane>.head{display:flex;align-items:center;gap:2px;padding:4px 6px 4px 8px;min-height:50px}
 .pane>.head b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 6px}
 .pane .ib{color:#464646}
-.tools{display:flex;padding:2px 8px;background:#0000000d;flex:none}
-/* 단추 여덟 개. 칸이 좁으면 사이가 먼저 좁아지고, 그래도 모자라면 글씨 색, 형광펜, 목록 차례로 감춘다(감춘 것은 더보기에 나온다) */
-.tools{container-type:inline-size}
-.tools .ib{flex:0 1 44px;min-width:30px;height:38px;padding:0}.tools .hl{position:relative}
-.g1{display:flex;flex:0 1 64px;min-width:48px;border-radius:8px}.g1 .ib{flex:1 1 0;min-width:0}.g1 .arr1{flex:0 0 19px;color:#0009}
+.tools{display:flex;padding:2px 4px;background:#0000000d;flex:none}
+/* 처음 단추는 아홉 개. 칸의 너비에 따라 app.js의 fit이 넣고 꺼낸다(.in1: + 메뉴 안에 있음, .bare: 모두 나와 +가 필요 없음) */
+.tools .in1,.bare .arr1{display:none}
+.tools .ib{flex:0 1 44px;min-width:29px;height:38px;padding:0}.tools [aria-disabled=true]{opacity:.35}.tools .hl{position:relative}
+.g1{display:flex;flex:0 1 64px;min-width:45px;border-radius:8px}.g1 .ib{flex:29 1 0;min-width:0}.g1 .arr1{flex:16 1 0;max-width:20px;color:#0009}.g-put{flex-basis:76px;min-width:56px}.g-put .arr1{flex:29 1 0;max-width:32px;color:#464646}
 @media(hover:hover){.g1:hover{background:#0000000d}}
-@container(max-width:329px){.g-ink{display:none}}@container(max-width:281px){.g-mark{display:none}}@container(max-width:233px){.g-list{display:none}}
 .menu>.pen1{display:flex;align-items:center;gap:10px}.pen1 .ico1{flex:0 0 20px;height:20px;display:grid;place-items:center;position:relative}.pen1 .ico1[style*="--k"]::before{content:"";position:absolute;inset:auto 0 -3px;height:3px;border-radius:2px;background:var(--k)}.key1{margin-left:auto;font-style:normal;font-size:.85em;opacity:.6}
 .tools .hl::before{content:"";position:absolute;inset:auto max(1px,50% - 10px) 7px;height:4px;border-radius:2px;background:var(--k)}
 .body{flex:1;overflow-y:auto}

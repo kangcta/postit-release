@@ -17,6 +17,7 @@ class Editor {
     root.addEventListener('click', e => {
       const l = e.target.closest('.l'); if (this.onArrow(e)) return this.fold(l);
       if (l?.classList.contains('task') && e.clientX < l.getBoundingClientRect().left + parseFloat(getComputedStyle(l).paddingLeft)) return this.check(l);
+      if (this.below(e)) return;
       open(e);
     });
   }
@@ -161,7 +162,7 @@ class Editor {
     this.born = null; const f = this.folds, us = this.all(), t = Md.write(us); this.settle(false, us); if (t === this.last) return;
     const s = this.sel(), now = Date.now(); if (this.told || this.folds.length) { clearTimeout(this.telling); this.telling = setTimeout(() => this.tell(), 1000); }
     if (now - this.when > 700 || !this.past.length) this.past.push({ t: this.last, at: this.at, f }); if (this.past.length > 200) this.past.shift();
-    this.when = now; this.at = s?.a; this.next = []; this.last = t; this.change(t);
+    this.when = now; this.at = s?.a; this.next = []; this.last = t; this.change(t); this.onpast?.();
   }
   step(from, to) {
     const s = from.pop(); if (!s) return; to.push({ t: this.last, at: this.at, f: this.folds });
@@ -170,7 +171,18 @@ class Editor {
     let a = 0, z = 0; while (a < was.length && a < now.length && same(a, a)) a++; while (z < was.length - a && z < now.length - a && same(was.length - 1 - z, now.length - 1 - z)) z++;
     this.root.innerHTML = ''; this.root.append(...els); const even = was.length === now.length, born = even ? [] : els.slice(a, els.length - z); if (even) { for (let i = a; i < els.length - z; i++) if (us[i].kind === 'text' && old[i].classList.contains('text')) hold(i, i); } this.slim(born); this.born = new Set(born); this.settle(true); if (this.has) this.seek(this.has); if (s.at && this.own(s.at[0])?.hid) this.reveal(s.at[0]); this.draw?.(this.root); this.last = s.t; this.at = s.at; this.when = 0; if (s.at) this.put(s.at); this.change(s.t);
   }
-  undo() { this.step(this.past, this.next); } redo() { this.step(this.next, this.past); }
+  undo() { this.step(this.past, this.next); this.onpast?.(); } redo() { this.step(this.next, this.past); this.onpast?.(); }
+
+  // ---- 그림이나 카드만 있는 줄의 아래를 누르면 글을 적을 새 줄을 만든다(PC는 RichEdit.cs의 Below) ----
+  // 맨 끝이면 그 아래 빈 곳 어디나, 그림과 그림이 붙어 있으면 그 사이. 적기 전에는 알리지 않아 글이 바뀌지 않고, 안 적고 다른 곳을 누르면 없앤다
+  below(e) {
+    const s = getSelection(); if (s.rangeCount && !s.isCollapsed && this.root.contains(s.anchorNode)) return false;
+    const old = this.spare; this.spare = null; if (old?.every(el => el.parentNode === this.root && !el.textContent.trim() && !el.querySelector('.atom')) && !old.some(el => el.contains(e.target))) old.forEach(el => el.remove());
+    const els = [...this.root.children].filter(el => el.offsetHeight), big = el => !el.matches('.shut,.code') && !!el.querySelector('.pic,.link1,.table,.rule,.file') && [...el.childNodes].every(n => n.nodeType === 3 ? !n.data.replace(/\u200b/g, '').trim() : n.matches('.atom,br')), near = e.pointerType === 'touch' ? 12 : 4;
+    const i = els.findIndex((el, k) => { const next = els[k + 1]; if (!big(el) || next && !big(next)) return false; const y = el.getBoundingClientRect().bottom; return next ? e.clientY >= y - near && e.clientY <= next.getBoundingClientRect().top + near : e.clientY > y; }); if (i < 0) return false;
+    const gap = () => ({ kind: 'text', pre: '', segs: [] }), lead = els[i].querySelector('.table') ? 1 : 0, next = els[i + 1], add = this.make([...lead ? [gap()] : [], gap(), ...next?.querySelector('.table,.rule') ? [gap()] : []]);   // 표 앞뒤와 구분선 앞은 한 줄 띄워야 다른 프로그램에서 글이 섞이지 않는다
+    for (const el of add) this.root.insertBefore(el, els[i + 1] ?? null); this.slim(add); this.spare = add; this.born = new Set(add); this.put([[...this.root.children].indexOf(add[lead]), 0]); return true;
+  }
 
   // ---- 자판 ----
   drop() {   // 골라 둔 글 지우기

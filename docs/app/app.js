@@ -75,7 +75,7 @@ function toast(text, act, go, act2, go2) { toastEl?.remove(); clearTimeout(toast
 let menuEl; const shut = () => { menuEl?.remove(); menuEl = null; };
 function menu(e, items, still) {
   shut(); e.preventDefault(); e.stopPropagation();
-  menuEl = h('div', { className: 'menu', role: 'menu' }, items.filter(Boolean).map(i => i === '-' ? h('hr') : i instanceof Node ? i : h('button', { role: 'menuitem', onclick: () => { shut(); i[1](); } }, i[0])));
+  menuEl = h('div', { className: 'menu', role: 'menu' }, items.filter(Boolean).filter((x, i, a) => x !== '-' || i && a[i - 1] !== '-' && i < a.length - 1).map(i => i === '-' ? h('hr') : i instanceof Node ? i : h('button', { role: 'menuitem', onclick: () => { shut(); i[1](); } }, i[0])));
   document.body.append(menuEl); const r = e.type === 'contextmenu' ? { left: e.clientX, bottom: e.clientY } : e.currentTarget.getBoundingClientRect();
   menuEl.style.left = Math.max(8, Math.min(r.left, innerWidth - menuEl.offsetWidth - 8)) + 'px'; const tall = menuEl.offsetHeight, up = r.top - 4 - tall;   // 아래에 자리가 없으면 단추를 가리지 않게 위로 편다
   menuEl.style.top = (r.bottom + 4 + tall > innerHeight - 8 && up >= 8 ? up : Math.max(8, Math.min(r.bottom + 4, innerHeight - tall - 8))) + 'px'; if (!still) menuEl.querySelector('button')?.focus();
@@ -259,12 +259,12 @@ function sided() {
   b.classList.toggle('on', set.side); b.ariaChecked = String(set.side); b.title = b.ariaLabel = set.side ? '오른쪽 문서 칸 끄기 (목록을 넓게 보고, 문서를 누르면 옆에서 나와요)' : '오른쪽 문서 칸 켜기 (문서를 누르면 목록 옆에서 통째로 보고 고쳐요)';
 }
 function dark() { set.dark = !set.dark; keep(); theme(); const b = document.querySelector('.sun'); if (b) b.innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); }
-// 접는 폰을 접거나 펼쳐 폰 화면과 넓은 화면이 바뀌면, 열어 둔 메뉴와 펼친 달력은 닫고 시작한다(너비는 style.css와 같게)
-matchMedia('(max-width:599px)').addEventListener('change', () => { document.querySelector('.shell')?.classList.remove('open'); if (dayDown) { dayDown = false; main(); } });
+// 접는 폰을 접거나 펼쳐 폰 화면과 넓은 화면이 바뀌면, 열어 둔 메뉴는 닫고 시작한다(너비는 style.css와 같게). 펼친 달력은 그대로 두며, 넓은 화면에서는 왼쪽 달력만 보인다
+matchMedia('(max-width:599px)').addEventListener('change', () => { document.querySelector('.shell')?.classList.remove('open'); });
 const theme = () => document.documentElement.classList.toggle('dark', set.dark);
 // 연 문서가 목록을 가리고 있는지(폰, 펼친 폴드, 세운 태블릿). 그때 왼쪽 메뉴나 달력에서 고르면 문서를 닫고 목록을 보여 준다
 const covers = () => { const p = document.querySelector('.pane'); return (!!open || !!habits.who && sel === '?habit') && !!p && (getComputedStyle(p).position === 'fixed' || p.getBoundingClientRect().left <= document.querySelector('.main').getBoundingClientRect().left + 1); }, uncover = () => { if (covers()) close(false), pane(); };
-function pick(k) { uncover(); habits.who = null; if (k === '?habit' && open) close(false); const turn = (sel === '?habit') !== (k === '?habit'); if (k !== sel) lookKind = ''; sel = k; chosen = null; picks = []; tagWide = dayDown = false; document.querySelector('.shell').classList.remove('open'); draw(); if (turn) pane(); document.querySelector('.list').scrollTop = 0; }
+function pick(k) { uncover(); habits.who = null; if (k === '?habit' && open) close(false); const turn = (sel === '?habit') !== (k === '?habit'); if (k !== sel) lookKind = ''; sel = k; chosen = null; picks = []; tagWide = false; document.querySelector('.shell').classList.remove('open'); draw(); if (turn) pane(); document.querySelector('.list').scrollTop = 0; }
 const inCat = n => store.inView(n, view()) && inSel(n), inSel = n => sel.startsWith(TagKey) ? catOf(placeOf(n)) !== TplCat && tagsOf(n).some(t => low(t) === low(sel.slice(2))) : sel === '?tasks' ? n.todo : sel === '*' ? catOf(placeOf(n)) !== TplCat : sel[0] === '?' ? true : sel === '' ? isLoose(catOf(placeOf(n))) && !n.todo && (view() === '*' || boxOf(catOf(placeOf(n))) === view()) : catOf(placeOf(n)) === sel || topOf(catOf(placeOf(n))) === sel;
 const dayKey = t => { const d = new Date(t); return d.getFullYear() * 1e4 + d.getMonth() * 100 + d.getDate(); };
 const tags1 = new WeakMap(), tagsOf = n => { const t = seen(n); let k = tags1.get(n); if (k?.t !== t) tags1.set(n, k = { t, l: Md.tags(t) }); return k.l; };   // 글이 그대로면 다시 찾지 않는다
@@ -280,7 +280,7 @@ const whereOf = (c, loose = '미분류') => { const s = isLoose(c) ? loose : pla
 const sortNow = () => view() === '*' || !view() ? set.sort : boxAt(view()).sort;
 function sortTo(i) { if (view() === '*' || !view()) { set.sort = i; keep(); } else { boxAt(view()).sort = i; const id = view(); work(() => store.setBoxes([{ id, sort: i }])); } main(); }
 function toBox(id) {
-  set.box = id; hold(); if (sel !== '?look' && sel !== '?alarm' && sel !== '?habit') sel = '*'; picks = []; day = null; chosen = null; tagWide = dayDown = false; if (open && (covers() || !store.inView(open, view()))) close(); document.querySelector('.shell').classList.remove('open'); store.changed(); draw(); const l = document.querySelector('.list'); if (l) l.scrollTop = 0;
+  set.box = id; hold(); if (sel !== '?look' && sel !== '?alarm' && sel !== '?habit') sel = '*'; picks = []; day = null; chosen = null; tagWide = false; if (open && (covers() || !store.inView(open, view()))) close(); document.querySelector('.shell').classList.remove('open'); store.changed(); draw(); const l = document.querySelector('.list'); if (l) l.scrollTop = 0;
 }
 // 단추: 둘이면 바로 바꾸고, 셋부터는 고르기. 아직 없으면 만들기
 function nextBox(e) { if (!boxed()) return makeBox(); const l = store.boxes; if (l.length > 2) return boxMenu(e); toBox(view() === '*' ? l[0].id : l.find(b => b.id !== view()).id); }
@@ -381,7 +381,7 @@ function side() {
 // 달력. 왼쪽 메뉴의 아래에 있고, 폰에서는 좁아서 정렬 단추 옆의 단추를 누르면 아래로 펼쳐진다(down)
 function days(down) {
   const y = month.getFullYear(), m = month.getMonth(), first = new Date(y, m, 1), has = new Set(store.notes.filter(inCat).map(n => dayKey(n.born))), now = dayKey(new Date());
-  const choose1 = k => { uncover(); day = day === k ? null : k; dayDown = false; if (sel === '?trash' || sel === '?alarm' || sel === '?habit') { const was = sel; sel = '*'; if (was === '?habit') { habits.who = null; if (!open) pane(); } } draw(); if (down) document.querySelector('.list').scrollTop = 0; };
+  const choose1 = k => { uncover(); day = day === k ? null : k; if (sel === '?trash' || sel === '?alarm' || sel === '?habit') { const was = sel; sel = '*'; if (was === '?habit') { habits.who = null; if (!open) pane(); } } draw(); if (down) document.querySelector('.list').scrollTop = 0; };
   // "오늘": 이번 달로. 고른 날짜가 있거나 이미 이번 달이면 오늘을 고른다(다른 날을 고른 뒤 눌러도 반응이 있게, 사용자 요청). PC는 Overview.cs의 GoToday
   const go = d => () => { const t = new Date(), here = y === t.getFullYear() && m === t.getMonth(); month = d ? new Date(y, m + d, 1) : t; if (!d && !['?trash', '?alarm', '?habit'].includes(sel) && (day || here)) { if (day !== now) return choose1(now); } down ? document.querySelector('.main .days').replaceWith(days(true)) : side(); };
   // 접어 두면 오늘 날짜와 요일을 보여 준다. 날짜를 골라 두었으면 그 날짜를 보여 준다
@@ -468,7 +468,8 @@ tagWord = h('input', { type: 'search', ariaLabel: '태그 찾기', placeholder: 
 } });
 tagFind.append(tagWord, h('span', { className: 'no1' }, '없는 태그예요'), h('button', { type: 'button', className: 'wipe', title: '지우기', ariaLabel: '지우기', onclick: () => { tagWord.value = ''; fitTags(); tagWord.focus(); } }, '×'));
 
-// 폰에서 정렬 단추 왼쪽에 나오는 달력 단추. 날짜를 골라 두었으면 불이 들어와 있다
+// 폰에서 정렬 단추 왼쪽에 나오는 달력 단추. 날짜를 골라 두었으면 불이 들어와 있다.
+// 펼친 달력은 사용자가 이 단추나 뒤로 가기로 닫을 때까지 열려 있다(사용자 결정). 날짜, 카테고리, 서랍을 골라도 닫지 말 것
 function dayBtn() {
   const b = ib('Cal', dayDown ? '달력 접기' : '달력', () => { if (dayDown = !dayDown) month = day ? new Date(Math.floor(day / 1e4), Math.floor(day / 100) % 100, 1) : new Date(); main(); }, 'dayBtn' + (dayDown || day ? ' on' : ''));
   b.ariaExpanded = String(dayDown); return b;
@@ -707,7 +708,7 @@ function toss(some) {   // 문서 하나나 여럿
 // ---- 공유와 불러오기 ----
 const shareItems = n => {
   const name = nameless(n) ? '메모' : leafOf(n.name), go = f => () => bodyOf(n).trim() ? f(name, Md.undoc(bodyOf(n), Md.look.docOf)) : toast('빈 메모예요. 내용을 적은 뒤 공유해 주세요.');
-  return [['싱크메모로 보내기 (파일로 저장)', go((a, t) => share.send(a, t, store.colorOf(n.name, n.own)))], '-', [CONFIG.app ? '그림으로 보내기 (카톡 등)' : '그림으로 복사 (카톡에 Ctrl+V)', go(share.picture)], ['PDF로 저장 (인쇄 창에서 "PDF로 저장")', go(share.pdf)], ['웹문서(html)로 저장', go(share.html)]];
+  return [['싱크메모로 보내기', go((a, t) => share.send(a, t, store.colorOf(n.name, n.own)))], '-', [CONFIG.app ? '그림으로 보내기' : '그림으로 복사', go(share.picture)], ['PDF로 저장', go((a, t) => { toast('인쇄 창에서 프린터를 "PDF로 저장"으로 고르면 돼요.'); return share.pdf(a, t); })], ['인쇄', () => printNote(n)], ['웹문서로 저장', go(share.html)]];
 };
 // 인쇄: PDF와 같은 흰 종이로 브라우저(폰은 폰)의 인쇄 창을 연다. 할일 문서는 완료된 할일을 빼고 인쇄한다. PC용은 Print.cs
 function printNote(n) {
@@ -737,10 +738,15 @@ const latch = n => n.todo ? null : n.key ? ib('LockOpen', '지금 다시 잠그�
 function noteMenu(e, n, head) {   // head: 연 문서의 윗줄에서
   // 점 세 개를 눌렀을 때는 바로 옆에 단추로 보이는 것(별, 종, 자물쇠, 휴지통)을 메뉴에 또 넣지 않는다. 오른쪽 클릭과 길게 누르기에는 다 넣는다
   const own = n.own && n.own !== 'cat', seen = e.type === 'click' ? [...e.currentTarget.parentNode.querySelectorAll('button')].filter(b => b.offsetWidth).map(b => b.title) : [], fresh = i => !Array.isArray(i) || !seen.some(t => t === i[0] || t.startsWith(i[0] + ' ('));
+  // 연 문서의 인쇄는 공유 단추에 있다(shareItems). 공유가 없는 할일 문서와 카드의 메뉴에는 여기에 둔다
   // 할일 문서에는 PC용처럼 공유, 글 복사하기, 카테고리 옮기기가 없다
-  menu(e, [!head && !CONFIG.app && [chosen ? '이 문서도 고르기' : '여러 개 고르기', () => choose(n)], isTpl(n) && [UseTip, () => useTpl(n)], !n.todo && [boxed() ? '서랍, 카테고리 옮기기나 복사' : '카테고리 옮기기', () => moveBox(n)], boxed() && n.id && !n.todo && !isTpl(n) && [(n.every ? '✓ ' : '') + '모든 서랍에서 보이기', () => everyBox(n)], [n.star ? '고정 풀기' : '맨 위에 고정하기', () => starred(n)], [impTip(n), () => important(n)], ['꾸미기 (종이와 장식)', () => lookBox(n)], (!n.todo || n.alarm) && [n.alarm ? '알람 바꾸기' : '알람 맞추기', () => alarmBox(n)], n.id && (!n.locked || n.key) && ['수정기록', () => past(n)], ...lockItems(n), !n.todo && !n.locked && catOf(placeOf(n)) !== TplCat && ['템플릿 등록', () => saveTpl(n)], (!n.locked || n.key) && [head && !CONFIG.app ? '인쇄 (Ctrl+P)' : '인쇄', () => printNote(n)], !n.todo && (!n.locked || n.key) && ['글 복사하기', () => navigator.clipboard.writeText(bodyOf(n)).then(() => toast('마크다운 글을 복사했어요.'), () => toast('복사하지 못했어요.'))],
-    n.todo && tasks?.link(n)?.email && ['할일 목록 바꾸기', () => todo.change(n)], n.todo && tasks?.link(n)?.email && ['Google Tasks와 연결 끊기', () => unlink(n)], ['휴지통으로 보내기', () => toss(n)], '-',
-    [(own ? '' : '✓ ') + (catOf(n.name) ? '카테고리 색 따르기' : '기본(현재 카테고리 없음)'), () => work(async () => { await store.color(n, 'cat'); paint(); })], palette(own ? n.own : null, c => work(async () => { await store.color(n, c); paint(); }))].filter(fresh));
+  // 차례의 기준: 자주 쓰는 것이 위, 비슷한 것끼리 한 묶음(정리 / 내보내기 / 보관 / 겉모양). PC용 OpenMenu와 Overview.cs의 카드 메뉴도 같은 차례다
+  menu(e, [!head && !CONFIG.app && [chosen ? '이 문서도 고르기' : '여러 개 고르기', () => choose(n)], isTpl(n) && [UseTip, () => useTpl(n)], '-',
+    !n.todo && [boxed() ? '서랍, 카테고리 옮기기나 복사' : '카테고리 옮기기', () => moveBox(n)], [impTip(n), () => important(n)], [n.star ? '고정 풀기' : '맨 위에 고정하기', () => starred(n)], (!n.todo || n.alarm) && [n.alarm ? '알람 바꾸기' : '알람 맞추기', () => alarmBox(n)], boxed() && n.id && !n.todo && !isTpl(n) && [(n.every ? '✓ ' : '') + '모든 서랍에서 보이기', () => everyBox(n)], n.todo && tasks?.link(n)?.email && ['할일 목록 바꾸기', () => todo.change(n)], n.todo && tasks?.link(n)?.email && ['Google Tasks와 연결 끊기', () => unlink(n)], '-',
+    !n.todo && (!n.locked || n.key) && ['글 복사하기', () => navigator.clipboard.writeText(bodyOf(n)).then(() => toast('마크다운 글을 복사했어요.'), () => toast('복사하지 못했어요.'))], (!n.locked || n.key) && (!head || n.todo) && ['인쇄', () => printNote(n)], '-',
+    n.id && (!n.locked || n.key) && ['수정기록', () => past(n)], ...lockItems(n), !n.todo && !n.locked && catOf(placeOf(n)) !== TplCat && ['템플릿 등록', () => saveTpl(n)], '-',
+    ['휴지통으로 보내기', () => toss(n)], '-',
+    ['꾸미기', () => lookBox(n)], [(own ? '' : '✓ ') + (catOf(n.name) ? '카테고리 색 따르기' : '기본(현재 카테고리 없음)'), () => work(async () => { await store.color(n, 'cat'); paint(); })], palette(own ? n.own : null, c => work(async () => { await store.color(n, c); paint(); }))].filter(fresh));
 }
 function everyBox(n) { const on = !n.every; work(() => store.every(n, on)); toast(on ? '어느 서랍을 보든 이 문서가 나와요. 바탕화면에서도 그대로 있어요.' : '이제 이 문서의 서랍에서만 나와요.'); leave([n]); draw(); }
 async function unlink(n) {
@@ -1053,8 +1059,8 @@ function pane() {
     const link = ed.onlink = async () => { const k = ed.linkNow(), r = await linkBox(k.name, k.url); if (r && editor === ed) ed.putLink(k, r.name, r.url); };
     doc.addEventListener('dblclick', e => { const x = e.target.closest('.atom.table')?.dataset.x; if (x) sheet(x, Md.grid(x)); });
     doc.addEventListener('click', e => { const l = e.target.closest('.atom.table') && e.target.closest('.l'); if (l) ed.put([[...doc.children].indexOf(l), 1]); });
-    // 서식 단추 여덟 개. 종류와 차례, 묶은 것은 PC용(NoteWindow.cs의 Tools)과 같다.
-    // 묶은 단추를 누르면 마지막에 쓴 것이 바로 되고, 옆의 화살표를 누르면 고른다. 칸이 좁으면 style.css가 단추를 감추고, 감춘 것은 더보기에 나온다.
+    // 서식 단추. 실행취소는 늘 보인다. 종류와 차례, 묶은 것은 PC용(NoteWindow.cs의 Tools)과 같다.
+    // 묶은 단추를 누르면 마지막에 쓴 것이 바로 되고, 옆의 화살표를 누르면 고른다. 칸이 좁으면 fit이 글씨 색, 형광펜, 목록 차례로 + 메뉴의 아래쪽에 넣고, 넓으면 + 메뉴의 위쪽 것부터 자리만큼 밖으로 꺼낸다(PC의 SpaceBar와 같다).
     // 항목: [이름표, 그림, 이름, 할 일, 색]. 이름표가 없으면 마지막에 쓴 것으로 기억하지 않는다
     const head = n => () => ed.heading(ed.shape === 'h' + n ? 0 : n), pen = (key, v) => () => need(ed.style(key, v));
     const table = e => { const x = ed.tableNow(); if (x) sheet(x, Md.grid(x)); else tableSize(e, (r, c) => sheet(null, { rows: Array.from({ length: r }, () => Array(c).fill('')), align: Array(c).fill('') })); };
@@ -1064,21 +1070,28 @@ function pane() {
       mark: ['형광펜 고르기', [['yellow', 'Marker', '노랑 형광펜', pen('m', 'yellow'), '#FFE033'], ['pink', 'Marker', '분홍 형광펜', pen('m', 'pink'), '#FF96C2'], ['', '', '형광펜 지우기', pen('m', null)]]],
       ink: ['글씨 색 고르기', [['red', 'Ink', '빨강 글씨', pen('c', 'red'), '#D32F2F'], ['blue', 'Ink', '파랑 글씨', pen('c', 'blue'), '#1565C0'], ['', '', '글씨 색 지우기', pen('c', null)]]],
       list: ['목록 고르기', [['bullet', 'Bullets', '점 목록', () => ed.kind('bullet', '- ')], ['num', 'Numbers', '번호 목록', () => ed.kind('num', '1. ')], ['in', 'Indent', '들여쓰기', () => ed.indent(false, true), , 'Tab'], ['out', 'Outdent', '내어쓰기', () => ed.indent(true, true), , 'Shift+Tab']]],
-      put: ['다른 것 넣기', [['pic', 'Picture', '이미지 넣기', () => pic.click()], ['table', 'Table', '표 넣기', table], ['file', 'Clip', '파일 붙이기', () => file.click()], ['face', 'Smile', '이모티콘 넣기', () => emojiBox('이모티콘 넣기', f => ed.insert(f.text))], ['line', 'Divider', '구분선 넣기', () => ed.divider()], ['quote', 'Quote', '인용 상자', () => ed.kind('quote', '> ')]]],
-    }, last = set.last ||= {}, bars = {}, at = el => ({ currentTarget: el, preventDefault() { }, stopPropagation() { } });
+      put: ['더보기: 넣기와 나머지 편집', [['pic', 'Picture', '이미지 넣기', () => pic.click()], ['file', 'Clip', '파일 붙이기', () => file.click()], ['link', 'Link', '링크', link, , 'Ctrl+K'], ['face', 'Smile', '이모티콘 넣기', () => emojiBox('이모티콘 넣기', f => ed.insert(f.text))], ['doc', 'DocLink', '문서 연결', addDoc, , '[['], ['line', 'Divider', '구분선 넣기', () => ed.divider()], ['quote', 'Quote', '인용 상자', () => ed.kind('quote', '> ')], ['strike', 'Strike', '취소선', () => need(ed.style('s'))]]],
+    }, last = set.last ||= {}, bars = {}, isIn = k => bars[k].classList.contains('in1'), at = el => ({ currentTarget: el, preventDefault() { }, stopPropagation() { } });
     const row = (g, i, by) => { const now = ed.shape === i[0], b = h('button', { role: 'menuitem', className: 'pen1', onclick: () => { shut(); if (g && i[0]) { last[g] = i[0]; hold(); bars[g].show(); } i[3](at(by)); } }, h('span', { className: 'ico1', html: i[1] ? svg(i[1]) : '', style: i[4] ? 'color:' + (i[1] === 'Ink' ? i[4] : '') + ';--k:' + i[4] : '' }), h('span', { className: /^h\d$/.test(i[0]) ? 'big' + i[0][1] : '' }, i[2]), i[5] && !matchMedia('(pointer:coarse)').matches ? h('i', { className: 'key1' }, i[5]) : null, now ? h('i', { className: 'key1' }, '✓') : null); b.onpointerdown = e => e.preventDefault(); return b; };
+    const back = t('Undo', '실행취소 (Ctrl+Z)', () => ed.undo()); (ed.onpast = () => { back.ariaDisabled = String(!ed.past.length); })();
+    let outs = 0;   // 밖에 나온 + 메뉴의 단추 수
     const group = g => {
-      const [tip, list] = groups[g], now = () => list.find(i => i[0] && i[0] === last[g]) || list[0], main = t('More', '', () => now()[3](at(main))), arrow = t('Down', tip, () => menu(at(main), list.map(i => row(g, i, main)), 1), 'arr1');
-      if (g === 'put') { arrow.innerHTML = svg('AddBold', 11); arrow.classList.add('plus1'); } else arrow.innerHTML = svg('Down', 11);
-      main.oncontextmenu = e => { e.preventDefault(); menu(at(main), list.map(i => row(g, i, main)), 1); };   // 길게 누르거나 오른쪽을 눌러도 고른다
+      const [tip, list] = groups[g], left = () => g === 'put' ? list.filter((_, i) => !i || i > outs) : list, now = () => left().find(i => i[0] && i[0] === last[g]) || list[0], rows = () => [...left().map(i => row(g, i, main)), ...(g === 'put' ? Object.keys(groups).filter(isIn).flatMap(k => ['-', ...groups[k][1].map(i => row(k, i, main))]) : [])], main = t('More', '', () => now()[3](at(main))), arrow = t('Down', tip, () => menu(at(main), rows(), 1), 'arr1');
+      if (g === 'put') { arrow.innerHTML = svg('AddBold', 14); arrow.classList.add('plus1'); } else arrow.innerHTML = svg('Down', 11);
+      main.oncontextmenu = e => { e.preventDefault(); menu(at(main), rows(), 1); };   // 길게 누르거나 오른쪽을 눌러도 고른다
       const el = h('span', { className: 'g1 g-' + g }, main, arrow); el.show = () => { const i = now(); main.innerHTML = svg(i[1]); main.title = i[2] + (i[5] ? ` (${i[5]})` : ''); main.setAttribute('aria-label', main.title); main.classList.toggle('hl', !!i[4]); if (i[4]) main.style.setProperty('--k', i[4]); }; el.show(); return bars[g] = el;
     };
-    const bold = t('Bold', '굵게 (Ctrl+B)', () => need(ed.style('b'))), more = t('More', '더보기: 취소선, 링크, 문서 연결', () => {
-      const hid = Object.keys(groups).filter(g => !bars[g].offsetWidth), base = [['', 'Strike', '취소선', () => need(ed.style('s'))], ['', 'Link', '링크', link, , 'Ctrl+K'], ['', 'DocLink', '문서 연결', addDoc, , '[[']];
-      menu(at(more), [...base.map(i => row('', i, more)), ...hid.flatMap(g => ['-', ...groups[g][1].map(i => row(g, i, more))])], 1);
-    });
+    const bold = t('Bold', '굵게 (Ctrl+B)', () => need(ed.style('b')));
+    const extra = groups.put[1].slice(1).map(i => { const b = t(i[1], i[2] + (i[5] ? ` (${i[5]})` : ''), () => i[3](at(b)), 'in1'); return b; });
     // 단추 줄은 맨 아래에 고정한다(PC의 barBox와 같다). 폰에서는 자판 바로 위에 온다
-    el.append(h('div', { className: 'tools', role: 'toolbar', ariaLabel: '서식' }, group('head'), bold, group('mark'), group('ink'), t('Task', '할일 (체크박스)', () => ed.kind('task', '- [ ] ')), group('list'), group('put'), more, pic, file));
+    const tools = h('div', { className: 'tools', role: 'toolbar', ariaLabel: '서식' }, back, group('head'), bold, group('mark'), group('ink'), t('Task', '할일 (체크박스)', () => ed.kind('task', '- [ ] ')), group('list'), t('Table', '표 넣기', table), extra, group('put'), pic, file);
+    const fit = () => {
+      const w = tools.clientWidth - 8; if (w <= 0) return; let need = 352;   // 가장 좁을 때: 단추 넷 29, 묶음 넷 45, + 묶음 56(style.css). 너비 360인 폰에도 모두 들어간다
+      for (const k of ['ink', 'mark', 'list']) { const hide = need > w; bars[k].classList.toggle('in1', hide); if (hide) need -= 45; }
+      const u = matchMedia('(pointer:coarse)').matches ? 40 : 34, n = Math.max(0, Math.min(extra.length, Math.floor((w - (9 * u + 4 * 20 + 32)) / u)));   // 편하게 누를 만한 너비로 아홉 개를 놓고 남는 자리
+      if (n !== outs) { outs = n; extra.forEach((b, i) => b.classList.toggle('in1', i >= n)); bars.put.classList.toggle('bare', n === extra.length); bars.put.show(); }
+    };
+    el.append(tools); fit(); new ResizeObserver(fit).observe(tools);
   }
   if (editor && set.spell && Spell.can) el.append((spellView = new SpellView(editor, spellOn)).el);
   paint(); backs();

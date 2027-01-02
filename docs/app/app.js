@@ -55,7 +55,7 @@ function wear() {   // 다른 기기에서 바꾼 설정을 화면에 입힌다
 
 let tasks = null, todoView = null;   // Google Tasks (tasks.js). 구글에 등록한 할일용 ID가 없거나 연습 중이면 없다
 let spellView = null;   // 맞춤법 검사(spell.js)
-let store = null, demo = false, sel = '*', query = '', picks = [], day = null, dayDown = false, month = new Date(), open = null, editor = null, state = '', scrap = null, saveTimer = 0, failed = false; const TagKey = '?#';   // 왼쪽 메뉴에서 태그를 고르면 sel이 '?#태그'가 된다
+let store = null, demo = false, sel = '*', query = '', picks = [], day = null, month = new Date(), open = null, editor = null, state = '', scrap = null, saveTimer = 0, failed = false; const TagKey = '?#';   // 왼쪽 메뉴에서 태그를 고르면 sel이 '?#태그'가 된다
 const colorOf = c => COLORS.find(x => x[0] === c) || COLORS[0];
 
 // ---- 작은 창, 메뉴, 알림 ----
@@ -398,18 +398,18 @@ function side() {
   el.replaceChildren(h('header', { className: 'sideTop' }, h('b', {}, '메뉴'), ib('Close', '메뉴 닫기', () => document.querySelector('.shell').classList.remove('open'))), cats, days(), h('div', { className: 'sync', style: 'font-size:13px;color:var(--dim);padding:6px 4px 0' }, line())); cats.scrollTop = top;
 }
 // 달력. 왼쪽 메뉴의 아래에 있고, 폰에서는 좁아서 정렬 단추 옆의 단추를 누르면 아래로 펼쳐진다(down)
-function days(down) {
+function days() {
   const y = month.getFullYear(), m = month.getMonth(), first = new Date(y, m, 1), has = new Set(store.notes.filter(inCat).map(n => dayKey(n.born))), now = dayKey(new Date());
-  const choose1 = k => { uncover(); day = day === k ? null : k; if (sel === '?trash' || sel === '?alarm' || sel === '?habit') { const was = sel; sel = '*'; if (was === '?habit') { habits.who = null; if (!open) pane(); } } if (monthly()) { const d = new Date(Math.floor(k / 1e4), Math.floor(k / 100) % 100, k % 100); day = null; month = d; draw(); return months.open(d); } draw(); if (down) document.querySelector('.list').scrollTop = 0; };
+  const choose1 = k => { uncover(); day = day === k ? null : k; if (sel === '?trash' || sel === '?alarm' || sel === '?habit') { const was = sel; sel = '*'; if (was === '?habit') { habits.who = null; if (!open) pane(); } } if (monthly()) { const d = new Date(Math.floor(k / 1e4), Math.floor(k / 100) % 100, k % 100); day = null; month = d; draw(); return months.open(d); } draw(); };
   // "오늘": 이번 달로. 고른 날짜가 있거나 이미 이번 달이면 오늘을 고른다(다른 날을 고른 뒤 눌러도 반응이 있게, 사용자 요청). PC는 Overview.cs의 GoToday
-  const go = d => () => { const t = new Date(), here = y === t.getFullYear() && m === t.getMonth(); month = d ? new Date(y, m + d, 1) : t; if (!d && !monthly() && !['?trash', '?alarm', '?habit'].includes(sel) && (day || here)) { if (day !== now) return choose1(now); } down ? document.querySelector('.main .days').replaceWith(days(true)) : side(); if (monthly()) list(); };
+  const go = d => () => { const t = new Date(), here = y === t.getFullYear() && m === t.getMonth(); month = d ? new Date(y, m + d, 1) : t; if (!d && !monthly() && !['?trash', '?alarm', '?habit'].includes(sel) && (day || here)) { if (day !== now) return choose1(now); } side(); if (monthly()) list(); };
   // 접어 두면 오늘 날짜와 요일을 보여 준다. 날짜를 골라 두었으면 그 날짜를 보여 준다
-  const t = new Date(), full = down || set.days, name = full ? `${y}년 ${m + 1}월` : day ? `<span class="held">${Math.floor(day / 100) % 100 + 1}월 ${day % 100}일만 보는 중</span>` : `${t.getFullYear()}년 ${t.getMonth() + 1}월 ${t.getDate()}일 <span class="${['sun', , , , , , 'sat'][t.getDay()] || ''}">(${'일월화수목금토'[t.getDay()]})</span>`;
-  const head = h('header', {}, down ? h('b', {}, name) : h('button', { style: 'flex:1 0 auto;display:flex;align-items:center;min-height:32px', title: set.days ? '달력 접기' : '달력 펼치기', onclick: () => { set.days = !set.days; keep(); side(); }, html: svg(set.days ? 'Down' : 'Right', 14) + `<b>${name}</b>` }), full ? [ib('Left', '이전 달', go(-1)), toNow(go(0)), ib('Right', '다음 달', go(1))] : null);
+  const t = new Date(), full = set.days, name = full ? `${y}년 ${m + 1}월` : day ? `<span class="held">${Math.floor(day / 100) % 100 + 1}월 ${day % 100}일만 보는 중</span>` : `${t.getFullYear()}년 ${t.getMonth() + 1}월 ${t.getDate()}일 <span class="${['sun', , , , , , 'sat'][t.getDay()] || ''}">(${'일월화수목금토'[t.getDay()]})</span>`;
+  const head = h('header', {}, h('button', { style: 'flex:1 0 auto;display:flex;align-items:center;min-height:32px', title: set.days ? '달력 접기' : '달력 펼치기', onclick: () => { set.days = !set.days; keep(); side(); }, html: svg(set.days ? 'Down' : 'Right', 14) + `<b>${name}</b>` }), full ? [ib('Left', '이전 달', go(-1)), toNow(go(0)), ib('Right', '다음 달', go(1))] : null);
   if (!full) return h('div', { className: 'days' }, head);
   const g = h('div', { className: 'grid7' }, [...'일월화수목금토'].map((d, i) => h('span', { className: ['sun', , , , , , 'sat'][i] || '' }, d)));
   for (let i = 0; i < 42; i++) { const d = new Date(y, m, 1 - first.getDay() + i), k = dayKey(d); if (i > 27 && i % 7 === 0 && d.getMonth() !== m) break; g.append(h('button', { className: [d.getMonth() !== m && 'out', ['sun', , , , , , 'sat'][d.getDay()], has.has(k) && 'has', k === now && 'now', k === day && 'sel'].filter(Boolean).join(' '), ariaLabel: `${d.getMonth() + 1}월 ${d.getDate()}일`, onclick: () => choose1(k) }, d.getDate())); }
-  return h('div', { className: 'days' + (down ? ' down' : '') }, head, g);
+  return h('div', { className: 'days' }, head, g);
 }
 // ---- 끌어서 옮기기: 문서를 카테고리나 휴지통으로, 휴지통의 문서를 카테고리로, 카테고리를 다른 자리나 다른 카테고리 안으로 ----
 let drag = null, aim = null;
@@ -500,12 +500,6 @@ tagWord = h('input', { type: 'search', ariaLabel: '태그 찾기', placeholder: 
 } });
 tagFind.append(tagWord, h('span', { className: 'no1' }, '없는 태그예요'), h('button', { type: 'button', className: 'wipe', title: '지우기', ariaLabel: '지우기', onclick: () => { tagWord.value = ''; fitTags(); tagWord.focus(); } }, '×'));
 
-// 폰에서 정렬 단추 왼쪽에 나오는 달력 단추. 날짜를 골라 두었으면 불이 들어와 있다.
-// 펼친 달력은 사용자가 이 단추나 뒤로 가기로 닫을 때까지 열려 있다(사용자 결정). 날짜, 카테고리, 서랍을 골라도 닫지 말 것
-function dayBtn() {
-  const b = ib('Cal', dayDown ? '달력 접기' : '달력', () => { if (dayDown = !dayDown) month = day ? new Date(Math.floor(day / 1e4), Math.floor(day / 100) % 100, 1) : new Date(); main(); }, 'dayBtn' + (dayDown || day ? ' on' : ''));
-  b.ariaExpanded = String(dayDown); return b;
-}
 function main() {
   if (day && monthly()) { month = new Date(Math.floor(day / 1e4), Math.floor(day / 100) % 100, 1); day = null; }   // 달력은 날짜로 거르지 않는다(다른 기기에서 달력으로 바꿨을 때)
   const el = document.querySelector('.main'), was = el.querySelector('.list')?.scrollTop || 0, input = el.querySelector('.find:not(.tagFind) input'), focus = input && document.activeElement === input, tagIn = document.activeElement === tagWord, pillsWas = el.querySelector('.pills'), pillsAt = [pillsWas?.scrollTop || 0, pillsWas?.scrollLeft || 0];
@@ -514,7 +508,7 @@ function main() {
   const trash = sel === '?trash', name = sel === '*' ? '전체' : sel === '' ? '미분류' : trash ? '휴지통' : sel === '?alarm' ? '알람' : sel === '?look' ? '빠른보기' : sel === '?tasks' ? 'Google Tasks' : sel.startsWith(TagKey) ? '#' + sel.slice(2) : plainOf(sel), bx = view() !== '*' && boxAt(view());
   const top = chosen ? pickBar() : h('header', { className: 'top' }, menuBack, h('h1', {}, bx && !trash && sel !== TplCat && sel !== '?tasks' && sel !== VoiceCat ? h('span', { className: 'boxHead', style: 'color:' + boxInk(bx) }, bx.name, h('i', {}, ' · ')) : null, name),
     trash ? store.bin.length ? h('button', { className: 'pill red1', onclick: async () => { if (await sure(`휴지통의 문서 ${store.bin.length}개를 모두 비울까요?`, '비운 문서는 구글드라이브의 휴지통에 30일 동안 남아 있어요.', '비우기')) work(() => store.purge(store.bin), '비우는 중'); } }, '휴지통 비우기') : null
-      : [...sel === '?alarm' || monthly() ? [] : [dayBtn(), ib('Sort', '정렬', e => menu(e, ['최근 수정순', '최근 작성순', '제목 가나다순'].map((t, i) => [(sortNow() === i ? '✓ ' : '') + t, () => sortTo(i)])))], sel === '?look' ? null : viewSwitch()],
+      : [...sel === '?alarm' || monthly() ? [] : [ib('Sort', '정렬', e => menu(e, ['최근 수정순', '최근 작성순', '제목 가나다순'].map((t, i) => [(sortNow() === i ? '✓ ' : '') + t, () => sortTo(i)])))], sel === '?look' ? null : viewSwitch()],
     trash ? viewSwitch() : null,
     sideBtn);
   const tags = new Map(); if (!trash && sel !== '?alarm' && sel !== '?look') for (const n of store.notes.filter(inCat)) for (const t of tagsOf(n)) { const k = low(t); tags.has(k) ? tags.get(k)[1]++ : tags.set(k, [t, 1]); }
@@ -528,7 +522,7 @@ function main() {
   word.placeholder = (sel === '?look' ? '이름, 링크, 그림, PDF' : '제목, 내용, 태그, 그림, PDF') + (innerWidth < 480 ? ' 찾기' : ' 속 글자 찾기');
   const find = h('div', { className: 'find', html: svg('Search', 18) }); find.append(word, h('button', { type: 'button', className: 'wipe', title: '지우기', ariaLabel: '지우기', onclick: () => { word.value = query = ''; list(); unfold(); if (Glow.can) glowSoonAt('foundin'); } }, '×'));
   const box1 = h('div', { className: 'list' });
-  el.replaceChildren(again, top, dayDown && !monthly() && !chosen && !trash && sel !== '?alarm' ? days(true) : '', find, bar, box1); sided(); list(); box1.scrollTop = was; if (focus) input.focus(); tagSize.disconnect(); if (pills.isConnected) { [pills.scrollTop, pills.scrollLeft] = pillsAt; fitTags(); [pills.scrollTop, pills.scrollLeft] = pillsAt; tagSize.observe(bar); tagSize.observe(top); if (tagIn && bar.classList.contains('wide')) tagWord.focus(); }
+  el.replaceChildren(again, top, find, bar, box1); sided(); list(); box1.scrollTop = was; if (focus) input.focus(); tagSize.disconnect(); if (pills.isConnected) { [pills.scrollTop, pills.scrollLeft] = pillsAt; fitTags(); [pills.scrollTop, pills.scrollLeft] = pillsAt; tagSize.observe(bar); tagSize.observe(top); if (tagIn && bar.classList.contains('wide')) tagWord.focus(); }
 }
 // 찾는 말이 다른 서랍에도 있으면 알려 준다
 function elsewhere() {
@@ -541,10 +535,10 @@ function ringHead(k, name, count) {
   const shut = shutRings.has(k);
   return h('h2', { className: 'grp' + (k ? '' : ' late') }, h('button', { type: 'button', className: shut ? 'shut' : '', ariaExpanded: String(!shut), title: shut ? '펼치기' : '접기', onclick: () => { shutRings.delete(k) || shutRings.add(k); const i = [...document.querySelectorAll('.grp button')].indexOf(document.activeElement); list(); document.querySelectorAll('.grp button')[i]?.focus(); } }, h('span', { className: 'ar', html: svg('Down', 14) }), name, h('small', {}, String(count))));
 }
-// 보기 단추: 지금 모습의 그림이 나오고, 누르면 고른다. 휴지통과 알람은 날짜로 늘어놓을 것이 아니라서 달력이 없다
+// 보기 단추: 미리보기, 제목, 달력을 어느 화면에서나 따로 꺼내 둔다(사용자 결정 2027-01-03, 폰도 같음). 휴지통과 알람은 날짜로 늘어놓을 것이 아니라서 달력이 없다
 function viewSwitch() {
-  const now = monthly() ? 2 : set.rows ? 1 : 0, all = [['Grid', '미리보기'], ['Bullets', '제목'], ['Cal', '달력']];
-  return ib(all[now][0], `보기 바꾸기 (지금: ${all[now][1]})`, e => menu(e, all.slice(0, sel === '?trash' || sel === '?alarm' ? 2 : 3).map(([i, t], k) => h('button', { role: 'menuitemradio', ariaChecked: String(k === now), className: 'view1' + (k === now ? ' on' : ''), onclick: () => { shut(); viewTo(k); } }, h('span', { html: svg(i) }), t))), 'viewBtn');
+  const now = monthly() ? 2 : set.rows ? 1 : 0, all = [['Grid', '미리보기'], ['Bullets', '제목보기'], ['Cal', '달력']].slice(0, sel === '?trash' || sel === '?alarm' ? 2 : 3);
+  return h('div', { className: 'views', role: 'group', ariaLabel: '보기' }, all.map(([i, t], k) => h('button', { type: 'button', title: t, ariaLabel: t, ariaPressed: String(k === now), className: k === now ? 'on' : '', html: svg(i, 20), onclick: () => { if (k !== now) { viewTo(k); document.querySelectorAll('.views button')[k]?.focus({ preventScroll: true }); } } })));
 }
 function viewTo(k) { if (k < 2) set.rows = k === 1; if (k === 2) { set.month = true; month = day ? new Date(Math.floor(day / 1e4), Math.floor(day / 100) % 100, 1) : month; day = null; chosen = null; } else if (sel !== '?trash' && sel !== '?alarm') set.month = false; keep(); draw(); }
 function list() {
@@ -1328,7 +1322,7 @@ const firstNote = () => [
   '- **스크랩**: 사슬 모양을 누르고 인터넷 주소를 넣으면 링크가 메모로 저장돼요.', '',
   '- [ ] 이 네모를 눌러 보세요', '',
   '## 다른 기기에서도 쓰기', '',
-  `- **PC (윈도우)**: 메모를 바탕화면에 포스트잇처럼 붙여 둬요. [PC 버전 내려받기](${Get.pc})`,
+  `- **PC (윈도우)**: 메모를 바탕화면에 쪽지처럼 붙여 둬요. [PC 버전 내려받기](${Get.pc})`,
   '- PC에 설치한 뒤 전체보기 왼쪽 맨 위의 사람 아이콘에서 같은 아이디로 로그인하면 이 메모들이 그대로 나와요.',
   `- **웹**: 설치하지 않고 어느 컴퓨터에서나 열어요. [웹 버전 열기](${Get.web})`,
   Get.phone ? `- **휴대폰 (안드로이드)**: [휴대폰 앱 받기](${Get.phone})` : `- **휴대폰 (안드로이드)**: 준비 중이에요. 나오면 [여기](${Get.guide}#phone)에서 받을 수 있어요.`,
@@ -1340,7 +1334,7 @@ const Others = CONFIG.app ? 'PC와 웹에서도 쓰기' : 'PC와 모바일에서
 function others() {
   const one = (t, say, ...more) => h('section', {}, h('h3', {}, t), h('p', {}, say), ...more);
   box(Others, h('div', { className: 'how' }, h('p', {}, B('같은 구글 아이디'), '로 로그인하면 PC, 웹, 모바일이 메모를 함께 써요. 한 곳에서 적으면 다른 곳에서도 그대로 이어서 볼 수 있어요.'),
-    one('PC용 (윈도우)', '메모를 포스트잇처럼 바탕화면에 붙여 두고 봐요. 일하는 동안 늘 눈에 보이고, 알람도 화면 가운데 창으로 알려 줘요.', getBtn(Get.pc, 'PC용 받기'), CONFIG.app || matchMedia('(hover:none)').matches ? h('p', {}, '설치는 PC에서 해요. PC의 인터넷 주소창에 ', B('memo.officeapplab.com/pc'), '를 적으면 설치 파일이 바로 받아져요.') : h('p', {}, '누르면 설치 파일(ThyncMemo.exe)이 바로 받아져요. 두 번 눌러 설치한 뒤 전체보기 왼쪽 맨 위의 사람 아이콘을 누르고 같은 구글 아이디로 로그인하면 이어져요.')),
+    one('PC용 (윈도우)', '메모를 쪽지처럼 바탕화면에 붙여 두고 봐요. 일하는 동안 늘 눈에 보이고, 알람도 화면 가운데 창으로 알려 줘요.', getBtn(Get.pc, 'PC용 받기'), CONFIG.app || matchMedia('(hover:none)').matches ? h('p', {}, '설치는 PC에서 해요. PC의 인터넷 주소창에 ', B('memo.officeapplab.com/pc'), '를 적으면 설치 파일이 바로 받아져요.') : h('p', {}, '누르면 설치 파일(ThyncMemo.exe)이 바로 받아져요. 두 번 눌러 설치한 뒤 전체보기 왼쪽 맨 위의 사람 아이콘을 누르고 같은 구글 아이디로 로그인하면 이어져요.')),
     CONFIG.app ? one('웹', '설치하지 않고 어느 컴퓨터에서나 인터넷 창으로 열어요. PC의 메모를 그대로 보고 고치고, 크롬에서 보던 글을 스크랩하거나 본문과 그림까지 통째로 아카이브할 수 있어요.', getBtn(Get.web, '웹에서 열기'), h('p', {}, '컴퓨터에서는 ', B('memo.officeapplab.com/app'), '을 여세요.'))
       : one('모바일 앱 (안드로이드)', '밖에서도 PC의 메모를 그대로 보고 고쳐요. 인터넷이나 유튜브를 보다가 "공유"만 누르면 스크랩하고, 본문과 그림까지 통째로 아카이브할 수도 있어요. 앱을 닫아 두어도 알람이 울려요.', h('p', {}, B('음성 메모'), '도 돼요. 말하면 글로 적어 주고 녹음도 함께 남아서, 나중에 PC와 웹에서도 읽고 들을 수 있어요.'), getBtn(Get.phone, '모바일 앱 받기', '플레이스토어에 올릴 준비를 하고 있어요.'))), [['닫기', null, 1]]);
 }
@@ -1382,7 +1376,7 @@ function options() {
   let logo = maker(set.dark ? '-dark' : '');
   const black = c('dark', '블랙모드', () => { theme(); document.querySelector('.sun').innerHTML = svg(set.dark ? 'MoonOn' : 'SunOn'); const l = maker(set.dark ? '-dark' : ''); logo.replaceWith(l); logo = l; }), raw = c('raw', '마크다운 문법으로 편집하기 (저장은 항상 .md로 됩니다.)', () => { if (open) pane(); });
   const quiet = c('quiet', '알람이 울릴 때 소리 내기', () => { if (set.quiet) hush(); }, true), card1 = c('noPreview', '링크를 붙이면 미리보기 카드로 보이기', () => { draw(); if (open) pane(); }, true), dup = c('noDup', '스크랩할 때 이미 저장한 링크면 알려 주기', () => { }, true), same = h('p', {}, '설정은 구글드라이브에 저장돼서 다른 기기에서도 같아요.');
-  const help = rows(getBtn(Get.guide, '사용 설명서'), go('스크랩하는 방법', howTo), go(Others, others), CONFIG.mail ? go('의견 보내기', feedback) : null), docs = rows(go('문서 불러오기', importPick), go('백업 파일 만들기', () => backup.save()), go('백업에서 되살리기', () => backup.pick()), go('마스터 비밀번호', masterBox), CONFIG.app && window.voiceKeys ? go('음성 메모 바로가기', () => window.voiceKeys()) : null);
+  const help = rows(getBtn(Get.guide, '사용 설명서'), go('스크랩하는 방법', howTo), go(Others, others), CONFIG.mail ? go('의견 보내기', feedback) : null), oldRow = store && !store.neu ? go('저장 폴더의 옛 이름 바꾸기', () => oldNames(() => oldRow.remove())) : null, docs = rows(go('문서 불러오기', importPick), go('백업 파일 만들기', () => backup.save()), go('백업에서 되살리기', () => backup.pick()), go('마스터 비밀번호', masterBox), oldRow, CONFIG.app && window.voiceKeys ? go('음성 메모 바로가기', () => window.voiceKeys()) : null);
   const ver = CONFIG.app ? h('p', { style: 'font-size:13.5px;margin:16px 0 0' }, '안드로이드 시험판 ' + CONFIG.app) : '', law = h('button', { className: 'lawful', type: 'button', onclick: notices }, '오픈소스 저작권 안내');
   // 폰에서는 모두 한 줄로 이어서, 넓은 화면에서는 왼쪽에서 묶음을 고르면 오른쪽에 그것만(사용자가 그림으로 승인). 묶음의 이름과 차례는 PC용 OptionsWindow와 같다
   const pages = [
@@ -1404,6 +1398,11 @@ async function spellGet(at, done) {
   try { await Spell.get((n, all) => { bar.value = n / all * 100; say.textContent = `${Math.round(n / 1e6)}MB / ${Math.round(all / 1e6)}MB`; }); set.spell = true; hold(); toast('맞춤법 검사를 쓸 수 있어요. 문서 오른쪽 아래의 단추를 눌러 보세요.'); }
   catch (e) { if (!off) { console.warn(e); toast(/quota/i.test(e.message) ? '저장 공간이 모자라 내려받지 못했어요.' : '내려받다가 끊겼어요. 다시 켜면 받던 데부터 이어서 받아요.'); } }
   finally { spellBusy = false; Spell.idle(); done(); }
+}
+// 저장 폴더에 "포스트잇"처럼 옛 이름으로 남은 파일이 있을 때만 옵션에 나온다. 옛 버전은 새 이름을 모르므로 꼭 사람이 골라야 한다(store.js의 unify)
+async function oldNames(done) {
+  if (await box('저장 폴더의 옛 이름 바꾸기', h('div', {}, h('p', {}, '싱크메모가 쓰는 파일의 옛 이름(포스트잇, 싱크메모)을 thyncmemo로 바꿔요. 메모와 그림은 바뀌지 않아요.'), h('p', {}, B('먼저 PC와 폰의 싱크메모를 모두 새 버전(PC 5.24, 폰 0.46.0)으로 업데이트해 주세요.'), ' 옛 버전에서는 메모의 색과 알람이 안 보일 수 있어요.')), [['취소', null], ['모두 업데이트했어요. 바꾸기', 1, 1]]) !== 1) return;
+  toast('이름을 바꾸는 중이에요.'); try { await store.unify(); done(); toast('바꿨어요. PC의 폴더도 동기화할 때 저절로 바뀌어요.'); } catch (e) { console.warn(e); toast('다 바꾸지 못했어요. 인터넷을 확인하고 다시 눌러 주세요.'); }
 }
 // 함께 쓰는 글꼴, 그림, 프로그램의 저작권 안내(notices.txt). 넣는 것이 사용 조건이니 빼지 않는다. 새것을 담으면 notices.txt에도 적는다
 async function notices() {

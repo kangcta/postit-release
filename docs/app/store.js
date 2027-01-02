@@ -4,6 +4,9 @@ const Names = {
   color: '포스트잇 색상.json', born: '포스트잇 만든 시각.json', order: '포스트잇 카테고리.json', alarm: '싱크메모 알람.json', tasks: '싱크메모 구글할일.json',
   lock: '싱크메모 잠금.json', trash: '휴지통', trashInfo: '휴지통/휴지통 정보.json', history: '.포스트잇 수정기록', links: '.싱크메모 링크', prefs: '싱크메모 설정.json', letters: '싱크메모 글자.json', boxes: '싱크메모 서랍.json', habits: '싱크메모 루틴.json', mark: '.싱크메모 폴더'
 };
+// 저장 폴더에서 실제로 쓰는 이름(docs-format.md "프로그램 파일의 이름"). 코드 안에서는 늘 위의 옛 이름으로 부르고, 드라이브에 만들 때와 읽을 때만 바꾼다. PC용은 Names.cs
+const newName = k => k.replace(/^(\.?)(포스트잇|싱크메모) /, '$1thyncmemo '), Ours = ['color', 'born', 'order', 'alarm', 'tasks', 'lock', 'history', 'links', 'prefs', 'letters', 'boxes', 'habits'].map(k => Names[k]), NewToKey = new Map(Ours.map(k => [newName(k), k]));
+const keyName = n => NewToKey.get(n) ?? n;
 const MaxText = 1000000;   // 이보다 큰 글 파일은 읽지 않는다(PC용 Store.cs와 같게). 열려 있던 문서는 커져도 그대로 둔다
 const OURS = ['images', 'files', '포스트잇_이미지', '싱크메모_첨부파일'], SEP = ' › ';
 const catOf = n => n.includes('/') ? n.slice(0, n.lastIndexOf('/')) : '', leafOf = n => n.slice(n.lastIndexOf('/') + 1), join = (c, l) => c ? c + '/' + l : l;
@@ -105,10 +108,14 @@ class Store {
     let roots = await look(); if (roots.length > 1 && await this._gather(roots, kids)) roots = await look();
     const ids = new Set(all.map(i => i.id)), root = roots[0] || all.find(i => isDir(i) && i.name === '싱크메모' && !ids.has(i.parents?.[0]));
     if (!root) { this.token = token; const e = new Error('nofolder'); e.nofolder = true; throw e; }   // token: 다음에 찾을 때 그사이 생긴 폴더를 놓치지 않게
+    // 한 폴더는 옛 이름과 새 이름 가운데 한 가지만 쓴다. 섞였으면(바꾸다 끊겼거나, 옛 버전이 새로 만들었으면) 새 이름으로 모은다
+    const top = () => kids.get(root.id) || [], modes = () => { const l = top(); this.neu = l.some(i => NewToKey.has(i.name)) || !l.some(i => Ours.includes(i.name)); };
+    modes(); if (this.neu && top().some(i => Ours.includes(i.name)) && await this._rename2new(root, kids)) { await look(); modes(); }
+    if (this.neu && kids.has(root.id)) top().sort((a, b) => NewToKey.has(b.name) - NewToKey.has(a.name));   // 둘 다 있으면 새 이름의 것을 읽는다
     this.files = new Map(); this.dirs = new Map([['', root]]);
     const walk = (d, at) => {
       for (const i of kids.get(d.id) || []) {
-        const p = join(at, i.name);
+        const p = join(at, at ? i.name : keyName(i.name));
         if (isDir(i)) { if (!this.dirs.has(p)) this.dirs.set(p, i); walk(i, p); }   // 이름이 같은 폴더가 둘이면 먼저 것으로 모아 본다
         else if (i.md5Checksum && !this.files.has(p)) this.files.set(p, i);
       }
@@ -163,7 +170,7 @@ class Store {
     let any = live.length < roots.length; for (const r of live.slice(1)) any = await this._pour(r, live[0], kids) || any; return any;
   }
   async _pour(from, to, kids) {
-    const left = kids.get(from.id) || [], isDir = i => i.mimeType === FOLDER, key = i => (isDir(i) ? '/' : '') + low(i.name), have = new Map(); let any = false;
+    const left = kids.get(from.id) || [], isDir = i => i.mimeType === FOLDER, key = i => (isDir(i) ? '/' : '') + low(keyName(i.name)), have = new Map(); let any = false;
     for (const i of kids.get(to.id) || []) if (!have.has(key(i))) have.set(key(i), i);
     if (!left.length && Date.now() - Date.parse(from.createdTime) > 6e5) { await this.drive.trash(from.id); return true; }
     for (const x of left) {
@@ -173,9 +180,7 @@ class Store {
       else if (isDir(i)) { any = await this._pour(i, was, kids) || any; continue; }
       else if (was.md5Checksum === i.md5Checksum) await this.drive.trash(i.id);
       else if (/\.json$/i.test(i.name)) {   // 색, 만든 시각처럼 함께 쓰는 파일은 합친다. 둘 다 있는 것은 먼저 만든 쪽
-        let a, b; try { a = JSON.parse(await this.text(was)); b = JSON.parse(await this.text(i)); } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
-        if (a && b && Array.isArray(a) === Array.isArray(b)) { const had = Array.isArray(a) && new Set(a.map(v => JSON.stringify(v))); await this.drive.put(JSON.stringify(had ? [...a, ...b.filter(v => !had.has(JSON.stringify(v)))] : { ...b, ...a }), { id: was.id, type: 'application/json' }); }
-        await this.drive.trash(i.id);
+        await this._blend(was, i);
       } else {
         const [, base, ext] = /^(.*?)(\.[^.]*)?$/s.exec(i.name); let name, k = 1; do name = base + ' (다른 기기 내용)' + (k > 1 ? ' ' + k : '') + (ext || ''), k++; while (have.has(low(name)));
         have.set(low(name), await this.drive.move(i, name, to.id));
@@ -184,6 +189,38 @@ class Store {
     }
     return any;
   }
+  // i의 내용을 was에 더하고 i를 치운다. 둘 다 있는 것은 was의 것, 설정만 나중에 고친 쪽
+  async _blend(was, i) {
+    let a, b; try { a = JSON.parse(await this.text(was)); b = JSON.parse(await this.text(i)); } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
+    if (a && b && Array.isArray(a) === Array.isArray(b)) {
+      const had = Array.isArray(a) && new Set(a.map(v => JSON.stringify(v))); let all = had ? [...a, ...b.filter(v => !had.has(JSON.stringify(v)))] : { ...b, ...a };
+      if (had && all.length && all.every(o => o?.Time)) all = all.sort((x, y) => x.Time < y.Time ? 1 : -1).slice(0, 50);   // 수정기록은 새것부터 50개
+      if (keyName(was.name) === Names.prefs) for (const k in b) if (a[k] && b[k]?.t > a[k].t) all[k] = b[k];
+      const m = await this.drive.put(JSON.stringify(all), { id: was.id, type: 'application/json' }); Object.assign(was, { md5Checksum: m.md5Checksum, modifiedTime: m.modifiedTime });
+    }
+    await this.drive.trash(i.id);
+  }
+  // 저장 폴더의 프로그램 파일 이름을 새 이름으로. 파일은 그대로 두고 이름만 바꾸므로 다른 기기는 옮긴 것으로 안다. 새 이름이 이미 있으면 거기에 합친다. 한 것이 있으면 true
+  async _rename2new(root, kids) {
+    const isDir = i => i.mimeType === FOLDER, l = kids.get(root.id) || [], now = new Map(l.filter(i => NewToKey.has(i.name)).map(i => [i.name, i])); let any = false;
+    for (const x of l.filter(i => Ours.includes(i.name))) {
+      const i = await this.drive.find(x.id), to = newName(x.name); if (i?.parents?.[0] !== root.id || i.name !== x.name) continue;   // 목록이 늦었을 뿐 이미 바뀌었다
+      let was = now.get(to); if (was) was = await this.drive.find(was.id);
+      if (!was) { now.set(to, await this.drive.move(i, to, root.id)); any = true; }
+      else if (isDir(i)) any = await this._pour(i, was, kids) || any;
+      else { if (was.md5Checksum === i.md5Checksum) await this.drive.trash(i.id); else await this._blend(was, i); any = true; }
+    }
+    return any;
+  }
+  // 사용자가 옵션에서 골랐을 때. 하나라도 바뀌면 나머지는 _scan이 이어서 한다
+  unify() {
+    return this.run(async () => {
+      const kids = new Map(); for (const i of await this.drive.list()) { const p = i.parents?.[0]; if (p) kids.has(p) ? kids.get(p).push(i) : kids.set(p, [i]); }
+      await this._rename2new(this.dirs.get(''), kids); await this._scan();
+    });
+  }
+  neu = true;
+  realName(p) { return !catOf(p) && this.neu && Ours.includes(p) ? newName(p) : leafOf(p); }
   async each(list, job) { let k = 0; await Promise.all(Array.from({ length: 8 }, async () => { while (k < list.length) await job(list[k++]); })); }
   async text(i) {
     const had = this.texts.get(i.id); if (had && had.md5 === i.md5Checksum) return had.text;
@@ -287,18 +324,18 @@ class Store {
   // ---- 쓰기 ----
   async dirId(p) {
     if (this.dirs.has(p)) return this.dirs.get(p).id;
-    const d = await this.drive.dir(leafOf(p), await this.dirId(catOf(p))); this.dirs.set(p, d); if ((p === VoiceCat || isLoose(p)) && !this.cats.includes(p)) this.cats.push(p);
+    const d = await this.drive.dir(this.realName(p), await this.dirId(catOf(p))); this.dirs.set(p, d); if ((p === VoiceCat || isLoose(p)) && !this.cats.includes(p)) this.cats.push(p);
     // PC용은 이 표시가 없는 images, files를 카테고리로 볼 수 있다
     if (p === 'images' || p === 'files') this.files.set(p + '/' + Names.mark, await this.drive.put('싱크메모가 문서에 붙인 그림과 파일을 모아 두는 폴더예요. 이 파일은 지우지 마세요.\r\n', { name: Names.mark, parent: d.id, type: 'application/octet-stream' }));
     return d.id;
   }
   async write(p, data, type) {
-    const had = this.files.get(p), i = await this.drive.put(data, had ? { id: had.id, type } : { name: leafOf(p), parent: await this.dirId(catOf(p)), type });
+    const had = this.files.get(p), i = await this.drive.put(data, had ? { id: had.id, type } : { name: this.realName(p), parent: await this.dirId(catOf(p)), type });
     this.files.set(p, i); if (typeof data === 'string') this.texts.set(i.id, { md5: i.md5Checksum, text: Md.norm(data) }); return i;
   }
   // 여러 기기가 함께 쓰는 파일: 가장 새 내용을 받아 그 항목만 고친다. 읽지 못하면 덮어쓰지 않는다.
   async edit(p, change, empty = {}) {
-    let had = this.files.get(p), d = empty; if (!had && p === leafOf(p) && this.drive.named) { had = await this.drive.named(p, await this.dirId('')); if (had) this.files.set(p, had); }   // 다른 기기가 방금 만들었을 수 있다. 두 벌이 되지 않게 새로 만들기 전에 물어본다
+    let had = this.files.get(p), d = empty; if (!had && p === leafOf(p) && this.drive.named) { const at = await this.dirId(''), now = Ours.includes(p) && newName(p); had = now && await this.drive.named(now, at); if (had) this.neu = true; else had = await this.drive.named(p, at); if (had) this.files.set(p, had); }   // 다른 기기가 방금 만들었을 수 있다. 두 벌이 되지 않게 새로 만들기 전에 물어본다
     if (had) {
       const now = await this.drive.find(had.id);
       if (now) { this.files.set(p, now); d = JSON.parse(await this.text(now)); } else this.files.delete(p);

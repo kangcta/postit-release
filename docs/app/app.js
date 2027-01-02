@@ -8,7 +8,7 @@ const h = (tag, a = {}, ...kids) => {
   e.append(...kids.flat().filter(k => k != null && k !== false)); return e;
 };
 // 달력의 화살표 사이에 두는 "오늘" 단추: 이번 달로 돌아온다
-const toNow = click => h('button', { className: 'toNow', title: '오늘이 있는 달로', type: 'button', onclick: click }, '오늘');
+const toNow = click => h('button', { className: 'toNow', title: '오늘로 가기', type: 'button', onclick: click }, '오늘');
 const ib = (icon, tip, click, cls = '') => h('button', { className: 'ib ' + cls, title: tip, ariaLabel: tip, type: 'button', onclick: click, html: svg(icon) });
 
 // 화면을 켜자마자 카드를 그릴 수 있어 여기에 둔다. 줄이 있는 종이에서는 모든 줄이 한 줄 높이(ROW)의 배수다(style.css의 .ruled). 그림, 표, 카드가 든 줄은 아래를 비워 배수로 맞춘다
@@ -381,13 +381,15 @@ function side() {
 // 달력. 왼쪽 메뉴의 아래에 있고, 폰에서는 좁아서 정렬 단추 옆의 단추를 누르면 아래로 펼쳐진다(down)
 function days(down) {
   const y = month.getFullYear(), m = month.getMonth(), first = new Date(y, m, 1), has = new Set(store.notes.filter(inCat).map(n => dayKey(n.born))), now = dayKey(new Date());
-  const go = d => () => { month = d ? new Date(y, m + d, 1) : new Date(); down ? document.querySelector('.main .days').replaceWith(days(true)) : side(); };
+  const choose1 = k => { uncover(); day = day === k ? null : k; dayDown = false; if (sel === '?trash' || sel === '?alarm' || sel === '?habit') { const was = sel; sel = '*'; if (was === '?habit') { habits.who = null; if (!open) pane(); } } draw(); if (down) document.querySelector('.list').scrollTop = 0; };
+  // "오늘": 이번 달로. 고른 날짜가 있거나 이미 이번 달이면 오늘을 고른다(다른 날을 고른 뒤 눌러도 반응이 있게, 사용자 요청). PC는 Overview.cs의 GoToday
+  const go = d => () => { const t = new Date(), here = y === t.getFullYear() && m === t.getMonth(); month = d ? new Date(y, m + d, 1) : t; if (!d && !['?trash', '?alarm', '?habit'].includes(sel) && (day || here)) { if (day !== now) return choose1(now); } down ? document.querySelector('.main .days').replaceWith(days(true)) : side(); };
   // 접어 두면 오늘 날짜와 요일을 보여 준다. 날짜를 골라 두었으면 그 날짜를 보여 준다
   const t = new Date(), full = down || set.days, name = full ? `${y}년 ${m + 1}월` : day ? `<span class="held">${Math.floor(day / 100) % 100 + 1}월 ${day % 100}일만 보는 중</span>` : `${t.getFullYear()}년 ${t.getMonth() + 1}월 ${t.getDate()}일 <span class="${['sun', , , , , , 'sat'][t.getDay()] || ''}">(${'일월화수목금토'[t.getDay()]})</span>`;
   const head = h('header', {}, down ? h('b', {}, name) : h('button', { style: 'flex:1 0 auto;display:flex;align-items:center;min-height:32px', title: set.days ? '달력 접기' : '달력 펼치기', onclick: () => { set.days = !set.days; keep(); side(); }, html: svg(set.days ? 'Down' : 'Right', 14) + `<b>${name}</b>` }), full ? [ib('Left', '이전 달', go(-1)), toNow(go(0)), ib('Right', '다음 달', go(1))] : null);
   if (!full) return h('div', { className: 'days' }, head);
   const g = h('div', { className: 'grid7' }, [...'일월화수목금토'].map((d, i) => h('span', { className: ['sun', , , , , , 'sat'][i] || '' }, d)));
-  for (let i = 0; i < 42; i++) { const d = new Date(y, m, 1 - first.getDay() + i), k = dayKey(d); if (i > 27 && i % 7 === 0 && d.getMonth() !== m) break; g.append(h('button', { className: [d.getMonth() !== m && 'out', ['sun', , , , , , 'sat'][d.getDay()], has.has(k) && 'has', k === now && 'now', k === day && 'sel'].filter(Boolean).join(' '), ariaLabel: `${d.getMonth() + 1}월 ${d.getDate()}일`, onclick: () => { uncover(); day = day === k ? null : k; dayDown = false; if (sel === '?trash' || sel === '?alarm' || sel === '?habit') { const was = sel; sel = '*'; if (was === '?habit') { habits.who = null; if (!open) pane(); } } draw(); if (down) document.querySelector('.list').scrollTop = 0; } }, d.getDate())); }
+  for (let i = 0; i < 42; i++) { const d = new Date(y, m, 1 - first.getDay() + i), k = dayKey(d); if (i > 27 && i % 7 === 0 && d.getMonth() !== m) break; g.append(h('button', { className: [d.getMonth() !== m && 'out', ['sun', , , , , , 'sat'][d.getDay()], has.has(k) && 'has', k === now && 'now', k === day && 'sel'].filter(Boolean).join(' '), ariaLabel: `${d.getMonth() + 1}월 ${d.getDate()}일`, onclick: () => choose1(k) }, d.getDate())); }
   return h('div', { className: 'days' + (down ? ' down' : '') }, head, g);
 }
 // ---- 끌어서 옮기기: 문서를 카테고리나 휴지통으로, 휴지통의 문서를 카테고리로, 카테고리를 다른 자리나 다른 카테고리 안으로 ----

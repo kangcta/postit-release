@@ -138,6 +138,16 @@ class TaskSync {
   }
   touch(email, lists) { for (const k of lists) { const b = k && this.box(email, k); if (b) { b.rev++; b.ask = b.full = 0; b.hold = Date.now() + 2500; } } }   // 이어서 누르는 동안 문서를 매번 다시 적지 않는다
   find(email, id) { id = this.alias.get(id) || id; for (const [k, b] of this.boxes) if (k.startsWith(email + '\n')) { const t = b.todos?.find(t => t.id === id); if (t) return t; } return null; }
+  // 마감일이 from부터 to 앞까지인 끝낸 할일(달력으로 보기). 평소에는 이레 안에 끝낸 것만 받아 두므로, 본 달의 것만 따로 묻고 10분 동안 간직한다. 받으면 onchange
+  past = new Map();
+  ended(email, lists, from, to) {
+    if (from > new Date()) return []; const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, a = iso(from), b = iso(to);
+    return lists.flatMap(list => {
+      const k = [email, list, a].join('\n'), had = this.past.get(k); if (had && Date.now() - had.at < 6e5) return had.l.filter(t => !this.find(email, t.id)); const now = { at: Date.now(), l: had?.l || [] }; this.past.set(k, now);
+      const api = new TasksApi(email); api.get(list, { showCompleted: true, showHidden: true, dueMin: a + 'T00:00:00.000Z', dueMax: b + 'T00:00:00.000Z' }).then(l => { now.l = l.filter(i => i.status === 'completed' && !i.deleted).map(i => api.make(i, list)).filter(t => t.title && t.due >= a && t.due < b); if (now.l.length && !this.over) this.onchange(); }).catch(() => { now.at = Date.now() - 54e4; });   // 못 받았으면 1분 뒤에 다시
+      return now.l.filter(t => !this.find(email, t.id));
+    });
+  }
   // 알람의 할일: { t, n }. 구글에서 받아 둔 것으로 알 수 없으면 undefined(그러면 문서의 글을 본다), 없어진 할일이면 null
   todoIn(a, home) {
     const id = this.alias.get(a.todo) || a.todo, fit = e => TaskLogin.has(e) || this.ops.some(o => o.email === e), all = [...this.boxes].filter(([k]) => fit(k.split('\n')[0])).flatMap(([k, b]) => (b.todos || []).map(t => [t, k])), hit = all.find(([t]) => t.id === id) || all.find(([t]) => t.title === a.title && !t.done);

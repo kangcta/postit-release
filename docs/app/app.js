@@ -17,8 +17,8 @@ const CardRow = 20, papers1 = new Map(), paperCss = (p, c, row) => { const k = p
 
 // 화면 설정(Prefs)은 저장 폴더의 "싱크메모 설정.json"에 PC용과 함께 두어 어느 기기에서나 같게 하고(docs-format.md), 이 브라우저에도 남겨 로그인하기 전부터 쓴다.
 // email, whose(누구의 설정인지), wait(드라이브에 아직 못 적은 것과 바꾼 시각)는 이 브라우저에만 둔다. 메모 내용은 남기지 않는다.
-const SKey = 'thync-view', Prefs = { dark: false, rows: false, sort: 0, raw: false, fold: false, side: true, days: true, quiet: false, noPreview: false, noDup: false, noTasks: false, noHabits: false, scrapCat: '', tagsShut: false, catsHid: false, catsShut: [], folds: [], spellSkip: [], habitShut: '' }, set = { ...Prefs, email: '', whose: '', wait: {}, last: {}, spell: false, spellLive: false };   // spell, spellLive: 맞춤법 검사를 쓰는지. 자료를 받은 기기에서만 되므로 이 브라우저에만 둔다
-const PrefName = { dark: 'dark', rows: 'titles', sort: 'sort', raw: 'mdEdit', fold: 'menuShut', side: 'side', days: 'daysFold', quiet: 'alarmQuiet', noPreview: 'noPreview', noDup: 'noDupCheck', noTasks: 'noTasks', noHabits: 'noHabits', scrapCat: 'webScrapCat', tagsShut: 'tagsShut', catsHid: 'catListShut', catsShut: 'catsShut', folds: 'folds', spellSkip: 'spellSkip', habitShut: 'habitShut' }, turn = (k, v) => k === 'days' ? !v : v;   // 파일에는 PC용의 이름과 뜻으로 적는다
+const SKey = 'thync-view', Prefs = { dark: false, rows: false, sort: 0, raw: false, fold: false, side: true, days: true, quiet: false, noPreview: false, noDup: false, noTasks: false, noHabits: false, scrapCat: '', tagsShut: false, catsHid: false, catsShut: [], folds: [], spellSkip: [], habitShut: '', month: false, monthHide: '' }, set = { ...Prefs, email: '', whose: '', wait: {}, last: {}, spell: false, spellLive: false };   // spell, spellLive: 맞춤법 검사를 쓰는지. 자료를 받은 기기에서만 되므로 이 브라우저에만 둔다
+const PrefName = { dark: 'dark', rows: 'titles', sort: 'sort', raw: 'mdEdit', fold: 'menuShut', side: 'side', days: 'daysFold', quiet: 'alarmQuiet', noPreview: 'noPreview', noDup: 'noDupCheck', noTasks: 'noTasks', noHabits: 'noHabits', scrapCat: 'webScrapCat', tagsShut: 'tagsShut', catsHid: 'catListShut', catsShut: 'catsShut', folds: 'folds', spellSkip: 'spellSkip', habitShut: 'habitShut', month: 'calendar', monthHide: 'calendarHide' }, turn = (k, v) => k === 'days' ? !v : v;   // 파일에는 PC용의 이름과 뜻으로 적는다
 try { Object.assign(set, JSON.parse(localStorage.getItem(SKey))); } catch { }
 const alike = (a, b) => JSON.stringify(a) === JSON.stringify(b);   // catsShut과 folds는 배열이라 늘 새로 만들어 바꾼다
 let last = { ...set }, prefTimer = 0;
@@ -72,7 +72,7 @@ const sure = (t, p, yes) => box(t, h('p', {}, p), [['취소', null], [yes, true,
 const askText = (t, p, v = '', type = 'text') => box(t, h('div', {}, p ? h('p', {}, p) : null, h('input', { value: v, type, maxLength: 120, ariaLabel: t, autocomplete: 'off' })), [['취소', null], ['확인', b => b.querySelector('input').value.trim() || undefined, 1]]);
 let toastEl, toastT;
 function toast(text, act, go, act2, go2) { toastEl?.remove(); clearTimeout(toastT); toastEl = h('div', { className: 'toast', role: 'status' }, text, act ? h('button', { onclick: () => { toastEl.remove(); go(); } }, act) : null, act2 ? h('button', { onclick: () => { toastEl.remove(); go2(); } }, act2) : null); document.body.append(toastEl); toastT = setTimeout(() => toastEl.remove(), act2 ? 12000 : act ? 7000 : 4000); }
-let menuEl; const shut = () => { menuEl?.remove(); menuEl = null; };
+let menuEl; const shut = () => { const m = menuEl; menuEl = null; m?.remove(); m?.gone?.(); };
 function menu(e, items, still) {
   shut(); e.preventDefault(); e.stopPropagation();
   menuEl = h('div', { className: 'menu', role: 'menu' }, items.filter(Boolean).filter((x, i, a) => x !== '-' || i && a[i - 1] !== '-' && i < a.length - 1).map(i => i === '-' ? h('hr') : i instanceof Node ? i : h('button', { role: 'menuitem', onclick: () => { shut(); i[1](); } }, i[0])));
@@ -83,7 +83,7 @@ function menu(e, items, still) {
 // 바깥을 눌러 무엇을 닫았으면, 그 누름이 뒤에 있던 문서나 단추까지 누르지 않게 한다. 새로 누르면 풀린다
 let spent = false; const spend = () => { spent = true; }; addEventListener('pointerdown', () => { spent = false; }, true);
 for (const t of ['mousedown', 'click', 'contextmenu']) addEventListener(t, e => { if (!spent || !e.isTrusted || (t === 'click' && !e.detail)) return; e.preventDefault(); e.stopImmediatePropagation(); if (t === 'click') spent = false; }, true);
-document.addEventListener('pointerdown', e => { if (menuEl && !menuEl.contains(e.target)) { shut(); if (e.pointerType === 'touch') spend(); } });
+document.addEventListener('pointerdown', e => { if (menuEl && !menuEl.contains(e.target)) { const on = menuEl.matches('.mPop') && e.target.closest('.mGrid'); shut(); if (e.pointerType === 'touch' && !on) spend(); } });   // 달력에서는 다른 날을 바로 이어서 누를 수 있게
 document.addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
 const palette = (now, go) => h('div', { className: 'pals' }, COLORS.map(c => h('button', { title: c[1], ariaLabel: c[1], className: c[0] === now ? 'on' : '', style: `background:${c[3]}`, onclick: () => { shut(); go(c[0]); } })));
 const { tableSize, tableBox, emojiBox, linkBox } = sheets({ h, box, menu, shut, toast, sure }), locks = lockBoxes({ h, svg, keep: { known: m => store.known(m), trust: (who, m) => store.trust(who, m), save: m => store.saveMaster(m) } }), todo = todoScreen({ h, ib, svg, box, menu, shut, toast, work: (...a) => work(...a), pictures: e => pictures(e) }, () => tasks), share = sharing({ h, sure, toast, work: (...a) => work(...a), blobOf: p => store.blobOf(p) });
@@ -155,7 +155,7 @@ function enter(s) {
   };
   if (!demo && s.moving) work(() => flush());   // 지난번에 못 마친 카테고리 이름 바꾸기
   s.oncards = () => { if (store !== s) return; draw(); again(); };
-  if (!demo && CONFIG.tasksId) { const t = tasks = new TaskSync(s, set.email); t.rest = () => set.noTasks; t.onsay = toast; s.todoIn = (a, n) => t.todoIn(a, n); t.onchange = () => { if (tasks !== t) return; if (s.ringing?.some(a => a.todo != null)) { s.rings(); ring(); } todoView?.refresh(); if (sel === '?tasks') main(); status(state); }; }
+  if (!demo && CONFIG.tasksId) { const t = tasks = new TaskSync(s, set.email); t.rest = () => set.noTasks; t.onsay = toast; s.todoIn = (a, n) => t.todoIn(a, n); t.onchange = () => { if (tasks !== t) return; if (s.ringing?.some(a => a.todo != null)) { s.rings(); ring(); } todoView?.refresh(); if (sel === '?tasks' || monthly()) main(); status(state); }; }
   reader?.stop(); reader = null; if (!demo) { const r = reader = new Reader(s); let t = 0; r.idle = () => Date.now() - touchedAt > 3000; r.onread = () => { if (reader === r && query.trim() && !t) t = setTimeout(() => { t = 0; if (reader === r && sel !== '?trash') list(); }, 1500); }; setTimeout(() => r.tick(), 8000); }
   shell(); draw(); ring(); tasks?.tick(); setTimeout(starters, 3000);
   if (scrap) { const x = scrap; scrap = null; scrapBox(x); } else if (location.hash === '#new') { history.replaceState(null, '', location.pathname); fresh(); }
@@ -358,6 +358,23 @@ function draw() { if (!store || !document.querySelector('.shell')) return; if (s
 // 태그마다 문서 수, 가나다순 (왼쪽 메뉴)
 function allTags() { const m = new Map(); for (const n of store.notes) if (catOf(placeOf(n)) !== TplCat && store.inView(n, view())) for (const t of tagsOf(n)) { const k = low(t); m.has(k) ? m.get(k)[1]++ : m.set(k, [t, 1]); } return [...m.values()].sort((a, b) => Names1.compare(a[0], b[0])); }
 const habits = habitScreen({ h, svg, ib, toNow, box, sure, menu, palette, toast, emojiBox, work: (...a) => work(...a), store: () => store, mail: () => set.email, shut: v => { if (v !== undefined) { set.habitShut = v; keep(); } return set.habitShut; }, redraw: () => { if (sel === '?habit') main(); }, pane: () => { if (!open) pane(); } });
+// ---- 달력으로 보기(month.js) ----
+const monthly = () => set.month && !['?trash', '?alarm', '?look', '?habit'].includes(sel);
+// 할일 문서에 담긴 할일들. 구글에서 받은 것이 없으면 문서의 글을 본다. 같은 목록을 두 문서가 보여 주면 한 번만
+function monthTodos(from, to) {
+  if (set.noTasks || picks.length) return []; const o = [], ids = new Set(), names = new Set(), texts = [];
+  for (const n of store.notes.filter(n => n.todo && inCat(n))) {
+    const v = tasks?.view(n); if (!v?.todos) { if (!n.locked) texts.push(n); continue; }
+    for (const t of [...[...v.todos.values()].flat(), ...v.out ? [] : tasks.ended(v.link.email, v.parts.map(s => s.list), from, to)]) if (!ids.has(t.id)) { ids.add(t.id); names.add(t.title + '|' + t.due); o.push(jobOf(t, n, v.link.email)); }
+  }
+  for (const n of texts) for (const t of TodoText.parse(n.text, []).todos) { const k = t.title + '|' + (t.due || null); if (!names.has(k)) { names.add(k); o.push(jobOf(t, n)); } }
+  return o.filter(x => fits(true, x.title, x.notes));
+}
+const jobOf = (t, n, email) => ({ n, email, id: t.id, title: t.title, notes: t.notes || '', due: t.due, dead: t.dead, done: !!t.done });
+const months = monthScreen({ h, svg, ib, toNow, shut, colorOf: k => colorOf(k), pop: (at, el, gone) => { const e = { type: '', currentTarget: at, preventDefault() { }, stopPropagation() { } }; menu(e, [el], true); menuEl.classList.add('mPop'); menuEl.role = 'dialog'; menuEl.gone = gone; if (innerWidth >= 600) { const r = at.getBoundingClientRect(), b = menuEl.getBoundingClientRect(); menuEl.style.left = Math.max(8, r.right + 6 + b.width < innerWidth ? r.right + 6 : r.left - b.width - 6) + 'px'; menuEl.style.top = Math.max(8, Math.min(r.top, innerHeight - b.height - 8)) + 'px'; } }, c: {
+  month: () => month, go: d => { month = d; side(); main(); }, hide: v => { if (v !== undefined) { set.monthHide = v; keep(); main(); } return set.monthHide; }, narrow: () => innerWidth < 600, useTodos: () => !set.noTasks && ((!!tasks || demo) || store.notes.some(n => n.todo)),
+  notes: () => shown().filter(n => !n.todo), todos: monthTodos, rings: () => picks.length ? [] : todoRings(true).filter(x => inCat(x.n)), job: (t, n) => jobOf(t, n), title: n => n.locked && nameless(n) ? '잠긴 문서' : titleOf(n), color: n => store.colorOf(placeOf(n), n.own), show: n => show(n),
+  tick: e => e.email && e.id && TaskLogin.has(e.email) && tasks?.find(e.email, e.id) ? on => tasks.edit(e.email, e.id, { done: on }) : null } });
 const habitCount = () => { const [k, n] = habits.left(); return n ? k + '/' + n : ''; };
 function side() {
   const now = view(), here = n => store.inView(n, now), bb = document.querySelector('.boxBtn'), bx = now !== '*' && boxAt(now); if (sel && !/^[?*]/.test(sel) && isLoose(sel)) sel = '';   // 미분류는 어느 서랍이든 ''로 본다
@@ -383,9 +400,9 @@ function side() {
 // 달력. 왼쪽 메뉴의 아래에 있고, 폰에서는 좁아서 정렬 단추 옆의 단추를 누르면 아래로 펼쳐진다(down)
 function days(down) {
   const y = month.getFullYear(), m = month.getMonth(), first = new Date(y, m, 1), has = new Set(store.notes.filter(inCat).map(n => dayKey(n.born))), now = dayKey(new Date());
-  const choose1 = k => { uncover(); day = day === k ? null : k; if (sel === '?trash' || sel === '?alarm' || sel === '?habit') { const was = sel; sel = '*'; if (was === '?habit') { habits.who = null; if (!open) pane(); } } draw(); if (down) document.querySelector('.list').scrollTop = 0; };
+  const choose1 = k => { uncover(); day = day === k ? null : k; if (sel === '?trash' || sel === '?alarm' || sel === '?habit') { const was = sel; sel = '*'; if (was === '?habit') { habits.who = null; if (!open) pane(); } } if (monthly()) { const d = new Date(Math.floor(k / 1e4), Math.floor(k / 100) % 100, k % 100); day = null; month = d; draw(); return months.open(d); } draw(); if (down) document.querySelector('.list').scrollTop = 0; };
   // "오늘": 이번 달로. 고른 날짜가 있거나 이미 이번 달이면 오늘을 고른다(다른 날을 고른 뒤 눌러도 반응이 있게, 사용자 요청). PC는 Overview.cs의 GoToday
-  const go = d => () => { const t = new Date(), here = y === t.getFullYear() && m === t.getMonth(); month = d ? new Date(y, m + d, 1) : t; if (!d && !['?trash', '?alarm', '?habit'].includes(sel) && (day || here)) { if (day !== now) return choose1(now); } down ? document.querySelector('.main .days').replaceWith(days(true)) : side(); };
+  const go = d => () => { const t = new Date(), here = y === t.getFullYear() && m === t.getMonth(); month = d ? new Date(y, m + d, 1) : t; if (!d && !monthly() && !['?trash', '?alarm', '?habit'].includes(sel) && (day || here)) { if (day !== now) return choose1(now); } down ? document.querySelector('.main .days').replaceWith(days(true)) : side(); if (monthly()) list(); };
   // 접어 두면 오늘 날짜와 요일을 보여 준다. 날짜를 골라 두었으면 그 날짜를 보여 준다
   const t = new Date(), full = down || set.days, name = full ? `${y}년 ${m + 1}월` : day ? `<span class="held">${Math.floor(day / 100) % 100 + 1}월 ${day % 100}일만 보는 중</span>` : `${t.getFullYear()}년 ${t.getMonth() + 1}월 ${t.getDate()}일 <span class="${['sun', , , , , , 'sat'][t.getDay()] || ''}">(${'일월화수목금토'[t.getDay()]})</span>`;
   const head = h('header', {}, down ? h('b', {}, name) : h('button', { style: 'flex:1 0 auto;display:flex;align-items:center;min-height:32px', title: set.days ? '달력 접기' : '달력 펼치기', onclick: () => { set.days = !set.days; keep(); side(); }, html: svg(set.days ? 'Down' : 'Right', 14) + `<b>${name}</b>` }), full ? [ib('Left', '이전 달', go(-1)), toNow(go(0)), ib('Right', '다음 달', go(1))] : null);
@@ -490,13 +507,14 @@ function dayBtn() {
   b.ariaExpanded = String(dayDown); return b;
 }
 function main() {
+  if (day && monthly()) { month = new Date(Math.floor(day / 1e4), Math.floor(day / 100) % 100, 1); day = null; }   // 달력은 날짜로 거르지 않는다(다른 기기에서 달력으로 바꿨을 때)
   const el = document.querySelector('.main'), was = el.querySelector('.list')?.scrollTop || 0, input = el.querySelector('.find:not(.tagFind) input'), focus = input && document.activeElement === input, tagIn = document.activeElement === tagWord, pillsWas = el.querySelector('.pills'), pillsAt = [pillsWas?.scrollTop || 0, pillsWas?.scrollLeft || 0];
   const again = h('div', { className: 'again', hidden: state !== 'login' }, h('span', {}, '구글 연결 시간이 끝났어요.'), h('button', { onclick: reconnect }, '다시 연결')), sideBtn = h('button', { className: 'sideBtn', type: 'button', role: 'switch', onclick: () => { set.side = !set.side; keep(); if (!set.side && open) close(); sided(); }, html: svg('Side', 20) + '<i></i>' }), menuBack = set.fold ? ib('MenuOpen', '왼쪽 메뉴 펴기', () => foldTo(false), 'foldBtn') : null;
   if (sel === '?habit') { if (habits.moving) return; habits.main(el, [again, h('header', { className: 'top' }, menuBack || '', h('h1', {}, '루틴'), sideBtn)]); return sided(); }
   const trash = sel === '?trash', name = sel === '*' ? '전체' : sel === '' ? '미분류' : trash ? '휴지통' : sel === '?alarm' ? '알람' : sel === '?look' ? '빠른보기' : sel === '?tasks' ? 'Google Tasks' : sel.startsWith(TagKey) ? '#' + sel.slice(2) : plainOf(sel), bx = view() !== '*' && boxAt(view());
   const top = chosen ? pickBar() : h('header', { className: 'top' }, menuBack, h('h1', {}, bx && !trash && sel !== TplCat && sel !== '?tasks' && sel !== VoiceCat ? h('span', { className: 'boxHead', style: 'color:' + boxInk(bx) }, bx.name, h('i', {}, ' · ')) : null, name),
     trash ? store.bin.length ? h('button', { className: 'pill red1', onclick: async () => { if (await sure(`휴지통의 문서 ${store.bin.length}개를 모두 비울까요?`, '비운 문서는 구글드라이브의 휴지통에 30일 동안 남아 있어요.', '비우기')) work(() => store.purge(store.bin), '비우는 중'); } }, '휴지통 비우기') : null
-      : [...sel === '?alarm' ? [] : [dayBtn(), ib('Sort', '정렬', e => menu(e, ['최근 수정순', '최근 작성순', '제목 가나다순'].map((t, i) => [(sortNow() === i ? '✓ ' : '') + t, () => sortTo(i)])))], sel === '?look' ? null : viewSwitch()],
+      : [...sel === '?alarm' || monthly() ? [] : [dayBtn(), ib('Sort', '정렬', e => menu(e, ['최근 수정순', '최근 작성순', '제목 가나다순'].map((t, i) => [(sortNow() === i ? '✓ ' : '') + t, () => sortTo(i)])))], sel === '?look' ? null : viewSwitch()],
     trash ? viewSwitch() : null,
     sideBtn);
   const tags = new Map(); if (!trash && sel !== '?alarm' && sel !== '?look') for (const n of store.notes.filter(inCat)) for (const t of tagsOf(n)) { const k = low(t); tags.has(k) ? tags.get(k)[1]++ : tags.set(k, [t, 1]); }
@@ -510,7 +528,7 @@ function main() {
   word.placeholder = (sel === '?look' ? '이름, 링크, 그림, PDF' : '제목, 내용, 태그, 그림, PDF') + (innerWidth < 480 ? ' 찾기' : ' 속 글자 찾기');
   const find = h('div', { className: 'find', html: svg('Search', 18) }); find.append(word, h('button', { type: 'button', className: 'wipe', title: '지우기', ariaLabel: '지우기', onclick: () => { word.value = query = ''; list(); unfold(); if (Glow.can) glowSoonAt('foundin'); } }, '×'));
   const box1 = h('div', { className: 'list' });
-  el.replaceChildren(again, top, dayDown && !chosen && !trash && sel !== '?alarm' ? days(true) : '', find, bar, box1); sided(); list(); box1.scrollTop = was; if (focus) input.focus(); tagSize.disconnect(); if (pills.isConnected) { [pills.scrollTop, pills.scrollLeft] = pillsAt; fitTags(); [pills.scrollTop, pills.scrollLeft] = pillsAt; tagSize.observe(bar); tagSize.observe(top); if (tagIn && bar.classList.contains('wide')) tagWord.focus(); }
+  el.replaceChildren(again, top, dayDown && !monthly() && !chosen && !trash && sel !== '?alarm' ? days(true) : '', find, bar, box1); sided(); list(); box1.scrollTop = was; if (focus) input.focus(); tagSize.disconnect(); if (pills.isConnected) { [pills.scrollTop, pills.scrollLeft] = pillsAt; fitTags(); [pills.scrollTop, pills.scrollLeft] = pillsAt; tagSize.observe(bar); tagSize.observe(top); if (tagIn && bar.classList.contains('wide')) tagWord.focus(); }
 }
 // 찾는 말이 다른 서랍에도 있으면 알려 준다
 function elsewhere() {
@@ -523,9 +541,14 @@ function ringHead(k, name, count) {
   const shut = shutRings.has(k);
   return h('h2', { className: 'grp' + (k ? '' : ' late') }, h('button', { type: 'button', className: shut ? 'shut' : '', ariaExpanded: String(!shut), title: shut ? '펼치기' : '접기', onclick: () => { shutRings.delete(k) || shutRings.add(k); const i = [...document.querySelectorAll('.grp button')].indexOf(document.activeElement); list(); document.querySelectorAll('.grp button')[i]?.focus(); } }, h('span', { className: 'ar', html: svg('Down', 14) }), name, h('small', {}, String(count))));
 }
-const viewSwitch = () => ib(set.rows ? 'Grid' : 'Bullets', set.rows ? '미리보기로 보기' : '제목으로 보기', () => { set.rows = !set.rows; keep(); main(); });
+// 보기 단추: 지금 모습의 그림이 나오고, 누르면 고른다. 휴지통과 알람은 날짜로 늘어놓을 것이 아니라서 달력이 없다
+function viewSwitch() {
+  const now = monthly() ? 2 : set.rows ? 1 : 0, all = [['Grid', '미리보기'], ['Bullets', '제목'], ['Cal', '달력']];
+  return ib(all[now][0], `보기 바꾸기 (지금: ${all[now][1]})`, e => menu(e, all.slice(0, sel === '?trash' || sel === '?alarm' ? 2 : 3).map(([i, t], k) => h('button', { role: 'menuitemradio', ariaChecked: String(k === now), className: 'view1' + (k === now ? ' on' : ''), onclick: () => { shut(); viewTo(k); } }, h('span', { html: svg(i) }), t))), 'viewBtn');
+}
+function viewTo(k) { if (k < 2) set.rows = k === 1; if (k === 2) { set.month = true; month = day ? new Date(Math.floor(day / 1e4), Math.floor(day / 100) % 100, 1) : month; day = null; chosen = null; } else if (sel !== '?trash' && sel !== '?alarm') set.month = false; keep(); draw(); }
 function list() {
-  if (sel === '?habit') return; if (sel === '?look') return looks();
+  if (sel === '?habit') return; if (sel === '?look') return looks(); if (monthly()) return months.draw(document.querySelector('.list'));
   const el = document.querySelector('.list'), trash = sel === '?trash', l = shown(), far = trash ? '' : elsewhere(), jobs = sel === '?alarm' ? todoRings(true) : [], rings = sel === '?alarm' ? habitRings(true) : []; el.className = 'list' + (set.rows ? '' : ' cards');
   const wait = !trash && query.trim() && reader?.left().length, more = wait ? h('p', { className: 'unread' }, `아직 글자를 읽지 않은 그림과 PDF가 ${wait}개 있어요. 싱크메모를 켜 두면 차례대로 읽어요.`) : '', tail = [far, more].filter(Boolean);
   if (!l.length && !jobs.length && !rings.length) return el.replaceChildren(h('div', { className: 'none' }, trash && !store.bin.length ? '휴지통이 비어 있어요.' : query.trim() || picks.length || day ? '찾는 문서가 없어요.' : sel === '?tasks' && !tasks ? '구글 할일(Google Tasks)을 불러와서 여기서도 보고 끝낼 수 있어요. 연습용에서는 연결할 수 없고, 구글 아이디로 로그인하면 쓸 수 있어요.' : sel === '?tasks' ? '아직 할일 문서가 없어요. 위의 단추를 누르면 구글 할일을 불러와요.' : sel === '?alarm' ? '맞춰 둔 알람이 없어요. 문서를 열고 종을 눌러 맞춰 보세요. 할일과 루틴에 맞춘 알람도 여기에 모여요.' : sel === VoiceCat ? '아직 음성 메모가 없어요. 폰 앱에서 녹음하면 여기에 모여요.' : sel === TplCat ? "아직 템플릿이 없어요. 자주 쓰는 문서의 점 세 개 메뉴에서 '템플릿 등록'을 누르면 여기에 모여요." : '아직 문서가 없어요. 노란 단추를 눌러 새 문서를 만들어 보세요.'), ...tail);

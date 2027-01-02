@@ -95,13 +95,13 @@ const Habit = {
   rings(x, now = new Date()) { const s = Habit.day(now); if (!x.alarm || !Habit.plan(x, s) || Habit.did(x, s)) return null; const z = x.z?.startsWith(s + ' ') ? x.z.slice(11) : ''; return z === 'off' ? null : Alarm.get(s + ' ' + (Habit.time(z) ? z : x.alarm)); },
   later(now = new Date()) { const t = new Date(+now + 6e5), s = Habit.day(now); return Habit.day(t) === s ? Alarm.put(t) : s + ' off'; },
   face: v => { try { return v ? String.fromCodePoint(...v.split('-').map(h => parseInt(h, 16))) + (v.includes('-') ? '' : '\uFE0F') : ''; } catch { return ''; } },
-  // 처음 시작하는 사람에게만 한 번 넣는 예시(사용자 결정). ID가 정해져 있어 두 기기가 함께 넣어도 한 벌이고, start 표시가 있는 파일에는 다시 넣지 않아 지운 것이 되살아나지 않는다. PC용 Habit.Examples와 같다
-  examples: (today = Habit.day()) => ({ start: '1', ...Object.fromEntries([['물 마시기', '1f4a7', 'sky', '1234567'], ['영어공부', '1f524', 'blue', '1234567'], ['운동', '1f3c3', 'yellow', '135']].map(([n, i, c, d], k) => ['h:e0000' + (k + 1), [n, i, c, today + '=' + d, '', k + 1].join('\n')])) }), example: k => /^h:e0000[1-3]$/.test(k),
+  // 처음 시작하는 사람에게만 한 번 넣는 예시(사용자 결정). ID가 정해져 있어 두 기기가 함께 넣어도 한 벌이고, start 표시가 있는 파일에는 다시 넣지 않아 지운 것이 되살아나지 않는다. PC용 Habit.Examples와 같다. 숫자도 적을 수 있다는 것을 알리려고 물 마시기와 달리기는 기록까지(사용자 결정)
+  examples: (today = Habit.day()) => ({ start: '1', ...Object.fromEntries([['물 마시기', '1f4a7', 'sky', '1234567'], ['영어공부', '1f524', 'blue', '1234567'], ['달리기', '1f3c3', 'yellow', '135']].map(([n, i, c, d], k) => ['h:e0000' + (k + 1), [n, i, c, today + '=' + d, '', k + 1].join('\n')])), 'e00001 u': 'L\n2', 'e00003 u': 'km\n3' }), example: k => /^h:e0000[1-3]$/.test(k),
   id: () => [...crypto.getRandomValues(new Uint8Array(3))].map(b => b.toString(16).padStart(2, '0')).join('')
 };
 
 // 화면 셋: 오늘, 한 달, 통계. 루틴을 누르면 오른쪽 칸(좁은 화면에서는 그 위)에 그 루틴만 나온다
-function habitScreen({ h, svg, ib, box, sure, menu, palette, toast, emojiBox, work, store, redraw, pane, mail }) {
+function habitScreen({ h, svg, ib, toNow, box, sure, menu, palette, toast, emojiBox, work, store, redraw, pane, mail }) {
   let tab = 'today', month = '', day = '', who = null, seen = '';   // month: '2027-01', day: 한 달에서 고른 날, who: 고른 루틴의 ID
   const Tabs = { today: '오늘', month: '한 달', stats: '통계' }, hue = x => COLORS.find(c => c[0] === x.color) || COLORS[0], list = () => store().habits, get = id => list().find(x => x.id === id), T = () => Habit.day();
   const tint = x => { const c = hue(x); return `--b:${c[2]};--t:${c[3]};--c:${c[4]}`; }, tick = s => h('span', { className: 'hTick', html: svg('Check', s) }), face = x => h('span', { className: 'hFace' }, Habit.face(x.icon) || '✔');
@@ -113,7 +113,7 @@ function habitScreen({ h, svg, ib, box, sure, menu, palette, toast, emojiBox, wo
   const mText = m => `${m.slice(0, 4)}년 ${+m.slice(5)}월`, mAdd = (m, n) => { const d = new Date(Date.UTC(m.slice(0, 4), m.slice(5) - 1 + n, 1)); return d.toISOString().slice(0, 7); }, mLast = m => Habit.add(mAdd(m, 1) + '-01', -1), mNow = () => T().slice(0, 7);
   const first = () => list().reduce((a, x) => x.start < a ? x.start : a, T()).slice(0, 7), min = (a, b) => a < b ? a : b;
   // 화살표는 늘 보인다. 시작하기 전 달과 앞으로 올 달도 넘겨 본다
-  const nav = (m, go) => h('div', { className: 'hNav' }, ib('Left', '이전 달', () => go(mAdd(m, -1))), h('b', {}, mText(m)), ib('Right', '다음 달', () => go(mAdd(m, 1))));
+  const nav = (m, go) => h('div', { className: 'hNav' }, h('b', {}, mText(m)), ib('Left', '이전 달', () => go(mAdd(m, -1))), toNow(() => go(mNow())), ib('Right', '다음 달', () => go(mAdd(m, 1))));
   // 달력의 칸. 왼쪽 메뉴의 달력처럼 일요일부터
   const cells = (m, one) => { const a = m + '-01', gap = Habit.dow(a) % 7, r = [...'일월화수목금토'].map((w, i) => h('small', { className: ['sun', , , , , , 'sat'][i] || '' }, w)); for (let i = 0; i < gap; i++) r.push(h('i', {})); for (let s = a; s <= mLast(m); s = Habit.add(s, 1)) r.push(one(s)); return r; };
   const dayCls = s => ({ 7: ' sun', 6: ' sat' })[Habit.dow(s)] || '';

@@ -7,6 +7,8 @@ const h = (tag, a = {}, ...kids) => {
   for (const [k, v] of Object.entries(a)) if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'html') e.innerHTML = v; else if (k in e && k !== 'style' && k !== 'list') e[k] = v; else if (v != null && v !== false) e.setAttribute(k, v);
   e.append(...kids.flat().filter(k => k != null && k !== false)); return e;
 };
+// 달력의 화살표 사이에 두는 "오늘" 단추: 이번 달로 돌아온다
+const toNow = click => h('button', { className: 'toNow', title: '오늘이 있는 달로', type: 'button', onclick: click }, '오늘');
 const ib = (icon, tip, click, cls = '') => h('button', { className: 'ib ' + cls, title: tip, ariaLabel: tip, type: 'button', onclick: click, html: svg(icon) });
 
 // 화면을 켜자마자 카드를 그릴 수 있어 여기에 둔다. 줄이 있는 종이에서는 모든 줄이 한 줄 높이(ROW)의 배수다(style.css의 .ruled). 그림, 표, 카드가 든 줄은 아래를 비워 배수로 맞춘다
@@ -355,7 +357,7 @@ function draw() { if (!store || !document.querySelector('.shell')) return; if (s
 
 // 태그마다 문서 수, 가나다순 (왼쪽 메뉴)
 function allTags() { const m = new Map(); for (const n of store.notes) if (catOf(placeOf(n)) !== TplCat && store.inView(n, view())) for (const t of tagsOf(n)) { const k = low(t); m.has(k) ? m.get(k)[1]++ : m.set(k, [t, 1]); } return [...m.values()].sort((a, b) => Names1.compare(a[0], b[0])); }
-const habits = habitScreen({ h, svg, ib, box, sure, menu, palette, toast, emojiBox, work: (...a) => work(...a), store: () => store, mail: () => set.email, redraw: () => { if (sel === '?habit') main(); }, pane: () => { if (!open) pane(); } });
+const habits = habitScreen({ h, svg, ib, toNow, box, sure, menu, palette, toast, emojiBox, work: (...a) => work(...a), store: () => store, mail: () => set.email, redraw: () => { if (sel === '?habit') main(); }, pane: () => { if (!open) pane(); } });
 const habitCount = () => { const [k, n] = habits.left(); return n ? k + '/' + n : ''; };
 function side() {
   const now = view(), here = n => store.inView(n, now), bb = document.querySelector('.boxBtn'), bx = now !== '*' && boxAt(now); if (sel && !/^[?*]/.test(sel) && isLoose(sel)) sel = '';   // 미분류는 어느 서랍이든 ''로 본다
@@ -379,10 +381,10 @@ function side() {
 // 달력. 왼쪽 메뉴의 아래에 있고, 폰에서는 좁아서 정렬 단추 옆의 단추를 누르면 아래로 펼쳐진다(down)
 function days(down) {
   const y = month.getFullYear(), m = month.getMonth(), first = new Date(y, m, 1), has = new Set(store.notes.filter(inCat).map(n => dayKey(n.born))), now = dayKey(new Date());
-  const go = d => () => { month = new Date(y, m + d, 1); down ? document.querySelector('.main .days').replaceWith(days(true)) : side(); };
+  const go = d => () => { month = d ? new Date(y, m + d, 1) : new Date(); down ? document.querySelector('.main .days').replaceWith(days(true)) : side(); };
   // 접어 두면 오늘 날짜와 요일을 보여 준다. 날짜를 골라 두었으면 그 날짜를 보여 준다
   const t = new Date(), full = down || set.days, name = full ? `${y}년 ${m + 1}월` : day ? `<span class="held">${Math.floor(day / 100) % 100 + 1}월 ${day % 100}일만 보는 중</span>` : `${t.getFullYear()}년 ${t.getMonth() + 1}월 ${t.getDate()}일 <span class="${['sun', , , , , , 'sat'][t.getDay()] || ''}">(${'일월화수목금토'[t.getDay()]})</span>`;
-  const head = h('header', {}, down ? h('b', {}, name) : h('button', { style: 'flex:1;display:flex;align-items:center;min-height:32px', title: set.days ? '달력 접기' : '달력 펼치기', onclick: () => { set.days = !set.days; keep(); side(); }, html: svg(set.days ? 'Down' : 'Right', 14) + `<b>${name}</b>` }), full ? [ib('Left', '이전 달', go(-1)), ib('Right', '다음 달', go(1))] : null);
+  const head = h('header', {}, down ? h('b', {}, name) : h('button', { style: 'flex:1 0 auto;display:flex;align-items:center;min-height:32px', title: set.days ? '달력 접기' : '달력 펼치기', onclick: () => { set.days = !set.days; keep(); side(); }, html: svg(set.days ? 'Down' : 'Right', 14) + `<b>${name}</b>` }), full ? [ib('Left', '이전 달', go(-1)), toNow(go(0)), ib('Right', '다음 달', go(1))] : null);
   if (!full) return h('div', { className: 'days' }, head);
   const g = h('div', { className: 'grid7' }, [...'일월화수목금토'].map((d, i) => h('span', { className: ['sun', , , , , , 'sat'][i] || '' }, d)));
   for (let i = 0; i < 42; i++) { const d = new Date(y, m, 1 - first.getDay() + i), k = dayKey(d); if (i > 27 && i % 7 === 0 && d.getMonth() !== m) break; g.append(h('button', { className: [d.getMonth() !== m && 'out', ['sun', , , , , , 'sat'][d.getDay()], has.has(k) && 'has', k === now && 'now', k === day && 'sel'].filter(Boolean).join(' '), ariaLabel: `${d.getMonth() + 1}월 ${d.getDate()}일`, onclick: () => { uncover(); day = day === k ? null : k; dayDown = false; if (sel === '?trash' || sel === '?alarm' || sel === '?habit') { const was = sel; sel = '*'; if (was === '?habit') { habits.who = null; if (!open) pane(); } } draw(); if (down) document.querySelector('.list').scrollTop = 0; } }, d.getDate())); }

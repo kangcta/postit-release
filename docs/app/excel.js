@@ -29,10 +29,10 @@ const HabitExcel = (() => {
   }
   // 통계: 루틴마다 한 줄. 화면의 통계와 같은 셈
   function stats(list, now) {
-    const rows = [['루틴', '시작한 날', '하는 요일', '하는 날', '한 날', '빠진 날', '비율', '지금 연속', '최고 연속', '모두 더하면', '단위'].map(x => [t(x), S.head])];
-    for (const x of list) { const r = Habit.total(x, now), sum = [...x.notes.keys()].reduce((a, s) => a + (s <= now ? Habit.sum(x, s) : 0), 0), [run, best] = Habit.runs(x, now), u = Habit.unit(x) === '일' ? S.day : S.time; rows.push([[t(x.name), S.name], [date(x.start), S.since], [t(Habit.days(Habit.now(x))), S.text], [r.p, S.day], [r.k, S.day], [r.p - r.k, S.day], [r.p ? '#' + part(r.pct) : null, S.pct], [run, u], [best, u], [sum ? '#' + Habit.raw(sum) : null, S.text], [sum && x.unit ? t(x.unit) : null, S.text]]); }
+    const rows = [['루틴', '시작한 날', '하는 요일', '하는 날', '한 날', '빠진 날', '비율', '지금 연속', '최고 연속', '모두 더하면', '단위', '상태'].map(x => [t(x), S.head])];
+    for (const x of list) { const r = Habit.total(x, now), e = Habit.ended(x), sum = [...x.notes.keys()].reduce((a, s) => a + (s <= now ? Habit.sum(x, s) : 0), 0), [run, best] = Habit.runs(x, now), u = Habit.unit(x) === '일' ? S.day : S.time; rows.push([[t(x.name), S.name], [date(x.start), S.since], [t(Habit.days(Habit.now(x))), S.text], [r.p, S.day], [r.k, S.day], [r.p - r.k, S.day], [r.p ? '#' + part(r.pct) : null, S.pct], [run, u], [best, u], [sum ? '#' + Habit.raw(sum) : null, S.text], [sum && x.unit ? t(x.unit) : null, S.text], [t(e ? (e.won ? '이룸 ' : '멈춤 ') + e.day : '진행 중'), S.text]]); }
     rows.push([], [[t(`${Habit.text(now, '')}까지의 기록이에요. 비율은 쉬는 요일을 빼고 셈해요. 오늘 것을 아직 안 했으면 오늘도 빼요.`), S.dim]]);
-    return sheet(rows, { wide: [[1, 1, 26], [2, 2, 13], [3, 3, 20], [4, 11, 11]], stay: 1, print: true });
+    return sheet(rows, { wide: [[1, 1, 26], [2, 2, 13], [3, 3, 20], [4, 11, 11], [12, 12, 18]], stay: 1, print: true });
   }
 
   const font = (size, more = '', color = 'FF282828') => `<font>${more}<sz val="${size}"/><color rgb="${color}"/><name val="맑은 고딕"/><family val="2"/></font>`, mid = '<alignment horizontal="center" vertical="center"/>', low = '<alignment vertical="center"/>', pad = '<alignment horizontal="left" vertical="center" indent="1"/>';

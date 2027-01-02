@@ -14,7 +14,7 @@ const Habit = {
   // 한 줄: 이름, 이모티콘, 색, 하는 요일(바뀐 날마다), 알람, 차례. 읽을 수 없으면 null
   read(id, v) {
     const p = String(v ?? '').split('\n'), days = (p[3] || '').split(',').map(x => x.split('=')).filter(x => Habit.real(x[0]) && /^[1-7]+$/.test(x[1] || '')).sort((a, b) => a[0] < b[0] ? -1 : 1); if (!p[0].trim() || !days.length) return null;
-    return { id, name: p[0], icon: p[1] || '', color: p[2] || 'yellow', days, alarm: Habit.time(p[4]) ? p[4] : '', at: parseFloat(p[5]) || 0, start: days[0][0], done: new Set(), unit: '', goal: 0, notes: new Map(), hide: false };
+    return { id, name: p[0], icon: p[1] || '', color: p[2] || 'yellow', days, alarm: Habit.time(p[4]) ? p[4] : '', at: parseFloat(p[5]) || 0, start: days[0][0], done: new Set(), unit: '', goal: 0, notes: new Map(), hide: false, life: [] };
   },
   write: x => [x.name, x.icon, x.color, x.days.map(d => d.join('=')).join(','), x.alarm, x.at].join('\n'),
   // 파일 하나를 루틴들로. 차례대로, 체크한 날(done)과 미룬 알람(z)까지
@@ -24,6 +24,7 @@ const Habit = {
       const x = m.get(k.slice(0, i)), a = k.slice(i + 1); if (!x) continue; if (Habit.real(a)) { if (v === '1') x.done.add(a); continue; }
       if (a === 'u') { const [u, g = ''] = String(v).split('\n'); x.unit = u.trim(); x.goal = x.unit ? Habit.hun(g) : 0; }
       else if (a === 'v') x.hide = v === '0';   // 바탕화면 메모와 위젯에서 뺀 루틴
+      else if (a === 's') x.life = String(v).split(',').map(d => d.split('=')).filter(d => Habit.real(d[0]) && /^[sdg]$/.test(d[1])).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);   // 멈춘 날(s), 이룬 날(d), 다시 시작한 날(g)
       else if (a[0] === 'n' && a[11] === ' ' && Habit.real(a.slice(1, 11)) && v) { const d = a.slice(1, 11), [n, w = '', c] = String(v).split('\n'), l = x.notes.get(d) || [], at = a.slice(12, 14) + ':' + a.slice(14, 16); l.push({ key: k, at: Habit.time(c) ? c : Habit.time(at) ? at : '', n: Habit.hun(n), memo: w.trim() }); x.notes.set(d, l); }
     } }
     for (const x of m.values()) { for (const s of x.done) if (s < x.start) x.done.delete(s); for (const s of x.notes.keys()) if (s < x.start) x.notes.delete(s); }   // 시작한 날을 늦추면 그 앞의 기록은 파일에만 남는다
@@ -33,7 +34,14 @@ const Habit = {
   // 시작한 날을 s로 옮긴 요일 목록, 옮기면 숨겨지는 기록의 날 수. PC용 Habit.Begin, Hidden과 같다
   begin: (x, s) => [[s, Habit.set(x, s) || x.days[0][1]], ...x.days.slice(1).filter(d => d[0] > s)], hidden: (x, s) => new Set([...x.done, ...x.notes.keys()].filter(d => d < s)).size,
   set: (x, s) => { let d = ''; for (const [at, w] of x.days) if (at <= s) d = w; return d; }, now: x => x.days.at(-1)[1],
-  on: (x, s) => Habit.set(x, s).includes(Habit.dow(s)), did: (x, s) => s >= x.start && x.done.has(s), plan: (x, s) => s >= x.start && (Habit.on(x, s) || x.done.has(s)),   // 쉬는 날에 한 것은 하는 날로 친다
+  on: (x, s) => Habit.set(x, s).includes(Habit.dow(s)), did: (x, s) => s >= x.start && x.done.has(s), plan: (x, s) => s >= x.start && (Habit.on(x, s) && Habit.going(x, s) || x.done.has(s)),   // 쉬는 날에 한 것은 하는 날로 친다
+  // 멈추거나 이룬 루틴. 끝낸 날부터 다시 시작한 날 앞까지는 하는 날이 아니라서 빠진 날로 세지 않는다. going: 그날 하고 있었는지, ended: 지금 끝나 있으면 그날과 이뤘는지, last: 마지막으로 한 날(끝낸 날에 체크를 안 했으면 그 앞날)
+  // turn: 오늘 w로 바꾼 목록. 같은 날 두 번 바꾸면 마지막 것만 남고, 멈춤과 이룸을 서로 바꿀 때는 끝낸 날이 그대로다. PC용 Habit.Going, Ended, Last, Turn과 같다
+  going: (x, s) => { let k = 'g'; for (const [at, w] of x.life) if (at <= s) k = w; return k === 'g'; }, ended: x => { const e = x.life.at(-1); return e && e[1] !== 'g' ? { day: e[0], won: e[1] === 'd' } : null; }, last: (x, t) => { const e = Habit.ended(x); return !e || e.day > t ? t : x.done.has(e.day) || e.day <= x.start ? e.day : Habit.add(e.day, -1); },
+  turn(x, w, t) { const e = Habit.ended(x); if (e && w !== 'g') return [...x.life.slice(0, -1), [e.day, w]].map(d => d.join('=')).join(','); const l = x.life.filter(d => d[0] < t); if ((l.at(-1)?.[1] || 'g') !== w) l.push([t, w]); return l.map(d => d.join('=')).join(','); },
+  // 멈췄다가 다시 시작한 것들: [멈춘 날, 다시 시작한 날, 쉰 날수], 그것을 적은 글 [제목, 줄들]. 지금 멈춰 있는 것은 넣지 않는다. PC용 Habit.Rests, RestText와 같다
+  rests(x) { const r = []; let a = ''; for (const [at, w] of x.life) if (w !== 'g') a ||= at; else if (a) { r.push([a, at, Habit.num(at) - Habit.num(a)]); a = ''; } return r; },
+  restText(x, t) { const r = Habit.rests(x); return !r.length ? null : r.length < 2 ? [`${r[0][2]}일 쉬었다가 ${Habit.text(r[0][1], t)}에 다시 시작했어요`, [`${Habit.text(r[0][0], t)}에 멈췄어요`]] : [`${r.length}번 멈춰서 모두 ${r.reduce((a, k) => a + k[2], 0)}일 쉬었어요`, r.map(k => `${Habit.text(k[0], t)}에 멈추고 ${k[2]}일 뒤 ${Habit.text(k[1], t)}에 다시 시작`).reverse()]; },
   // from부터 to까지 [하는 날, 한 날]
   count(x, from, to) { let p = 0, k = 0; for (let n = Habit.num(from < x.start ? x.start : from), e = Habit.num(to); n <= e; n++) { const s = Habit.from(n); if (Habit.plan(x, s)) { p++; if (x.done.has(s)) k++; } } return [p, k]; },
   // 지금 이어서, 가장 길게, 지난 이어짐 가운데 가장 길게. 쉬는 날은 끊지 않고, 오늘은 아직 안 했어도 끊지 않는다
@@ -54,7 +62,7 @@ const Habit = {
   long: (x, today) => Math.max(1, Habit.num(today) - Habit.num(x.start) + 1), pct: (k, p) => p ? Math.round(k / p * 100) : 0,
   // ---- 통계 ---- PC용 src/Habit.cs의 Total, Goal, Versus, Soon과 같은 답이어야 한다(test/habit-same.json)
   wait: (x, t) => Habit.plan(x, t) && !x.done.has(t),   // 오늘 것을 아직 안 했다. 빠뜨린 것이 아니므로 비율에서는 오늘을 뺀다
-  total(x, t) { const [p, k] = Habit.count(x, x.start, t), d = Habit.long(x, t), n = p - Habit.wait(x, t); return { p: n, k, d, pct: Habit.pct(k, n), all: p === d }; },
+  total(x, t) { const e = Habit.ended(x); if (e && e.day < t) t = e.day; const [p, k] = Habit.count(x, x.start, t), d = Habit.long(x, Habit.last(x, t)), n = p - Habit.wait(x, t); return { p: n, k, d, pct: Habit.pct(k, n), all: p === d }; },
   Goals: [7, 30, 100, 200, 365, 500, 700, 1000, 2000, 3000],
   // 다음 목표: 보여 줄 다섯 개, 그 가운데 다음 것, 제목, 남은 것. 끊긴 뒤에는 지난 최고 기록을 넘는 것부터 말한다
   goal(x, t) {
@@ -104,17 +112,17 @@ const Habit = {
 };
 
 // 화면 셋: 오늘, 한 달, 통계. 루틴을 누르면 오른쪽 칸(좁은 화면에서는 그 위)에 그 루틴만 나온다
-function habitScreen({ h, svg, ib, toNow, box, sure, menu, palette, toast, emojiBox, work, store, redraw, pane, mail }) {
+function habitScreen({ h, svg, ib, toNow, box, sure, menu, palette, toast, emojiBox, work, store, redraw, pane, mail, shut }) {
   let tab = 'today', month = '', day = '', who = null, seen = '';   // month: '2027-01', day: 한 달에서 고른 날, who: 고른 루틴의 ID
-  const Tabs = { today: '오늘', month: '한 달', stats: '통계' }, hue = x => COLORS.find(c => c[0] === x.color) || COLORS[0], list = () => store().habits, get = id => list().find(x => x.id === id), T = () => Habit.day();
+  const Tabs = { today: '오늘', month: '한 달', stats: '통계' }, hue = x => COLORS.find(c => c[0] === x.color) || COLORS[0], all = () => store().habits, list = () => all().filter(x => !Habit.ended(x)), get = id => all().find(x => x.id === id), T = () => Habit.day();
   const tint = x => { const c = hue(x); return `--b:${c[2]};--t:${c[3]};--c:${c[4]}`; }, tick = s => h('span', { className: 'hTick', html: svg('Check', s) }), face = x => h('span', { className: 'hFace' }, Habit.face(x.icon) || '✔');
   const put = o => work(async () => { await store().setHabits(o); return true; });
   const check = (x, s, v = !x.done.has(s)) => put({ [x.id + ' ' + s]: v ? '1' : '0' });
   const tap = (x, s) => x.unit ? write(x.id, s) : check(x, s);   // '기록까지' 루틴은 적는 창을 연다
   const pick = id => { who = id; redraw(); pane(); }, dowName = s => Habit.W[Habit.dow(s)];
-  const plans = s => list().filter(x => Habit.plan(x, s)), left = () => { const l = plans(T()); return [l.filter(x => x.done.has(T())).length, l.length]; };
+  const plans = s => all().filter(x => Habit.plan(x, s)), left = () => { const l = list().filter(x => Habit.plan(x, T())); return [l.filter(x => x.done.has(T())).length, l.length]; };
   const mText = m => `${m.slice(0, 4)}년 ${+m.slice(5)}월`, mAdd = (m, n) => { const d = new Date(Date.UTC(m.slice(0, 4), m.slice(5) - 1 + n, 1)); return d.toISOString().slice(0, 7); }, mLast = m => Habit.add(mAdd(m, 1) + '-01', -1), mNow = () => T().slice(0, 7);
-  const first = () => list().reduce((a, x) => x.start < a ? x.start : a, T()).slice(0, 7), min = (a, b) => a < b ? a : b;
+  const first = () => all().reduce((a, x) => x.start < a ? x.start : a, T()).slice(0, 7), min = (a, b) => a < b ? a : b;
   // 화살표는 늘 보인다. 시작하기 전 달과 앞으로 올 달도 넘겨 본다
   const nav = (m, go) => h('div', { className: 'hNav' }, h('b', {}, mText(m)), ib('Left', '이전 달', () => go(mAdd(m, -1))), toNow(() => go(mNow())), ib('Right', '다음 달', () => go(mAdd(m, 1))));
   // 달력의 칸. 왼쪽 메뉴의 달력처럼 일요일부터
@@ -149,17 +157,22 @@ function habitScreen({ h, svg, ib, toNow, box, sure, menu, palette, toast, emoji
       return !x.unit || !x.notes.has(day) ? b : h('div', { className: 'hWhens' }, b, x.notes.get(day).map(k => h('button', { type: 'button', className: 'hWhen', onclick: () => write(x.id, day) }, h('small', {}, k.at ? Habit.hm(k.at) : ''), h('span', {}, k.memo), h('small', {}, k.n ? Habit.amt(k.n) + x.unit : '')))); };
     return [nav(m, v => { month = v; day = ''; redraw(); }), h('div', { className: 'hCal' }, cells(m, one)),
       day ? h('section', { className: 'hList' }, h('header', {}, h('b', {}, `${Habit.text(day, t)} ${dowName(day)}요일`), h('span', {}, p.length ? `${p.length}개 중 ${p.filter(x => x.done.has(day)).length}개` : rest.length ? '쉬는 날' : '루틴을 시작하기 전')), h('div', {}, p.map(line)), rest.length ? [h('small', {}, '쉬는 날인 루틴'), h('div', { className: 'rest' }, rest.map(line))] : null) : h('p', { className: 'hTip' }, m > mNow() ? '아직 오지 않은 달이에요.' : '날짜를 누르면 그날 한 것이 나와요.'),
-      h('p', { className: 'hTip left' }, `${+m.slice(5)}월에 한 횟수`), h('div', { className: 'hKeys' }, l.map(x => h('button', { type: 'button', style: tint(x), onclick: () => pick(x.id) }, h('u', {}), h('span', {}, x.name), h('b', {}, Habit.count(x, m + '-01', end)[1] + '번'))))];
+      h('p', { className: 'hTip left' }, `${+m.slice(5)}월에 한 횟수`), h('div', { className: 'hKeys' }, all().map(x => [x, Habit.count(x, m + '-01', end)[1]]).filter(([x, k]) => k || !Habit.ended(x)).map(([x, k]) => h('button', { type: 'button', style: tint(x), onclick: () => pick(x.id) }, h('u', {}), h('span', {}, x.name), h('b', {}, k + '번'))))];
   }
 
   // ---- 통계 ----
+  const since = e => { const n = Habit.num(T()) - Habit.num(e.day); return n > 0 ? ['멈춘 지 ', h('b', {}, n + '일째')] : ['오늘 멈췄어요']; };
   let paneYear = '';
   function stats() {
-    const t = T(), l = list(), all = l.map(x => [x, Habit.total(x, t)]), p = all.reduce((a, x) => a + x[1].p, 0), k = all.reduce((a, x) => a + x[1].k, 0); let full = 0;
+    const t = T(), every = all().map(x => [x, Habit.total(x, t), Habit.ended(x)]), p = every.reduce((a, x) => a + x[1].p, 0), k = every.reduce((a, x) => a + x[1].k, 0); let full = 0;
     for (let s = first() + '-01'; s <= t; s = Habit.add(s, 1)) { const q = plans(s); if (q.length && q.every(x => x.done.has(s))) full++; }
-    const best = all.filter(x => x[1].k).sort((a, b) => b[1].pct - a[1].pct || b[1].k - a[1].k)[0]?.[0], cell = (a, b) => h('div', {}, h('span', {}, a), h('b', {}, b));
+    const best = every.filter(x => x[1].k).sort((a, b) => b[1].pct - a[1].pct || b[1].k - a[1].k)[0]?.[0], cell = (a, b) => h('div', {}, h('span', {}, a), h('b', {}, b));
     return [h('div', { className: 'hSum' }, cell('지금까지 체크', k + '번'), cell('해낸 비율', Habit.pct(k, p) + '%'), cell('그날 것을 다 한 날', full + '일'), cell('가장 잘 지킨 루틴', best ? `${Habit.face(best.icon)} ${best.name}` : '아직 없어요')),
-      h('div', { className: 'hStats' }, all.map(([x, r]) => h('button', { type: 'button', className: who === x.id ? 'on' : '', style: tint(x), onclick: () => pick(x.id) }, h('div', {}, face(x), h('b', {}, x.name), h('em', {}, r.p ? r.pct + '%' : '')), h('p', { className: 'hRate' }, h('i', { style: `width:${r.pct}%` })), h('div', {}, h('span', {}, !r.p ? Habit.plan(x, t) ? '오늘이 첫날이에요' : '아직 하는 날이 안 왔어요' : [r.all ? `총 ${r.p}일 중 ` : `총 ${r.d}일, 하는 날 ${r.p}일 중 `, h('b', {}, r.k + '번')]), h('span', {}, Habit.text(x.start, t) + '부터')))))];
+      // 진행 중, 이룬 루틴, 멈춘 루틴. 뒤의 둘은 접을 수 있고, 접은 것은 다음에 켤 때도 그대로다
+      ...[['', '진행 중', x => !x[2]], ['d', '이룬 루틴', x => x[2]?.won], ['s', '멈춘 루틴', x => x[2] && !x[2].won]].map(([id, n, f]) => [id, n, every.filter(f)]).filter(g => g[2].length).flatMap(([id, n, g]) => { const off = !!id && shut().includes(id), count = h('span', {}, g.length + '개'); return [
+        h('h3', { className: 'hKind' }, id ? h('button', { type: 'button', className: off ? 'shut' : '', ariaExpanded: String(!off), title: off ? '펼치기' : '접기', onclick: () => { shut(off ? shut().replace(id, '') : shut() + id); redraw(); document.querySelector(`.hKind [data-kind="${id}"]`)?.focus(); } }, h('span', { className: 'ar', html: svg('Down', 15) }), n, count) : [n, count]),
+        off ? null : h('div', { className: 'hStats' }, g.map(([x, r, e]) => h('button', { type: 'button', className: (who === x.id ? 'on' : '') + (e && !e.won ? ' off' : ''), style: tint(x), onclick: () => pick(x.id) }, h('div', {}, face(x), h('b', {}, x.name), h('em', {}, e?.won ? h('span', { className: 'hWon' }, tick(15), '이룸') : r.p ? r.pct + '%' : '')), h('p', { className: 'hRate' }, h('i', { style: `width:${r.pct}%` })),
+          h('div', {}, h('span', {}, !r.p ? e ? '체크한 날이 없어요' : Habit.plan(x, t) ? '오늘이 첫날이에요' : '아직 하는 날이 안 왔어요' : [r.all ? `총 ${r.p}일 중 ` : `총 ${r.d}일, 하는 날 ${r.p}일 중 `, h('b', {}, r.k + '번')]), h('span', {}, !e ? [h('b', {}, r.d + '일째'), ' 진행 중'] : e.won ? `${Habit.text(e.day, t)}에 이뤘어요` : since(e)))))) ]; })].filter(Boolean);
   }
 
   // ---- 카드를 끌어서 순서 옮기기 ---- 마우스는 바로 끌고, 손가락은 화면 넘기기와 헷갈리지 않게 길게 누른 뒤 끈다. 끄는 동안에는 화면을 다시 그리지 않는다(moving)
@@ -191,12 +204,15 @@ function habitScreen({ h, svg, ib, toNow, box, sure, menu, palette, toast, emoji
 
   // ---- 숫자와 메모 ----
   let logs = 7;   // 통계에 보이는 '적은 것'의 날 수
+  function log(x, t) {
+    const u = x.unit, days = [...x.notes.keys()].filter(s => s <= t).sort().reverse(), label = s => s === t ? '오늘' : s === Habit.add(t, -1) ? '어제' : Habit.text(s, t);
+    return [h('h3', {}, '적은 것'), h('div', { className: 'hLog' }, days.slice(0, logs).map(s => h('button', { type: 'button', onclick: () => write(x.id, s) }, h('small', {}, label(s)), h('span', {}, Habit.memos(x, s)), h('b', {}, Habit.sum(x, s) ? Habit.amt(Habit.sum(x, s)) + u : ''))), days.length > logs ? h('button', { type: 'button', className: 'more', onclick: () => { logs += 30; pane(); } }, '더 보기') : null)];
+  }
   function record(x, t) {
-    const r = Habit.recent(x, t), u = x.unit, most = Math.max(...r.last, x.goal) * 1.1 || 1, days = [...x.notes.keys()].filter(s => s <= t).sort().reverse(), label = s => s === t ? '오늘' : s === Habit.add(t, -1) ? '어제' : Habit.text(s, t);
+    const r = Habit.recent(x, t), u = x.unit, most = Math.max(...r.last, x.goal) * 1.1 || 1;
     return [h('div', { className: 'hBig hTwin' }, h('div', {}, `${+t.slice(5, 7)}월에 모두`, h('br'), h('strong', {}, Habit.amt(r.all) + u)), h('div', {}, '하루 평균', h('br'), h('strong', {}, Habit.amt(r.avg) + u))),
       h('section', { className: 'hBox' }, h('header', {}, h('b', {}, '최근 14일'), h('span', {}, `${x.goal ? '목표를 채운' : '적은'} 날 ${r.hit}일`)), x.goal ? h('p', { className: 'hAim' }, `점선은 하루 목표 ${Habit.amt(x.goal)}${u}`) : null,
-        h('div', { className: 'hChart', role: 'img', ariaLabel: '최근 14일에 적은 양' }, r.last.map((n, i) => h('i', { className: !n ? 'z' : x.goal && n < x.goal ? 'lo' : '', style: `height:${n / most * 100}%`, title: `${Habit.text(Habit.add(t, i - 13), t)} ${Habit.amt(n)}${u}` })), x.goal ? h('u', { style: `bottom:${x.goal / most * 100}%` }) : null), h('div', { className: 'hDates' }, r.last.map((_, i) => h('span', { className: i === 13 ? 'on' : '' }, +Habit.add(t, i - 13).slice(8))))),
-      h('h3', {}, '적은 것'), h('div', { className: 'hLog' }, days.slice(0, logs).map(s => h('button', { type: 'button', onclick: () => write(x.id, s) }, h('small', {}, label(s)), h('span', {}, Habit.memos(x, s)), h('b', {}, Habit.sum(x, s) ? Habit.amt(Habit.sum(x, s)) + u : ''))), days.length > logs ? h('button', { type: 'button', className: 'more', onclick: () => { logs += 30; pane(); } }, '더 보기') : null)];
+        h('div', { className: 'hChart', role: 'img', ariaLabel: '최근 14일에 적은 양' }, r.last.map((n, i) => h('i', { className: !n ? 'z' : x.goal && n < x.goal ? 'lo' : '', style: `height:${n / most * 100}%`, title: `${Habit.text(Habit.add(t, i - 13), t)} ${Habit.amt(n)}${u}` })), x.goal ? h('u', { style: `bottom:${x.goal / most * 100}%` }) : null), h('div', { className: 'hDates' }, r.last.map((_, i) => h('span', { className: i === 13 ? 'on' : '' }, +Habit.add(t, i - 13).slice(8))))), ...log(x, t)];
   }
   // 적는 창. 양을 고르거나 직접 쓰고, 한 줄 메모는 안 적어도 된다
   async function write(id, s) {
@@ -221,10 +237,29 @@ function habitScreen({ h, svg, ib, toNow, box, sure, menu, palette, toast, emoji
     const x = X(); if (!r || !x) return; if ('check' in r) return check(x, s, r.check); const was = x.done.has(s); if (await put(Habit.noteAdd(x, s, r.n, r.m))) toast(!was && X()?.done.has(s) && x.goal ? '목표를 채웠어요. 체크도 해 두었어요.' : '적었어요.');
   }
 
+  // ---- 멈추기, 이루기, 다시 시작하기 ---- 지우지 않고 목록, 바탕화면 메모, 위젯, 알람에서만 빠진다. 기록은 통계에 남는다
+  async function finish(x, won) {
+    if (!await sure(won ? `'${x.name}' 목표를 이뤘나요?` : `'${x.name}' 루틴을 멈출까요?`, `기록은 그대로 남아요. 오늘 목록과 바탕화면, 위젯, 알람에서만 빠지고, 통계의 '${won ? '이룬' : '멈춘'} 루틴'에서 볼 수 있어요. 언제든 다시 시작할 수 있어요.`, won ? '이뤘어요' : '멈추기')) return;
+    const y = get(x.id); if (!y) return; if (who === x.id && tab !== 'stats') who = null; if (await put({ [x.id + ' s']: Habit.turn(y, won ? 'd' : 's', T()) })) toast(won ? "축하해요! 통계의 '이룬 루틴'에 담았어요." : "통계의 '멈춘 루틴'으로 옮겼어요."); pane();
+  }
+  const swap = x => put({ [x.id + ' s']: Habit.turn(x, Habit.ended(x).won ? 's' : 'd', T()) }).then(pane);
+  async function again(x) {
+    if (list().length >= Habit.Free && !await Habit.plus(mail())) return paid('지금 하는 루틴 하나를 멈추면 이 루틴을 다시 시작할 수 있어요.');
+    const y = get(x.id), t = T(); if (!y || !Habit.ended(y)) return; const o = { [x.id + ' s']: Habit.turn(y, 'g', t) }; if (y.alarm && y.alarm <= Alarm.put(new Date()).slice(11)) o['z ' + x.id] = t + ' off'; if (await put(o)) toast('오늘부터 다시 시작해요.'); pane();
+  }
+  const span = (x, z) => x.start === z ? `${Habit.text(z, T())} 하루 동안` : `${Habit.text(x.start, T())}부터 ${Habit.text(z, T())}까지 ${Habit.long(x, z)}일 동안`;
+  const paid = last => box('네 번째 루틴부터는 유료 기능이에요', h('p', {}, '지금 하는 루틴은 3개까지 무료로 쓸 수 있어요.', h('br'), '결제는 아직 준비 중이라 지금은 더 추가할 수 없어요. 준비되면 알려 드릴게요.', h('br'), h('br'), last), [['확인', true, 1]]);
+  function ending(x, e, r) {
+    let sum = 0, n = 0; for (const s of x.notes.keys()) { const k = Habit.sum(x, s); if (k) { sum += k; n++; } } const d = Habit.text(e.day, T());
+    return [h('div', { className: 'hBig hEnd' + (e.won ? ' won' : '') }, h('div', {}, e.won ? `🏆 ${d}에` : `${d}에 멈췄어요`, h('br'), h('strong', {}, e.won ? '목표를 이뤘어요' : since(e).map(k => k.textContent ?? k).join('')), h('br'), h('small', {}, r.p ? `하는 날 ${r.p}일 가운데 ${r.k}번 했어요` : '체크한 날이 없어요')), r.p ? h('em', {}, r.pct + '%') : null),
+      x.unit && sum ? h('div', { className: 'hBig hTwin' }, h('div', {}, '모두 한 양', h('br'), h('strong', {}, Habit.amt(sum) + x.unit)), h('div', {}, '적은 날 평균', h('br'), h('strong', {}, Habit.amt(Math.floor((2 * sum + 10 * n) / (20 * n)) * 10) + x.unit))) : null,
+      h('div', { className: 'hBack2' }, h('button', { type: 'button', className: 'btn', onclick: () => again(x) }, '다시 시작하기'), h('small', {}, '쉬던 날은 빠진 날로 세지 않아요.'))];
+  }
+
   // ---- 루틴 하나 ----
   let paneMonth = '', paneWas = null;
   function one(x, back) {
-    const t = T(), c = tint(x); if (paneWas !== x.id + tab) { paneWas = x.id + tab; paneYear = ''; paneMonth = tab === 'month' ? month : ''; } const m = paneMonth || mNow();
+    const e = Habit.ended(x), t = e && e.day < T() ? e.day : T(), z = Habit.last(x, T()), c = tint(x); if (paneWas !== x.id + tab) { paneWas = x.id + tab; paneYear = ''; paneMonth = tab === 'month' ? month : e ? z.slice(0, 7) : ''; } const m = paneMonth || mNow();
     const head = h('div', { className: 'head hHead' }, h('button', { type: 'button', className: 'hBack', onclick: back, ariaLabel: '닫기' }, h('span', { html: svg('Left', 18) }), tab === 'stats' ? '통계' : '루틴'), h('b', {}), ib('More', '루틴 메뉴', e => more(e, x)), ib('Close', '닫기', back, 'hShut'));
     const cell = (a, b) => h('div', {}, h('span', {}, a), h('b', {}, b)), [run, best] = Habit.runs(x, t), name = sub => h('div', { className: 'hWho' }, face(x), h('div', {}, h('h2', {}, x.name), h('small', {}, sub)));
     if (tab === 'stats') {
@@ -235,24 +270,25 @@ function habitScreen({ h, svg, ib, toNow, box, sure, menu, palette, toast, emoji
       // 다음 목표: 해낸 것은 체크, 다음 것은 테두리가 차오른다
       const g = Habit.goal(x, t), goals = h('section', { className: 'hBox' }, h('header', {}, h('b', {}, g.a), h('span', {}, g.b)), h('div', { className: 'hGoals' }, g.list.map(n => h('div', { className: g.best >= n ? 'yes' : n === g.next ? 'now' : '', style: n === g.next ? `--p:${g.run / n * 100}%` : '' }, h('i', {}, g.best >= n ? tick(20) : h('u', {}, n)), h('span', {}, n + U + (g.best >= n ? ' 해냄' : ''))))));
       // 한 해 기록판: 한 달이 한 줄
-      const Y = paneYear || t.slice(0, 4), Y0 = x.start.slice(0, 4), cellY = s => { const y = Habit.did(x, s), c = y ? 'y' : s < x.start ? 'p' : s >= t ? (s === t ? Habit.plan(x, s) : now.includes(Habit.dow(s))) ? 'f' : 'r' : Habit.plan(x, s) ? 'm' : 'r'; return h('i', { className: c + (s === t ? ' t' : ''), title: s < x.start || s > t ? '' : `${Habit.text(s, t)} ${y ? '했어요' : c === 'm' ? '빠졌어요' : c === 'r' ? '쉬는 날' : '아직 안 했어요'}` }); };
+      const Y = paneYear || t.slice(0, 4), Y0 = x.start.slice(0, 4), cellY = s => { const y = Habit.did(x, s), c = y ? 'y' : s < x.start || e && s > z ? 'p' : s >= t ? (s === t ? Habit.plan(x, s) : now.includes(Habit.dow(s))) ? 'f' : 'r' : Habit.plan(x, s) ? 'm' : 'r'; return h('i', { className: c + (s === t && !e ? ' t' : ''), title: s < x.start || s > z ? '' : `${Habit.text(s, t)} ${y ? '했어요' : c === 'm' ? '빠졌어요' : c === 'r' ? '쉬는 날' : '아직 안 했어요'}` }); };
       const board = h('div', { className: 'hYear', role: 'img', ariaLabel: `${Y}년에 ${Habit.count(x, Y + '-01-01', min(Y + '-12-31', t))[1]}번 했어요` }, h('span', {}), [...Array(31)].map((_, i) => h('small', {}, (i + 1) % 5 === 0 || !i ? i + 1 : '')), [...Array(12)].map((_, q) => { const m = `${Y}-${Alarm.two(q + 1)}`; return [h('span', { className: m === mNow() ? 'on' : '' }, q + 1 + '월'), ...[...Array(31)].map((_, i) => { const s = `${m}-${Alarm.two(i + 1)}`; return Habit.real(s) ? cellY(s) : h('b', {}); })]; }).flat());
       const turn = n => () => { paneYear = String(+Y + n); pane(); }, key = (c, t) => h('span', {}, h('i', { className: c }), t);
-      const year = [h('div', { className: 'hYTop' }, h('h3', {}, Y + '년 기록판'), Y0 < t.slice(0, 4) ? [ib('Left', '이전 해', turn(-1), Y > Y0 ? '' : 'no'), ib('Right', '다음 해', turn(1), Y < t.slice(0, 4) ? '' : 'no')] : null), board, h('p', { className: 'hSay hKey' }, key('y', '한 날'), key('m', '빠진 날'), U === '번' ? key('r', '쉬는 날') : null, key('f', '앞으로 채울 날'))];
+      const year = [h('div', { className: 'hYTop' }, h('h3', {}, Y + '년 기록판'), Y0 < t.slice(0, 4) ? [ib('Left', '이전 해', turn(-1), Y > Y0 ? '' : 'no'), ib('Right', '다음 해', turn(1), Y < t.slice(0, 4) ? '' : 'no')] : null), board, h('p', { className: 'hSay hKey' }, key('y', '한 날'), key('m', '빠진 날'), U === '번' || x.life.length > 1 ? key('r', '쉬는 날') : null, e ? null : key('f', '앞으로 채울 날'))];
       const some = wk.filter(w => w[1]), good = [...some].sort((a, b) => b[2] / b[1] - a[2] / a[1])[0], bad = [...some].sort((a, b) => a[2] / a[1] - b[2] / b[1])[0], say = some.length < 2 ? '' : good[2] / good[1] === bad[2] / bad[1] ? '요일마다 고르게 하고 있어요.' : `${Habit.W[good[0]]}요일에 가장 잘하고, ${Habit.W[bad[0]]}요일에 가장 자주 빠져요.`;
       const [s1, s2] = Habit.soon(x), line = (a, b) => h('p', {}, h('span', {}, a), h('small', {}, Habit.text(b, t) + '부터'));
-      const more = r.d < 14 ? h('section', { className: 'hBox hSoon' }, h('b', {}, '기록이 쌓이면 보여 드려요'), line('어느 요일에 잘하는지', s1), line('지난달보다 얼마나 더 했는지', s2))
+      const more = r.d < 14 ? e ? null : h('section', { className: 'hBox hSoon' }, h('b', {}, '기록이 쌓이면 보여 드려요'), line('어느 요일에 잘하는지', s1), line('지난달보다 얼마나 더 했는지', s2))
         : h('div', { className: 'hTwo' }, h('div', {}, h('h3', {}, '요일마다'), h('div', { className: 'hWeek' }, wk.map(([w, p, k]) => { const not = now.includes(String(w)) ? '아직' : '쉼'; return h('div', { title: p ? `${p}일 중 ${k}번` : not === '쉼' ? '쉬는 날' : '아직 기록이 없어요' }, h('em', {}, p ? Habit.pct(k, p) + '%' : not), h('p', {}, h('i', { style: `height:${Habit.pct(k, p)}%` })), h('span', {}, Habit.W[w])); })), h('p', { className: 'hSay' }, say)),
-          h('div', {}, h('h3', {}, '달마다'), h('div', { className: 'hMonths' }, [...ms].slice(-12).reverse().map(([q, [p, k]]) => h('div', {}, h('span', {}, (q.slice(0, 4) === t.slice(0, 4) ? '' : q.slice(2, 4) + '년 ') + +q.slice(5) + '월'), h('p', { className: 'hRate' }, h('i', { style: `width:${Habit.pct(k, p)}%` })), h('b', {}, `${p}일 중 ${k}번`)))), h('p', { className: 'hSay' }, Habit.versus(x, t))));
-      return [head, h('div', { className: 'body hOne', style: c }, name(r.d === 1 ? '오늘 시작했어요' : `${Habit.text(x.start, t)}에 시작, 오늘로 ${r.d}일째`), x.unit && x.notes.size ? record(x, t) : h('div', { className: 'hBig' }, big), goals, h('div', { className: 'hThree' }, cell('지금 연속', run + U), cell('최고 연속', best + U), cell('빠진 날', r.p - r.k + '일')), year, more)];
+          h('div', {}, h('h3', {}, '달마다'), h('div', { className: 'hMonths' }, [...ms].slice(-12).reverse().map(([q, [p, k]]) => h('div', {}, h('span', {}, (q.slice(0, 4) === t.slice(0, 4) ? '' : q.slice(2, 4) + '년 ') + +q.slice(5) + '월'), h('p', { className: 'hRate' }, h('i', { style: `width:${Habit.pct(k, p)}%` })), h('b', {}, `${p}일 중 ${k}번`)))), e ? null : h('p', { className: 'hSay' }, Habit.versus(x, t))));
+      const rest = Habit.restText(x, T());
+      return [head, h('div', { className: 'body hOne', style: c }, name(e ? span(x, z) : r.d === 1 ? '오늘 시작했어요' : `${Habit.text(x.start, t)}에 시작, 오늘로 ${r.d}일째`), e ? ending(x, e, r) : x.unit && x.notes.size ? record(x, t) : h('div', { className: 'hBig' }, big), e ? null : goals, h('div', { className: 'hThree' }, cell(!e ? '지금 연속' : e.won ? '이룰 때 연속' : '멈출 때 연속', run + U), cell('최고 연속', best + U), cell('빠진 날', r.p - r.k + '일')), rest && h('section', { className: 'hBox hRest' }, h('b', {}, rest[0]), rest[1].map(s => h('p', {}, s))), year, more, e && x.unit && x.notes.size ? log(x, T()) : null)];
     }
     const [p, k] = Habit.count(x, m + '-01', min(mLast(m), t)), days = Habit.now(x);
-    const cell1 = s => { const y = Habit.did(x, s), off = s < x.start || s > t; return h('button', { type: 'button', disabled: off, className: 'hDot' + dayCls(s) + (y ? ' yes' : !Habit.plan(x, s) && s <= t || !Habit.on(x, s) ? ' rest' : '') + (off ? ' far' : '') + (s === t ? ' now' : ''), ariaPressed: String(y), ariaLabel: `${Habit.text(s, t)} ${y ? '했어요' : '안 했어요'}`, onclick: () => tap(x, s) }, +s.slice(8)); };
+    const cell1 = s => { const y = Habit.did(x, s), off = s < x.start || s > z; return h('button', { type: 'button', disabled: off, className: 'hDot' + dayCls(s) + (y ? ' yes' : !Habit.plan(x, s) && s <= t || !Habit.on(x, s) ? ' rest' : '') + (off ? ' far' : '') + (s === t && !e ? ' now' : ''), ariaPressed: String(y), ariaLabel: `${Habit.text(s, t)} ${y ? '했어요' : '안 했어요'}`, onclick: () => tap(x, s) }, +s.slice(8)); };
     const time = h('input', { type: 'time', value: x.alarm || '21:00', hidden: !x.alarm, ariaLabel: '알람 시간', onchange: e => { const v = e.target.value.slice(0, 5); if (Habit.time(v) && v !== x.alarm) save(x, { alarm: v }); } });
-    return [head, h('div', { className: 'body hOne', style: c }, name(`${Habit.text(x.start, t)}부터 ${Habit.days(days)}`), h('div', { className: 'hThree' }, cell('지금 연속', run + Habit.unit(x)), cell(m === mNow() ? '이번 달' : +m.slice(5) + '월', `${k} / ${p}번`), cell('최고 연속', best + Habit.unit(x))),
+    return [head, h('div', { className: 'body hOne', style: c }, name(e ? span(x, z) : `${Habit.text(x.start, t)}부터 ${Habit.days(days)}`), e ? ending(x, e, Habit.total(x, t))[0] : null, h('div', { className: 'hThree' }, cell(!e ? '지금 연속' : e.won ? '이룰 때 연속' : '멈출 때 연속', run + Habit.unit(x)), cell(m === mNow() ? '이번 달' : +m.slice(5) + '월', `${k} / ${p}번`), cell('최고 연속', best + Habit.unit(x))),
       nav(m, v => { paneMonth = v; pane(); }), h('div', { className: 'hCal round' }, cells(m, cell1)), h('p', { className: 'hSay' }, x.unit ? '날짜를 누르면 그날 것을 적거나 고칠 수 있어요.' : '빠뜨린 날은 날짜를 눌러 체크할 수 있어요.'),
-      h('div', { className: 'hSet' }, h('span', {}, '하는 요일'), chips(days, d => save(x, { set: d }))),
-      h('div', { className: 'hSet' }, h('span', {}, '알람'), h('div', { className: 'hTime' }, time, h('small', {}, x.alarm ? '이미 체크한 날은 안 울려요' : '꺼져 있어요')), h('button', { type: 'button', className: 'hSwitch' + (x.alarm ? ' on' : ''), role: 'switch', ariaChecked: String(!!x.alarm), ariaLabel: '알람', onclick: () => save(x, { alarm: x.alarm ? '' : time.value.slice(0, 5) || '21:00' }) })))];
+      e ? ending(x, e, Habit.total(x, t))[2] : [h('div', { className: 'hSet' }, h('span', {}, '하는 요일'), chips(days, d => save(x, { set: d }))),
+      h('div', { className: 'hSet' }, h('span', {}, '알람'), h('div', { className: 'hTime' }, time, h('small', {}, x.alarm ? '이미 체크한 날은 안 울려요' : '꺼져 있어요')), h('button', { type: 'button', className: 'hSwitch' + (x.alarm ? ' on' : ''), role: 'switch', ariaChecked: String(!!x.alarm), ariaLabel: '알람', onclick: () => save(x, { alarm: x.alarm ? '' : time.value.slice(0, 5) || '21:00' }) }))])];
   }
   function chips(now, go) {   // 하는 요일. 하나는 남긴다
     return h('div', { className: 'hDows', role: 'group', ariaLabel: '하는 요일' }, [1, 2, 3, 4, 5, 6, 7].map(w => h('button', { type: 'button', className: now.includes(w) ? 'on' : '', ariaPressed: String(now.includes(w)), ariaLabel: Habit.W[w] + '요일', onclick: () => { const d = now.includes(w) ? now.replace(w, '') : [...now + w].sort().join(''); if (!d) return toast('하는 요일이 하루는 있어야 해요.'); go(d); } }, Habit.W[w])));
@@ -270,11 +306,11 @@ function habitScreen({ h, svg, ib, toNow, box, sure, menu, palette, toast, emoji
   const Starts = ['yellow', 'green', 'blue', 'pink', 'purple', 'orange', 'teal', 'lime', 'rose', 'sky'];
   const Oldest = () => Habit.add(T(), -3653);
   async function edit(x) {
-    if (!x && list().length >= Habit.Free && !await Habit.plus(mail())) return box('네 번째 루틴부터는 유료 기능이에요', h('p', {}, '루틴은 3개까지 무료로 쓸 수 있어요.', h('br'), '결제는 아직 준비 중이라 지금은 더 추가할 수 없어요. 준비되면 알려 드릴게요.', h('br'), h('br'), '이미 만든 루틴과 기록은 그대로 쓸 수 있어요.'), [['확인', true, 1]]);
-    if (!x && list().length >= Habit.Most) return toast(`루틴은 ${Habit.Most}개까지 만들 수 있어요.`);
+    if (!x && list().length >= Habit.Free && !await Habit.plus(mail())) return paid('이미 만든 루틴과 기록은 그대로 쓸 수 있어요.');
+    if (!x && all().length >= Habit.Most) return toast(`루틴은 ${Habit.Most}개까지 만들 수 있어요.`);
     let icon = x ? x.icon : '', color = x ? x.color : Starts.find(c => !list().some(y => y.color === c)) || 'yellow', days = x ? Habit.now(x) : Habit.All, much = !!x?.unit, unit = x?.unit || 'L', own = !!x?.unit && !Habit.Units.includes(x.unit);
     const name = h('input', { value: x?.name || '', maxLength: 30, autocomplete: 'off', placeholder: '예: 영어공부' }), look = h('div', { className: 'hLook' }), dows = h('div', {}), how = h('div', { className: 'hTabs hHow', role: 'group', ariaLabel: '기록 방식' }), rec = h('div', { className: 'hRec' }), other = h('input', { value: own ? x.unit : '', maxLength: 6, autocomplete: 'off', ariaLabel: '단위 직접 입력', placeholder: '예: 보' }), goal = h('input', { value: x?.goal ? Habit.raw(x.goal) : '', inputMode: 'decimal', maxLength: 9, autocomplete: 'off', ariaLabel: '하루 목표' }), on = h('input', { type: 'checkbox', checked: !!x?.alarm, onchange: () => { time.hidden = !on.checked; } }), time = h('input', { type: 'time', value: x?.alarm || '21:00', hidden: !x?.alarm, ariaLabel: '알람 시간' });
-    const from = h('input', { type: 'date', value: x?.start || '', min: Oldest(), max: T(), ariaLabel: '시작한 날' }), fromTip = h('p', { className: 'tip', role: 'status', hidden: true }); from.oninput = () => { const s = from.value, n = x && Habit.real(s) && s > x.start ? Habit.hidden(x, s) : 0; fromTip.textContent = n ? `그 앞의 기록 ${n}일은 숨겨져요. 지우는 것은 아니라서 날짜를 되돌리면 다시 보여요.` : x && Habit.real(s) && s < x.start ? '늘어난 날은 달력에서 눌러 체크할 수 있어요. 체크하기 전에는 빠진 날로 세요.' : ''; fromTip.hidden = !fromTip.textContent; };
+    const end = x && Habit.ended(x)?.day || T(), from = h('input', { type: 'date', value: x?.start || '', min: Oldest(), max: end, ariaLabel: '시작한 날' }), fromTip = h('p', { className: 'tip', role: 'status', hidden: true }); from.oninput = () => { const s = from.value, n = x && Habit.real(s) && s > x.start ? Habit.hidden(x, s) : 0; fromTip.textContent = n ? `그 앞의 기록 ${n}일은 숨겨져요. 지우는 것은 아니라서 날짜를 되돌리면 다시 보여요.` : x && Habit.real(s) && s < x.start ? '늘어난 날은 달력에서 눌러 체크할 수 있어요. 체크하기 전에는 빠진 날로 세요.' : ''; fromTip.hidden = !fromTip.textContent; };
     const draw = () => {
       look.replaceChildren(h('button', { type: 'button', className: 'btn', ariaLabel: '이모티콘 고르기', onclick: () => emojiBox('이모티콘 고르기', f => { icon = f ? f.name : ''; draw(); }, true, icon) }, h('span', { className: 'hFace' }, Habit.face(icon) || '🙂'), icon ? '바꾸기' : '고르기'), h('button', { type: 'button', className: 'btn', ariaLabel: '색 고르기', onclick: e => menu(e, [palette(color, c => { color = c; draw(); })]) }, h('i', { style: `background:${(COLORS.find(c => c[0] === color) || COLORS[0])[3]}` }), '색 바꾸기'));
       how.replaceChildren(...[['체크만', false], ['기록까지', true]].map(([t, v]) => h('button', { type: 'button', className: much === v ? 'on' : '', ariaPressed: String(much === v), onclick: () => { much = v; draw(); } }, t)));
@@ -284,13 +320,14 @@ function habitScreen({ h, svg, ib, toNow, box, sure, menu, palette, toast, emoji
     }; draw();
     const r = await box(x ? '루틴 고치기' : '루틴 추가', h('div', { className: 'hForm' }, h('label', {}, '루틴 이름', name), h('label', {}, '이모티콘과 색'), look, h('label', {}, '기록 방식'), how, rec, h('label', {}, '하는 요일'), dows, x ? [h('label', {}, '시작한 날', from), fromTip] : null, h('label', { className: 'check' }, on, '알람 받기'), time, h('p', { className: 'tip' }, CONFIG.app ? '이미 체크한 날은 안 울려요. 앱을 닫아도 울려요.' : '이미 체크한 날은 안 울려요. 웹은 열려 있을 때만 울리고, PC용과 폰 앱은 닫아 두어도 울려요.')),
       [['취소', null], [x ? '저장' : '추가', () => { const n = name.value.replace(/\s+/g, ' ').trim(); if (!n) { toast('루틴의 이름을 적어 주세요.'); name.focus(); return; } const a = on.checked ? time.value.slice(0, 5) : ''; if (on.checked && !Habit.time(a)) { toast('알람 시간을 골라 주세요.'); return; } const u = own ? other.value.replace(/\s+/g, ' ').trim() : unit, g = goal.value.trim(); if (much && !u) { toast('단위를 적어 주세요.'); other.focus(); return; } if (much && g && !Habit.hun(g)) { toast('목표는 2나 1.5처럼 숫자로 적어 주세요.'); goal.focus(); return; }
-        const s = from.value; if (x && s !== x.start && (!Habit.real(s) || s > T() || s < Oldest())) { toast(Habit.real(s) && s > T() ? '시작한 날은 오늘까지만 고를 수 있어요.' : Habit.real(s) ? '시작한 날은 10년 전까지만 고를 수 있어요.' : '시작한 날을 골라 주세요.'); from.focus(); return; }
+        const s = from.value; if (x && s !== x.start && (!Habit.real(s) || s > end || s < Oldest())) { toast(Habit.real(s) && s > T() ? '시작한 날은 오늘까지만 고를 수 있어요.' : Habit.real(s) && s > end ? '시작한 날은 끝낸 날까지만 고를 수 있어요.' : Habit.real(s) ? '시작한 날은 10년 전까지만 고를 수 있어요.' : '시작한 날을 골라 주세요.'); from.focus(); return; }
         return { name: n, icon, color, alarm: a, set: days, ...(x && { start: s }), unit: much ? u : '', goal: much ? Habit.hun(g) : 0 }; }, 1]]); if (!r) return;
     if (x) { const y = get(x.id); if (y) save(y, r); return; }
-    const id = Habit.id(), at = Math.max(0, ...list().map(y => y.at)) + 1; if (await save({ id, days: [[T(), r.set]], start: T(), alarm: '', at, done: new Set() }, r)) toast('루틴을 추가했어요.');
+    const id = Habit.id(), at = Math.max(0, ...all().map(y => y.at)) + 1; if (await save({ id, days: [[T(), r.set]], start: T(), alarm: '', at, done: new Set(), life: [] }, r)) toast('루틴을 추가했어요.');
   }
   function more(e, x) {
-    menu(e, [['고치기', () => edit(get(x.id) || x)], '-', ['지우기', async () => { if (!await sure(`'${x.name}' 루틴을 지울까요?`, '지금까지 체크한 기록도 함께 지워져요. 되돌릴 수 없어요.', '지우기')) return; if (who === x.id) who = null; await work(() => store().dropHabit(x.id)); pane(); }]].filter(Boolean));
+    const y = get(x.id) || x, o = Habit.ended(y);
+    menu(e, [['고치기', () => edit(get(x.id) || x)], ...o ? [['다시 시작하기', () => again(x)], [o.won ? '멈춘 루틴으로 옮기기' : '이룬 루틴으로 옮기기', () => swap(get(x.id) || x)]] : [['목표를 이뤘어요', () => finish(x, true)], ['멈추기', () => finish(x)]], '-', ['지우기', async () => { if (!await sure(`'${x.name}' 루틴을 지울까요?`, '지금까지 체크한 기록도 함께 지워져요. 되돌릴 수 없어요.' + (Habit.ended(get(x.id) || x) ? '' : " 기록을 남기려면 지우지 말고 '멈추기'를 눌러 주세요."), '지우기')) return; if (who === x.id) who = null; await work(() => store().dropHabit(x.id)); pane(); }]].filter(Boolean));
   }
 
   // 바탕화면 메모(PC)와 폰 위젯은 하나씩이고, 거기에 담을 루틴을 고른다. 모든 기기가 같다
@@ -300,14 +337,14 @@ function habitScreen({ h, svg, ib, toNow, box, sure, menu, palette, toast, emoji
   }
   // 엑셀로 내보내기. 폰에서는 저장한 뒤에 보내기와 열기를 묻는 창이 나온다(phone.js의 save)
   function excel() {
-    const l = list(); if (!l.length) return; const u = URL.createObjectURL(HabitExcel.file(l)); h('a', { href: u, download: HabitExcel.fileName() }).click(); setTimeout(() => URL.revokeObjectURL(u), 60000); if (!CONFIG.app) toast('엑셀 파일을 저장했어요. 받은 파일(다운로드) 폴더에 있어요.');
+    const l = all(); if (!l.length) return; const u = URL.createObjectURL(HabitExcel.file(l)); h('a', { href: u, download: HabitExcel.fileName() }).click(); setTimeout(() => URL.revokeObjectURL(u), 60000); if (!CONFIG.app) toast('엑셀 파일을 저장했어요. 받은 파일(다운로드) 폴더에 있어요.');
   }
 
   function main(el, top) {
     const was = el.querySelector('.hMain')?.scrollTop || 0, key = tab + day + month; seen = T(); if (who && !get(who)) who = null;
     const tabs = h('div', { className: 'hTabs', role: 'tablist' }, Object.entries(Tabs).map(([k, t]) => h('button', { type: 'button', role: 'tab', ariaSelected: String(k === tab), className: k === tab ? 'on' : '', onclick: () => { tab = k; redraw(); pane(); } }, t)));
-    const body = h('div', { className: 'list hMain' }, h('div', { className: 'hTop' }, tabs, h('button', { type: 'button', className: 'hAdd', onclick: () => edit() }, '+ ', h('span', {}, '루틴 '), '추가'), list().length ? ib('More', '더 보기', e => menu(e, [['바탕화면과 위젯에 보일 루틴', choose], ['엑셀로 내보내기', excel]])) : null),
-      !list().length ? h('div', { className: 'none' }, '아직 루틴이 없어요.', h('br'), '노란 단추를 눌러 매일 하고 싶은 것을 하나 넣어 보세요.', h('br'), h('button', { type: 'button', className: 'btn hTry', onclick: () => put(Habit.examples()) }, '예시 세 가지 넣기')) : tab === 'today' ? today() : tab === 'month' ? monthView() : stats());
+    const body = h('div', { className: 'list hMain' }, h('div', { className: 'hTop' }, tabs, h('button', { type: 'button', className: 'hAdd', onclick: () => edit() }, '+ ', h('span', {}, '루틴 '), '추가'), all().length ? ib('More', '더 보기', e => menu(e, [list().length ? ['바탕화면과 위젯에 보일 루틴', choose] : null, ['엑셀로 내보내기', excel]].filter(Boolean))) : null),
+      !all().length ? h('div', { className: 'none' }, '아직 루틴이 없어요.', h('br'), '노란 단추를 눌러 매일 하고 싶은 것을 하나 넣어 보세요.', h('br'), h('button', { type: 'button', className: 'btn hTry', onclick: () => put(Habit.examples()) }, '예시 세 가지 넣기')) : tab === 'today' ? list().length ? today() : h('div', { className: 'none' }, '지금 하고 있는 루틴이 없어요.', h('br'), "멈추거나 이룬 루틴은 '통계'에 있어요.") : tab === 'month' ? monthView() : stats());
     el.replaceChildren(...top, body); if (el.hWas?.split('|')[0] === tab) body.scrollTop = was; el.hWas = tab + '|' + key;
   }
   return { main, one, check, write, get, get moving() { return moving; }, left, more, edit, get who() { return who; }, set who(v) { who = v; }, set tab(v) { tab = v; }, old: () => !!seen && seen !== T() };

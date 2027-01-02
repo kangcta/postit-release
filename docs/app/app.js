@@ -17,8 +17,8 @@ const CardRow = 20, papers1 = new Map(), paperCss = (p, c, row) => { const k = p
 
 // 화면 설정(Prefs)은 저장 폴더의 "싱크메모 설정.json"에 PC용과 함께 두어 어느 기기에서나 같게 하고(docs-format.md), 이 브라우저에도 남겨 로그인하기 전부터 쓴다.
 // email, whose(누구의 설정인지), wait(드라이브에 아직 못 적은 것과 바꾼 시각)는 이 브라우저에만 둔다. 메모 내용은 남기지 않는다.
-const SKey = 'thync-view', Prefs = { dark: false, rows: false, sort: 0, raw: false, fold: false, side: true, days: true, quiet: false, noPreview: false, noDup: false, noTasks: false, noHabits: false, scrapCat: '', tagsShut: false, catsHid: false, catsShut: [], folds: [], spellSkip: [] }, set = { ...Prefs, email: '', whose: '', wait: {}, last: {}, spell: false, spellLive: false };   // spell, spellLive: 맞춤법 검사를 쓰는지. 자료를 받은 기기에서만 되므로 이 브라우저에만 둔다
-const PrefName = { dark: 'dark', rows: 'titles', sort: 'sort', raw: 'mdEdit', fold: 'menuShut', side: 'side', days: 'daysFold', quiet: 'alarmQuiet', noPreview: 'noPreview', noDup: 'noDupCheck', noTasks: 'noTasks', noHabits: 'noHabits', scrapCat: 'webScrapCat', tagsShut: 'tagsShut', catsHid: 'catListShut', catsShut: 'catsShut', folds: 'folds', spellSkip: 'spellSkip' }, turn = (k, v) => k === 'days' ? !v : v;   // 파일에는 PC용의 이름과 뜻으로 적는다
+const SKey = 'thync-view', Prefs = { dark: false, rows: false, sort: 0, raw: false, fold: false, side: true, days: true, quiet: false, noPreview: false, noDup: false, noTasks: false, noHabits: false, scrapCat: '', tagsShut: false, catsHid: false, catsShut: [], folds: [], spellSkip: [], habitShut: '' }, set = { ...Prefs, email: '', whose: '', wait: {}, last: {}, spell: false, spellLive: false };   // spell, spellLive: 맞춤법 검사를 쓰는지. 자료를 받은 기기에서만 되므로 이 브라우저에만 둔다
+const PrefName = { dark: 'dark', rows: 'titles', sort: 'sort', raw: 'mdEdit', fold: 'menuShut', side: 'side', days: 'daysFold', quiet: 'alarmQuiet', noPreview: 'noPreview', noDup: 'noDupCheck', noTasks: 'noTasks', noHabits: 'noHabits', scrapCat: 'webScrapCat', tagsShut: 'tagsShut', catsHid: 'catListShut', catsShut: 'catsShut', folds: 'folds', spellSkip: 'spellSkip', habitShut: 'habitShut' }, turn = (k, v) => k === 'days' ? !v : v;   // 파일에는 PC용의 이름과 뜻으로 적는다
 try { Object.assign(set, JSON.parse(localStorage.getItem(SKey))); } catch { }
 const alike = (a, b) => JSON.stringify(a) === JSON.stringify(b);   // catsShut과 folds는 배열이라 늘 새로 만들어 바꾼다
 let last = { ...set }, prefTimer = 0;
@@ -357,7 +357,7 @@ function draw() { if (!store || !document.querySelector('.shell')) return; if (s
 
 // 태그마다 문서 수, 가나다순 (왼쪽 메뉴)
 function allTags() { const m = new Map(); for (const n of store.notes) if (catOf(placeOf(n)) !== TplCat && store.inView(n, view())) for (const t of tagsOf(n)) { const k = low(t); m.has(k) ? m.get(k)[1]++ : m.set(k, [t, 1]); } return [...m.values()].sort((a, b) => Names1.compare(a[0], b[0])); }
-const habits = habitScreen({ h, svg, ib, toNow, box, sure, menu, palette, toast, emojiBox, work: (...a) => work(...a), store: () => store, mail: () => set.email, redraw: () => { if (sel === '?habit') main(); }, pane: () => { if (!open) pane(); } });
+const habits = habitScreen({ h, svg, ib, toNow, box, sure, menu, palette, toast, emojiBox, work: (...a) => work(...a), store: () => store, mail: () => set.email, shut: v => { if (v !== undefined) { set.habitShut = v; keep(); } return set.habitShut; }, redraw: () => { if (sel === '?habit') main(); }, pane: () => { if (!open) pane(); } });
 const habitCount = () => { const [k, n] = habits.left(); return n ? k + '/' + n : ''; };
 function side() {
   const now = view(), here = n => store.inView(n, now), bb = document.querySelector('.boxBtn'), bx = now !== '*' && boxAt(now); if (sel && !/^[?*]/.test(sel) && isLoose(sel)) sel = '';   // 미분류는 어느 서랍이든 ''로 본다
@@ -523,7 +523,7 @@ const fits = (found, ...t) => !found || query.trim().toLowerCase().split(/\s+/).
 const todoRings = found => set.noTasks ? [] : (store.ringing || []).filter(a => a.todo != null).map(a => store.todoOf(a)).filter(x => x?.n && !store.unused(x.n) && fits(found, x.t.title, x.t.notes || '', x.n.name));
 // 오늘 남은 것이 시각 차례로 앞에 오고, 이미 했거나 쉬는 날인 것은 뒤로(사용자 결정). PC는 HabitRings
 const habitLeft = x => Habit.plan(x, Habit.day()) && !Habit.did(x, Habit.day());
-const habitRings = found => set.noHabits ? [] : store.habits.filter(x => x.alarm && fits(found, x.name)).sort((a, b) => habitLeft(b) - habitLeft(a) || (a.alarm < b.alarm ? -1 : a.alarm > b.alarm ? 1 : 0));
+const habitRings = found => set.noHabits ? [] : store.habits.filter(x => x.alarm && !Habit.ended(x) && fits(found, x.name)).sort((a, b) => habitLeft(b) - habitLeft(a) || (a.alarm < b.alarm ? -1 : a.alarm > b.alarm ? 1 : 0));
 let bandAll = false;   // 루틴이 두 줄을 넘을 때 모두 펼쳤는지
 function ringBand(l) {
   return h('div', { className: 'rts' }, l.map(x => { const c = colorOf(x.color), did = Habit.did(x, Habit.day()); return h('button', { type: 'button', className: 'rt' + (habitLeft(x) ? '' : ' did'), style: `background:${c[2]};border-color:${c[3]}`, title: `${x.name}, ${Habit.days(Habit.now(x))} ${Habit.clock(x.alarm)}`, onclick: () => { pick('?habit'); habits.tab = 'today'; habits.who = x.id; draw(); pane(); } },

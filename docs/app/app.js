@@ -475,8 +475,9 @@ function main() {
   if (sel === '?habit') { if (habits.moving) return; habits.main(el, [again, h('header', { className: 'top' }, menuBack || '', h('h1', {}, '루틴'), sideBtn)]); return sided(); }
   const trash = sel === '?trash', name = sel === '*' ? '전체' : sel === '' ? '미분류' : trash ? '휴지통' : sel === '?alarm' ? '알람' : sel === '?look' ? '빠른보기' : sel === '?tasks' ? 'Google Tasks' : sel.startsWith(TagKey) ? '#' + sel.slice(2) : plainOf(sel), bx = view() !== '*' && boxAt(view());
   const top = chosen ? pickBar() : h('header', { className: 'top' }, menuBack, h('h1', {}, bx && !trash && sel !== TplCat && sel !== '?tasks' && sel !== VoiceCat ? h('span', { className: 'boxHead', style: 'color:' + boxInk(bx) }, bx.name, h('i', {}, ' · ')) : null, name),
-    trash ? store.bin.length ? h('button', { className: 'pill', onclick: async () => { if (await sure(`휴지통의 문서 ${store.bin.length}개를 모두 비울까요?`, '비운 문서는 구글드라이브의 휴지통에 30일 동안 남아 있어요.', '비우기')) work(() => store.purge(store.bin), '비우는 중'); } }, '비우기') : null
-      : [...sel === '?alarm' ? [] : [dayBtn(), ib('Sort', '정렬', e => menu(e, ['최근 수정순', '최근 작성순', '제목 가나다순'].map((t, i) => [(sortNow() === i ? '✓ ' : '') + t, () => sortTo(i)])))], sel === '?look' ? null : ib(set.rows ? 'Grid' : 'Bullets', set.rows ? '미리보기로 보기' : '제목으로 보기', () => { set.rows = !set.rows; keep(); main(); })],
+    trash ? store.bin.length ? h('button', { className: 'pill red1', onclick: async () => { if (await sure(`휴지통의 문서 ${store.bin.length}개를 모두 비울까요?`, '비운 문서는 구글드라이브의 휴지통에 30일 동안 남아 있어요.', '비우기')) work(() => store.purge(store.bin), '비우는 중'); } }, '휴지통 비우기') : null
+      : [...sel === '?alarm' ? [] : [dayBtn(), ib('Sort', '정렬', e => menu(e, ['최근 수정순', '최근 작성순', '제목 가나다순'].map((t, i) => [(sortNow() === i ? '✓ ' : '') + t, () => sortTo(i)])))], sel === '?look' ? null : viewSwitch()],
+    trash ? viewSwitch() : null,
     sideBtn);
   const tags = new Map(); if (!trash && sel !== '?alarm' && sel !== '?look') for (const n of store.notes.filter(inCat)) for (const t of tagsOf(n)) { const k = low(t); tags.has(k) ? tags.get(k)[1]++ : tags.set(k, [t, 1]); }
   const voices = sel === VoiceCat ? store.notes.filter(voiceLoose) : [];
@@ -496,15 +497,22 @@ function elsewhere() {
   const q = query.trim(); if (!q || view() === '*' || sel === '?alarm' || sel === '?look') return ''; const words = q.toLowerCase().split(/\s+/), k = store.notes.filter(n => !store.inView(n, view()) && !store.unused(n) && catOf(placeOf(n)) !== TplCat && (t => words.every(w => t.includes(w)))((n.name + '\n' + seen(n)).toLowerCase())).length;
   return k ? h('button', { type: 'button', className: 'far1', onclick: () => { const q = query; toBox('*'); query = q; main(); } }, `다른 서랍에도 ${k}개 있어요. 모두 보기`) : '';
 }
+// 알람 묶음의 제목. 누르면 접히고 다시 누르면 펴진다. 접은 것은 앱을 켜 둔 동안만 기억한다(PC의 RingHead)
+const RingHabit = -1, shutRings = new Set();
+function ringHead(k, name, count) {
+  const shut = shutRings.has(k);
+  return h('h2', { className: 'grp' + (k ? '' : ' late') }, h('button', { type: 'button', className: shut ? 'shut' : '', ariaExpanded: String(!shut), title: shut ? '펼치기' : '접기', onclick: () => { shutRings.delete(k) || shutRings.add(k); const i = [...document.querySelectorAll('.grp button')].indexOf(document.activeElement); list(); document.querySelectorAll('.grp button')[i]?.focus(); } }, h('span', { className: 'ar', html: svg('Down', 14) }), name, h('small', {}, String(count))));
+}
+const viewSwitch = () => ib(set.rows ? 'Grid' : 'Bullets', set.rows ? '미리보기로 보기' : '제목으로 보기', () => { set.rows = !set.rows; keep(); main(); });
 function list() {
   if (sel === '?habit') return; if (sel === '?look') return looks();
-  const el = document.querySelector('.list'), trash = sel === '?trash', l = shown(), far = trash ? '' : elsewhere(), jobs = sel === '?alarm' ? todoRings(true) : [], rings = sel === '?alarm' ? habitRings(true) : []; el.className = 'list' + (set.rows || trash ? '' : ' cards');
+  const el = document.querySelector('.list'), trash = sel === '?trash', l = shown(), far = trash ? '' : elsewhere(), jobs = sel === '?alarm' ? todoRings(true) : [], rings = sel === '?alarm' ? habitRings(true) : []; el.className = 'list' + (set.rows ? '' : ' cards');
   const wait = !trash && query.trim() && reader?.left().length, more = wait ? h('p', { className: 'unread' }, `아직 글자를 읽지 않은 그림과 PDF가 ${wait}개 있어요. 싱크메모를 켜 두면 차례대로 읽어요.`) : '', tail = [far, more].filter(Boolean);
   if (!l.length && !jobs.length && !rings.length) return el.replaceChildren(h('div', { className: 'none' }, trash && !store.bin.length ? '휴지통이 비어 있어요.' : query.trim() || picks.length || day ? '찾는 문서가 없어요.' : sel === '?tasks' && !tasks ? '구글 할일(Google Tasks)을 불러와서 여기서도 보고 끝낼 수 있어요. 연습용에서는 연결할 수 없고, 구글 아이디로 로그인하면 쓸 수 있어요.' : sel === '?tasks' ? '아직 할일 문서가 없어요. 위의 단추를 누르면 구글 할일을 불러와요.' : sel === '?alarm' ? '맞춰 둔 알람이 없어요. 문서를 열고 종을 눌러 맞춰 보세요. 할일과 루틴에 맞춘 알람도 여기에 모여요.' : sel === VoiceCat ? '아직 음성 메모가 없어요. 폰 앱에서 녹음하면 여기에 모여요.' : sel === TplCat ? "아직 템플릿이 없어요. 자주 쓰는 문서의 점 세 개 메뉴에서 '템플릿 등록'을 누르면 여기에 모여요." : '아직 문서가 없어요. 노란 단추를 눌러 새 문서를 만들어 보세요.'), ...tail);
   if (sel === '?alarm') {
-    let g = -1; const now = new Date(), all = [...l.map(n => ({ n, a: n.alarm })), ...jobs].sort((x, y) => Alarm.at(x.a) - Alarm.at(y.a));
-    el.replaceChildren(...rings.length ? [h('h2', { className: 'grp' }, '루틴'), ringBand(rings)] : [], ...all.flatMap(x => { const k = Alarm.group(x.a, now), one = x.t ? jobTile(x) : tile(x.n); return k === g ? [one] : [h('h2', { className: 'grp' + (k ? '' : ' late') }, Alarm.groups[g = k]), one]; }), ...tail); fitBand();
-  } else el.replaceChildren(...l.map(trash ? binRow : tile), ...tail); held = fresh1; fresh1 = new Map(); pictures(el); unroll(el);
+    const now = new Date(), by = new Map(); for (const x of [...l.map(n => ({ n, a: n.alarm })), ...jobs].sort((x, y) => Alarm.at(x.a) - Alarm.at(y.a))) { const k = Alarm.group(x.a, now); by.has(k) ? by.get(k).push(x) : by.set(k, [x]); }
+    el.replaceChildren(...rings.length ? [ringHead(RingHabit, '루틴', rings.length), shutRings.has(RingHabit) ? '' : ringBand(rings)] : [], ...[...by].flatMap(([k, xs]) => [ringHead(k, Alarm.groups[k], xs.length), ...shutRings.has(k) ? [] : xs.map(x => x.t ? jobTile(x) : tile(x.n))]), ...tail); fitBand();
+  } else el.replaceChildren(...l.map(trash ? set.rows ? binRow : binCard : tile), ...tail); held = fresh1; fresh1 = new Map(); pictures(el); unroll(el);
 }
 // 알람 메뉴에 메모와 함께 나오는 것들. 끈 기능은 빠지고, 할일과 루틴은 모든 서랍이 함께 쓰므로 서랍을 가리지 않는다. found: 찾는 말에 맞는 것만
 const fits = (found, ...t) => !found || query.trim().toLowerCase().split(/\s+/).every(w => t.join('\n').toLowerCase().includes(w));
@@ -682,8 +690,13 @@ function row(n) {
   const c = colorOf(store.colorOf(placeOf(n), n.own)), cat = catName(n);
   return movable(h('article', { ...act(n), className: 'row' + (n.important ? ' imp' : '') + (chosen ? chosen.has(n) ? ' on' : '' : open === n ? ' on' : ''), style: `border-left-color:${c[4]}` }, h('div', { className: 'w' }, h('span', { className: 't' }, leafOf(n.name)), h('small', { className: n.locked ? '' : 'br' }, n.locked ? '잠긴 문서' : lineOf(n.text, n.name)), hitLine(n), cat ? h('small', { className: 'cn' }, (!n.todo && store.icon(catOf(placeOf(n))) || '') + ' ' + cat) : null, sel === '?alarm' ? h('small', { className: 'at' }, dateText(n)) : null), marks(n), h('small', { className: 'when' }, dateText(n))), { note: n });
 }
-const binRow = t => movable(h('article', { className: 'row', style: `border-left-color:${colorOf(store.colorOf(t.from, t.color))[4]};cursor:default` }, h('div', { className: 'w' }, h('span', { className: 't' }, leafOf(t.from)), h('small', { className: Md.locked(t.text) ? '' : 'br' }, Md.locked(t.text) ? '잠긴 문서' : lineOf(t.text, t.from)), h('small', { className: 'cn' }, whereOf(catOf(t.from)))),
-  h('button', { className: 'pill', onclick: () => work(() => store.restore(t)) }, '되살리기'), h('button', { className: 'pill', onclick: async () => { if (await sure('완전히 지울까요?', '구글드라이브의 휴지통에는 30일 동안 남아 있어요.', '지우기')) work(() => store.purge([t])); } }, '지우기')), { bin: t });
+// 휴지통의 줄과 카드. 단추의 말과 색은 PC의 TrashCard와 같다
+const binKeys = t => [h('button', { className: 'pill blue1', onclick: () => work(() => store.restore(t)) }, '되살리기'), h('button', { className: 'pill', onclick: async () => { if (await sure('완전히 삭제할까요?', '구글드라이브의 휴지통에는 30일 동안 남아 있어요.', '완전히 삭제')) work(() => store.purge([t])); } }, '완전 삭제')];
+const binRow = t => movable(h('article', { className: 'row', style: `border-left-color:${colorOf(store.colorOf(t.from, t.color))[4]};cursor:default` }, h('div', { className: 'w' }, h('span', { className: 't' }, leafOf(t.from)), h('small', { className: Md.locked(t.text) ? '' : 'br' }, Md.locked(t.text) ? '잠긴 문서' : lineOf(t.text, t.from)), h('small', { className: 'cn' }, whereOf(catOf(t.from)))), ...binKeys(t)), { bin: t });
+function binCard(t) {
+  const c = colorOf(store.colorOf(t.from, t.color)), p = Paper.split(t.look)[0];
+  return movable(h('article', { className: 'card bin1', style: `background:${Paper.base(p, c)}` }, h('div', { className: 't', style: `background:${Paper.strip(p, c)}` }, h('b', {}, leafOf(t.from))), Md.locked(t.text) ? h('div', { className: 'big', html: svg('LockClosed', 46) }) : onPaper(peek(t), p, c), h('div', { className: 'bb' }, binKeys(t))), { bin: t });
+}
 function toss(some) {   // 문서 하나나 여럿
   const l = [].concat(some); if (l.includes(open)) close(); work(() => store.throw(l)); const ts = store.bin.filter(b => l.includes(b.old)); if (ts.length) toast(l.length > 1 ? `${l.length}개를 휴지통으로 보냈어요.` : '휴지통으로 보냈어요.', '되돌리기', () => work(() => Promise.all(ts.map(t => store.restore(t)))));
 }

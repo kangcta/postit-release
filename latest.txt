@@ -1,3 +1,3 @@
-5.17
-ThyncMemo-5.17.exe
-cb06eae6e80cafe4c94e5f8b6c49eb6bc4d0c9e21a79af0eaa94a54dfd71a9fa
+5.18
+ThyncMemo-5.18.exe
+89b2c2444332e8aaf54423aa375fe3a900bd01ae12bb8f3a285a60b4f4a8dedf
